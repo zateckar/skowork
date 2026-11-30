@@ -192,7 +192,24 @@ Speech replay of the 54-minute meeting (`mtg_z2qfD_dC71dQ`, two tracks, step dia
 
 So a capture that starts while a meeting this long is replayed waits up to about 6 minutes for the stt worker (see Risks). The six remote speakers stay unnamed although the event lists 8 attendees, which is input to the speaker-naming follow-up.
 
-Baseline metrics: not yet measured (tasks 7.1, 7.2).
+Triage baseline, provisional (drafted labels not yet reviewed by the user), 30 November 2026. The sample is 150 mails and 100 Teams messages plus the 96 items with implicit labels (324 items, 325 labels: 96 from user decisions, 229 drafted, 22 of them unsure):
+
+| Measure | Replay, live defaults (`07e0c4e401fa`) | Live verdicts in the export |
+|---|---|---|
+| Items with a result | 140 of 324 | 199 of 324 |
+| Batch failures | 56.8 % (whole batches of 20: 104 unavailable, 80 mismatch) | — |
+| Uncertain outcomes | 35 % | 23 % |
+| Action required precision | 46.7 % (user decisions 80 %, drafted 30 %) | 71 % for items needing action now |
+| Action required recall | 70.0 % | 96 % |
+| Relevant accuracy | 73.7 % | 74 % |
+| Category accuracy | 50.0 % | — |
+| Stale items marked required | 30 % | 34 of 88 still open and required |
+
+The replay took 33 minutes for 324 items, with 949 tokens per item. Of the 80 mismatches, 60 had a result whose id or revision did not match an event and 20 had the wrong number of results: the model has to echo long Graph ids exactly. Input for the triage follow-up:
+- batch robustness: short per-batch item keys instead of source ids, and a retry with smaller batches on unavailable;
+- recency: the instructions see no item age, so old requests stay required.
+
+Baseline metrics for Agenda, knowledge and meetings: not yet measured (tasks 7.1, 7.2).
 
 ### D8. User decision log
 The log is one append-only table, `decision_log`, in `app.db`:

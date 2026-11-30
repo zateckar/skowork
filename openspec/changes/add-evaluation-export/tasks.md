@@ -68,6 +68,7 @@
 ## 7. Baseline On This Instance
 
 - [ ] 7.1 Export 90 days and the four meetings with audio. Import the implicit labels. Draft labels for the stratified sample. Have the user review the disagreements and unsure items, and correct 3 to 5 minutes per meeting and name the speakers.
+  Status: in progress 2026-11-30; 96 implicit labels imported, 229 triage labels drafted for the sample, 78 waiting for the user's review. Meeting references and speaker names not started.
 - [ ] 7.2 Replay every step with the live defaults. Record the baseline metrics in design.md D7 and list the 10 worst triage items and the meeting naming errors as input to the follow-up changes. Verify that the report is reproducible: a second run with the same variant differs only by model nondeterminism, within ±3 points on each rate.
 
 ## 8. Close
