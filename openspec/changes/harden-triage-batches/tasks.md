@@ -12,4 +12,5 @@
 ## 3. Verification
 
 - [x] 3.1 Run `openspec validate harden-triage-batches --strict`.
-- [ ] 3.2 Replay triage over the evaluation baseline folder with a client built from this change and compare the failure rate with design D7 of add-evaluation-export (57 %).
+- [x] 3.2 Replay triage over the evaluation baseline folder with a client built from this change and compare the failure rate with design D7 of add-evaluation-export (57 %).
+  Status: done 2026-11-30, run `run_8162083198bd`, instructions `90a418a37cb4`: failures 6.2 % (one batch of 20 whose answer had no results array), 751 s instead of 1,993 s, 1,275 tokens per item. On the 140 items both runs classified, verdict quality is unchanged within noise (action required precision 47 % -> 43 %, recall 72 % -> 76 %) and uncertain outcomes rose from 35 % to 46 %, which is input for the verdict-quality follow-up.

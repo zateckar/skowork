@@ -209,6 +209,8 @@ The replay took 33 minutes for 324 items, with 949 tokens per item. Of the 80 mi
 - batch robustness: short per-batch item keys instead of source ids, and a retry with smaller batches on unavailable;
 - recency: the instructions see no item age, so old requests stay required.
 
+After the user reviewed the 78 disputed or unsure drafts (changing relevance or action on 18 of them), the replay above scores action required precision 46.7 %, recall 72.4 %, relevant accuracy 77.4 %, category accuracy 52.6 % and stale items marked required 30 %. The change harden-triage-batches brought the replay's failure rate to 6.2 % without changing verdict quality (its tasks.md 3.2).
+
 Baseline metrics for Agenda, knowledge and meetings: not yet measured (tasks 7.1, 7.2).
 
 ### D8. User decision log
