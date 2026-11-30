@@ -255,6 +255,9 @@ Alternatives considered:
 - Computing the rates on the server from raw events. Rejected: the server would need per-item events, and those are closer to content.
 - Making the counters part of client/evaluation. Rejected: what may leave the device is owned by client/telemetry.
 
+
+### D10. Invalid answers are kept with the run
+Five of sixteen triage batches came back invalid on 30 November 2026, and the client keeps only which check failed, so the cause could not be seen. A replay therefore writes `runs/<run>/invalid_answers.jsonl`: for each invalid answer, the items of the batch, the failed check and the answer text, at most 8 KB. It stays in the export folder with the rest of the user's data and is never logged. Live triage keeps no answer text.
 ## Risks / Trade-offs
 
 - [Risk] The decision log holds before and after values that can contain personal text (an edited fact, a speaker's name). -> Mitigation: it stays in encrypted local storage, follows forget and delete, is pruned after 365 days, and leaves the device only through an evaluation export.

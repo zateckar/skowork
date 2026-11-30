@@ -65,6 +65,8 @@
 - [ ] 6.2 Add `dev/eval`, written in Node.js and TypeScript: the label schema (design D5), import of implicit labels from user decisions, the scoring and comparison report (design D6) and a sampler for the labelling set. Verify with unit tests on a synthetic export committed under `dev/eval/fixtures`, which contains no real data.
   Status: written 2026-11-26; dev/eval with tests on fixtures/synthetic-export. Not run: Node.js is not installed on this workstation.
 
+- [x] 6.6 Keep invalid answers of a replay in `invalid_answers.jsonl` (design D10). Test: Replay.InvalidAnswersAreKeptForDiagnosis.
+
 ## 7. Baseline On This Instance
 
 - [ ] 7.1 Export 90 days and the four meetings with audio. Import the implicit labels. Draft labels for the stratified sample. Have the user review the disagreements and unsure items, and correct 3 to 5 minutes per meeting and name the speakers.

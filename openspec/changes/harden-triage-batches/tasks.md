@@ -4,6 +4,8 @@
 - [x] 1.2 Ask for a reason of at most 20 words (design D2). Update the instructions golden fixture; the triage instruction identifier changes.
 - [x] 1.3 Report an unavailable call as `Triage is unavailable (<code>[, HTTP <status>]).` without provider text (design D3). Test: a timeout names its kind and no provider message.
 
+- [x] 1.4 Accept the results array without its wrapper (design D4). Test: TriageClassifier.AcceptsTheResultsArrayWithoutItsWrapper; whole client suite 1148 passed.
+
 ## 2. Callers
 
 - [x] 2.1 Update the model fakes in the triage, mail, evaluation and runtime tests to answer by key. Verify the whole client suite passes.

@@ -136,6 +136,13 @@ A replay SHALL accept a variant that overrides named instructions and named sett
 - **WHEN** a replay with a variant is running and new mail arrives
 - **THEN** the new mail is triaged with the live instructions and settings
 
+### Requirement: Replay Keeps Invalid Answers
+When a replayed step gets an answer the client rejects as invalid, the replay SHALL write that answer's text, at most 8 KB, with the items it concerned and the check that failed, into the run's folder. Live steps SHALL NOT keep or log answer text.
+
+#### Scenario: Malformed triage answer
+- **WHEN** a replayed triage batch answers with an extra top-level field
+- **THEN** the run folder holds that answer with the batch's items and the reason "the answer has no results array"
+
 ### Requirement: Replay Limits And Progress
 A replay SHALL process at most the number of items the caller gives (default 200, maximum 2000). It SHALL report its progress on request and SHALL stop when cancelled, keeping the results written so far. Only one replay SHALL run at a time.
 

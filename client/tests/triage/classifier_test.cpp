@@ -277,3 +277,22 @@ TEST(TriageClassifier, SendsNowAndJudgesAsOfIt) {
     EXPECT_NE(i.find("responsibilities are empty"), std::string::npos);
     EXPECT_NE(i.find("no basis"), std::string::npos);
 }
+
+// harden-triage-batches D4: the model sometimes answers with the results array alone, without its wrapper (seen on real
+// data, 30 November 2026). That answer is unambiguous and is accepted; anything else around it stays invalid.
+TEST(TriageClassifier, AcceptsTheResultsArrayWithoutItsWrapper) {
+    FakeModel fake;
+    fake.response.finish_reason = "stop";
+    fake.response.text = "\n\n[\n  {\"key\": \"2\", \"outcome\": \"not_relevant\", \"reason\": \"Cc\"},\n"
+                         "  {\"key\": \"1\", \"outcome\": \"relevant\", \"reason\": \"Asks you\", \"action\": \"required\", \"category\": \"request\"}\n]";
+    auto ok = classify(fake, "work", {{"a", "r", "text"}, {"b", "r", "text"}});
+    ASSERT_TRUE(ok) << ok.error().message;
+    EXPECT_EQ((*ok)[0].id, "a");
+    EXPECT_EQ((*ok)[0].action, "required");
+    fake.response.text = "```json\n[{\"key\": \"1\", \"outcome\": \"not_relevant\", \"reason\": \"\"}, {\"key\": \"2\", \"outcome\": \"not_relevant\", \"reason\": \"\"}]\n```";
+    EXPECT_TRUE(classify(fake, "work", {{"a", "r", "text"}, {"b", "r", "text"}}));
+    fake.response.text = "Here: [{\"key\": \"1\", \"outcome\": \"not_relevant\", \"reason\": \"\"}]";
+    EXPECT_FALSE(classify(fake, "work", {{"a", "r", "text"}}));
+    fake.response.text = "[[{\"key\": \"1\", \"outcome\": \"not_relevant\", \"reason\": \"\"}]]";
+    EXPECT_FALSE(classify(fake, "work", {{"a", "r", "text"}}));
+}

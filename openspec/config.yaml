@@ -247,6 +247,7 @@ context: |
   57 add-assistant-feedback-patterns  [Productivity]
   58 harden-triage-batches            [Hardening]
   59 improve-triage-judgement         [Productivity]
+  60 improve-item-preparation         [Productivity]
 
 rules:
   proposal:

@@ -167,6 +167,7 @@ void Replayer::run(ReplayRequest r, Variant v, std::string id) {
     json failures = json::object();
     long long done = 0, tokens_in = 0, tokens_out = 0;
     std::string error;
+    auto invalid = JsonlWriter::open(dir / "invalid_answers.jsonl");  // add-evaluation-export D10
     const auto fail_item = [&](const std::string& item, const std::string& kind, const std::string& detail) {
         failures[kind] = failures.value(kind, 0) + 1;
         if (out) (void)out->write({{"id", item}, {"error", {{"kind", kind}, {"detail", detail}}}});
@@ -210,12 +211,19 @@ void Replayer::run(ReplayRequest r, Variant v, std::string id) {
                 if (now_ms > 0) options.now = iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(now_ms)));
                 model::Usage used;
                 options.usage = &used;
+                std::string answer;
+                options.invalid_answer = &answer;
                 auto res = triage::classify(*env_.model, env_.responsibilities ? env_.responsibilities() : std::string{}, events,
                                             options);
                 tokens_in += used.prompt;
                 tokens_out += used.completion;
                 if (!res) {
                     for (const auto& e : events) fail_item(e.id, failure_kind(res.error()), res.error().message);
+                    if (!answer.empty() && invalid) {
+                        json ids = json::array();
+                        for (const auto& e : events) ids.push_back(e.id);
+                        (void)invalid->write({{"items", ids}, {"detail", res.error().message}, {"answer", answer}});
+                    }
                 } else {
                     // An item the answer leaves out is a failure, never silently missing (review minor 14).
                     std::set<std::string> answered;

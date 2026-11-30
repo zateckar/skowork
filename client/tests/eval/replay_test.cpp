@@ -48,7 +48,7 @@ public:
         model::ChatResponse out;
         out.finish_reason = "stop";
         if (drop_one && !results.empty()) results.erase(results.end() - 1);
-        out.text = json{{"results", results}}.dump();
+        out.text = garbled.load() ? std::string(R"({"now":"x","results":[]})") : json{{"results", results}}.dump();
         out.usage.prompt = 100;
         out.usage.completion = 20;
         return out;
@@ -57,6 +57,7 @@ public:
     std::atomic<bool> hold{false}, fail{false};
     std::string last_system, last_feature, last_user;
     std::atomic<bool> drop_one{false};
+    std::atomic<bool> garbled{false};  // answers with an extra field, an invalid answer
 };
 
 struct Folder {
@@ -529,4 +530,24 @@ TEST(Replay, TriageSendsContextAndKeepsLapsedItemsAsInformation) {
     for (const auto& l : f.results(*id)) action[jstr(l, "id")] = jstr(l["result"], "action");
     EXPECT_EQ(action["mail:old"], "info");
     EXPECT_EQ(action["mail:new"], "required");
+}
+
+// add-evaluation-export D10: the replay keeps the text of an invalid answer, so its cause can be seen.
+TEST(Replay, InvalidAnswersAreKeptForDiagnosis) {
+    Folder f;
+    f.mail(3);
+    ReplayModel model;
+    model.garbled = true;
+    eval::Replayer rep(env_with(model));
+    auto id = rep.start(triage_request(f));
+    ASSERT_TRUE(id);
+    rep.wait();
+    std::ifstream in(f.dir / "runs" / *id / "invalid_answers.jsonl", std::ios::binary);
+    std::string line;
+    ASSERT_TRUE(std::getline(in, line));
+    const auto j = parse_json(line);
+    ASSERT_TRUE(j);
+    EXPECT_EQ(jstr(*j, "answer"), R"({"now":"x","results":[]})");
+    EXPECT_EQ((*j)["items"].size(), 3u);
+    EXPECT_NE(jstr(*j, "detail").find("results"), std::string::npos);
 }

@@ -131,11 +131,16 @@ Result<std::vector<Classification>> classify(model::IChatModel& model, const std
         return make_error("unavailable", "Triage is unavailable (" + kind + ").");
     }
     if (options.usage) *options.usage += response->usage;
+    // add-evaluation-export D10: the text stays with the caller that asked for it while the answer is not accepted;
+    // it is never logged.
+    if (options.invalid_answer) *options.invalid_answer = response->text.substr(0, 8192);
     if (response->finish_reason == "length") return invalid_response("the answer was cut off");
     if (response->finish_reason != "stop") return invalid_response("the answer did not finish");
     if (!response->tool_calls.empty()) return invalid_response("the answer called a tool");
     auto parsed = strict_json(response->text);
     if (!parsed) return invalid_response("the answer is not one JSON object");
+    // harden-triage-batches D4: the results array alone, without its wrapper, is the same answer (seen on real data).
+    if (parsed->is_array()) parsed = json{{"results", std::move(*parsed)}};
     if (!parsed->is_object() || parsed->size() != 1 || !parsed->contains("results") || !(*parsed)["results"].is_array())
         return invalid_response("the answer has no results array");
     if ((*parsed)["results"].size() != events.size()) return invalid_response("the number of results does not match the events");
@@ -176,6 +181,7 @@ Result<std::vector<Classification>> classify(model::IChatModel& model, const std
         c.revision = events[i].revision;
         result.push_back(std::move(c));
     }
+    if (options.invalid_answer) options.invalid_answer->clear();
     return result;
 }
 

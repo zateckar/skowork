@@ -31,6 +31,7 @@ struct ClassifyOptions {
     std::string feature = "event-triage";
     model::Usage* usage = nullptr;  // added to when the model answered
     std::string now;                // the time the model judges as of, in the events' form (improve-triage-judgement D1)
+    std::string* invalid_answer = nullptr;  // the answer text (at most 8 KB) when it was invalid; cleared on success
 };
 Result<std::vector<Classification>> classify(model::IChatModel& model, const std::string& responsibilities,
                                               const std::vector<Event>& events, const ClassifyOptions& options,

@@ -13,6 +13,13 @@ Triage SHALL identify each event in a relevance request by a short key that is l
 - **WHEN** an answer holds a result for a key that was not sent
 - **THEN** the whole answer is an invalid response, and its events stay pending as Bounded Relevance Evaluation describes
 
+### Requirement: Results Array Without Wrapper
+Triage SHALL accept an answer that consists of the results array alone, without its enclosing object, as that array. Any other text around the answer SHALL keep it invalid.
+
+#### Scenario: Bare array
+- **WHEN** the model answers a batch of 20 events with a JSON array of 20 valid results and no enclosing object
+- **THEN** the 20 results are used as if they had been wrapped
+
 ### Requirement: Short Triage Reasons
 Triage SHALL ask the model for a reason of one short sentence of at most 20 words for each result.
 
