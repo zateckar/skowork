@@ -56,7 +56,7 @@ public:
         const json data = parse_json(r.messages.at(1).content).value_or(json::object());
         json results = json::array();
         for (const auto& e : data.value("events", json::array()))
-            results.push_back({{"id", jstr(e, "id")}, {"revision", jstr(e, "revision")}, {"outcome", "relevant"}, {"reason", "Budget work"}});
+            results.push_back({{"key", jstr(e, "key")}, {"outcome", "relevant"}, {"reason", "Budget work"}});
         model::ChatResponse out;
         out.finish_reason = "stop";
         out.text = json{{"results", results}}.dump();

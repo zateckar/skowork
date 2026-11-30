@@ -59,7 +59,7 @@ public:
             const std::string outcome = text.find("[not]") != std::string::npos     ? "not_relevant"
                                         : text.find("[unsure]") != std::string::npos ? "uncertain"
                                                                                      : "relevant";
-            json r = {{"id", jstr(e, "id")}, {"revision", jstr(e, "revision")}, {"outcome", outcome},
+            json r = {{"key", jstr(e, "key")}, {"outcome", outcome},
                       {"reason", outcome == "relevant" ? "Matches your budget work" : ""}};
             if (outcome == "relevant") {
                 // "[info]" for information, else action required; "[approval]" picks that category.
@@ -379,7 +379,7 @@ TEST(EventTriage, FailureBacksOffAndChangedSettingsDiscardResults) {
     ASSERT_TRUE(h.classify());
     EXPECT_EQ(jint(h.svc->status(), "pending"), 1);
     EXPECT_FALSE(jstr(h.svc->status(), "last_error").empty());
-    EXPECT_EQ(h.svc->status()["last_error"], "Triage is unavailable.");
+    EXPECT_EQ(h.svc->status()["last_error"], "Triage is unavailable (TIMEOUT).");  // harden-triage-batches D3
     // The second failure waits twice as long.
     ASSERT_TRUE(h.classify());
     h.clock.advance(61s);

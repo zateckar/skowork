@@ -42,7 +42,7 @@ public:
         json results = json::array();
         if (data && data->contains("events"))
             for (const auto& e : (*data)["events"])
-                results.push_back({{"id", jstr(e, "id")}, {"revision", jstr(e, "revision")}, {"outcome", "relevant"},
+                results.push_back({{"key", jstr(e, "key")}, {"outcome", "relevant"},
                                    {"reason", "Asks you"}, {"action", "required"}, {"category", "request"}});
         model::ChatResponse out;
         out.finish_reason = "stop";

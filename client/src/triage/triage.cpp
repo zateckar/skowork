@@ -624,7 +624,8 @@ bool TriageService::step() {
                 if (Status st = put_int("batch_size", std::max<long long>(1, static_cast<long long>(events.size() / 2))); !st) return st;
             return put_int("next_request_at", now + std::min(wait, kMaxBackoffMs));
         });
-        log::warn(kLog, "classification failed: " + result.error().code + (invalid ? " (" + result.error().message + ")" : std::string{}));
+        // Both messages are content-free: the failed check (D10) or the failure kind (harden-triage-batches D3).
+        log::warn(kLog, "classification failed: " + result.error().code + " (" + result.error().message + ")");
         count_failure(result.error());
         notify();
         return true;

@@ -245,6 +245,7 @@ context: |
   55 improve-plain-information        [Productivity]
   56 improve-remaining-views          [Productivity]
   57 add-assistant-feedback-patterns  [Productivity]
+  58 harden-triage-batches            [Hardening]
 
 rules:
   proposal:
