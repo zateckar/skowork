@@ -1890,6 +1890,7 @@
   "settings.triage.teams": "An Sie gerichtete Teams-Chats (Teams-Chats müssen eingeschaltet sein)",
   "settings.triage.auto_prepare": "Aktionspunkte automatisch vorbereiten: eine Zusammenfassung und ein Entwurf in jedem Thread, höchstens 30 pro Tag. Nichts wird gesendet oder in Outlook gespeichert.",
   "settings.triage.responsibilities": "Ihre Zuständigkeiten",
+  "settings.triage.no_responsibilities": "Noch keine Zuständigkeiten: Die Triage erkennt nur, was persönlich an Sie gerichtet ist.",
   "settings.triage.responsibilities_body": "Beschreiben Sie, wofür Sie zuständig sind. Die Triage vergleicht jeden neuen Eintrag mit diesem Text.",
   "settings.triage.save": "Speichern",
   "settings.triage.saved": "Triage-Einstellungen gespeichert.",

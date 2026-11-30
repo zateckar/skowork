@@ -45,6 +45,8 @@ struct TriageChat {
     long long at_ms = 0;
     bool addressed = false;  // a one-to-one chat, or a mention of the user
     bool mine = false, system = false;
+    std::string kind;        // chat | group | meeting | channel (improve-triage-judgement D1)
+    bool mentions = false;   // the message mentions the user
 };
 
 struct TriageEnv {
@@ -71,6 +73,8 @@ struct TriageEnv {
     std::function<Status(const std::string& thread_id)> archive_thread;
     // The user replied to this Teams message (close-replied-work D5; TeamsService::user_replied); unset: never.
     std::function<bool(const std::string& conversation_id, const std::string& message_id)> teams_replied;
+    // The user's mail addresses, lower case, to say how a mail addressed them (improve-triage-judgement D1).
+    std::function<std::vector<std::string>()> user_emails;
     // Settings, status or a suggestion changed (the UI reloads).
     std::function<void()> changed;
     // The user decision log (client/evaluation); null: decisions are not logged.
@@ -79,11 +83,30 @@ struct TriageEnv {
     std::function<void(const std::string& counter)> quality;
 };
 
+// What triage tells the model about how an item reached the user (improve-triage-judgement D1).
+struct MailContext {
+    std::string to_you;  // directly | in Cc | not by name
+    int recipients = 0;  // To plus Cc
+    bool replied = false;
+};
+struct TeamsContext {
+    std::string kind;  // one-to-one chat | group chat | meeting chat | channel
+    bool mentions = false;
+};
+// "directly" when one of the user's addresses is in To, "in Cc" when in Cc, else "not by name". Case does not matter.
+std::string mail_addressing(const std::vector<mail::Person>& to, const std::vector<mail::Person>& cc,
+                            const std::vector<std::string>& user_emails);
+// The words for a Teams conversation type: chat, group, meeting or channel; empty for anything else.
+std::string teams_conversation_kind(const std::string& type);
+// A mail or Teams message received more than 14 days before now, or a calendar event that ended before now; never when
+// the time is unknown (0). Lapsed items never get action required (improve-triage-judgement D3).
+bool lapsed(const std::string& scope, long long source_ms, long long now_ms);
+
 // The text triage classifies for an item (add-evaluation-export design D4: a replay sends the same text), cut to limit.
 std::string mail_event_text(const mail::Person& from, const std::string& subject, long long received_at, const std::string& body,
-                            size_t limit);
+                            size_t limit, const MailContext* context = nullptr);
 std::string teams_event_text(const std::string& sender, const std::string& conversation, long long at_ms, const std::string& body,
-                             size_t limit);
+                             size_t limit, const TeamsContext* context = nullptr);
 std::string calendar_event_text(const std::string& subject, const mail::Person& organizer, long long start_at, long long end_at,
                                 const std::string& location, bool cancelled, const std::string& body, size_t limit);
 
@@ -158,6 +181,8 @@ public:
 
     // The revision of an item: a hash of what triage classifies (empty when the item is not in the local copy).
     std::string revision(const std::string& scope, const std::string& item_id);
+    // When the item was received or sent; a calendar event's end. 0 when unknown (improve-triage-judgement D3, D5).
+    long long source_time(const std::string& scope, const std::string& item_id);
 
 private:
     std::optional<json> decided_ref(const std::string& thread_id);

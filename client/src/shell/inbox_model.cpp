@@ -88,6 +88,14 @@ long long local_millis(int year, int month, int day, int hour, int minute, int s
     return make_local(tm);
 }
 
+std::string shown_time(const ThreadEntry& e) {
+    if (e.origin_kind == "system" && e.origin_ref.is_object() && jstr(e.origin_ref, "kind") == "triage") {
+        const std::string at = jstr(e.origin_ref, "source_at");
+        if (!at.empty()) return at;
+    }
+    return e.last_activity;
+}
+
 Group date_group(bool pinned, const std::string& last_activity, long long now_ms) {
     if (pinned) return Group::pinned;
     const auto at = iso_millis(last_activity);

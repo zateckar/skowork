@@ -1,4 +1,4 @@
-// client/event-triage (improve-proactive-durable-work 2.2-2.5): opt-in and baseline, page intake with content revisions,
+﻿// client/event-triage (improve-proactive-durable-work 2.2-2.5): opt-in and baseline, page intake with content revisions,
 // bounded classification with backoff and generation checks, suggestions (dismiss, start, withdraw), overflow gaps and
 // deletion, on a real encrypted app.db with a fake clock and model. The last test runs the intake through the mail sync's
 // page transaction against dev/graph-mock (skips without node).
@@ -46,6 +46,7 @@ public:
         ++requests;
         if (during) during();
         if (fail) return model::ModelFailure{"TIMEOUT", "timed out", "", 0, "", 0, true, false};
+        last_user = r.messages.at(1).content;
         const auto data = parse_json(r.messages.at(1).content);
         json results = json::array();
         last_batch = 0;
@@ -76,6 +77,7 @@ public:
         return out;
     }
     int requests = 0;
+    std::string last_user;  // the last request data
     size_t last_batch = 0;
     std::vector<size_t> batches;
     bool fail = false;
@@ -103,6 +105,7 @@ struct Harness {
             return teams_answered.count(conversation + "|" + id) > 0;
         };
         e.background_paused = [this] { return paused; };
+        e.user_emails = [] { return std::vector<std::string>{"jan.novak@firma-test.example"}; };
         e.create_thread = [this](const std::string& title, const json& ref) -> Result<std::string> {
             const std::string id = "t" + std::to_string(threads.size() + 1);
             threads[id] = title;
@@ -149,7 +152,9 @@ struct Harness {
         m.subject = subject;
         m.body = body;
         m.from = {"Petra Malá", "petra.mala@dodavatel-test.example"};
-        m.received_at = clock.unix_millis();
+        m.received_at = clock.unix_millis() - age_ms;
+        m.to = to;
+        m.cc = cc;
         m.withheld = withheld;
         m.conversation_id = conversation;
         mail->upsert_message(m);
@@ -191,6 +196,8 @@ struct Harness {
     bool paused = false, fail_start = false, may_read = true;
     int keys = 0;
     std::string conversation;  // the conversation id of the next messages
+    std::vector<Person> to, cc;  // the recipients of the next messages
+    long long age_ms = 0;        // how long ago the next messages arrived
     std::map<std::string, triage::TriageChat> chats;  // "<conversation>|<message>"
     std::set<std::string> teams_answered;              // Teams messages the user replied to (TeamsService::user_replied)
     std::map<std::string, std::string> threads;
@@ -476,9 +483,9 @@ TEST(EventTriage, DeleteTriageDataKeepsStartedWorkAndThreadDeletionDismisses) {
 // add-teams-triage: Teams messages addressed to the user become suggestion Threads like mail.
 TEST(EventTriage, TeamsMessagesAddressedToTheUserBecomeSuggestions) {
     Harness h;
-    h.chats["19:a@unq.gbl.spaces|1"] = {"Petra Malá", "Petra Malá", "Please review the budget by Friday", 1, true, false, false};
-    h.chats["19:g@thread.v2|2"] = {"Projekt X", "Jan Novák", "Please review the budget too", 2, false, false, false};
-    h.chats["19:a@unq.gbl.spaces|3"] = {"Petra Malá", "Me", "Please review the budget, I said", 3, true, true, false};
+    h.chats["19:a@unq.gbl.spaces|1"] = {"Petra Malá", "Petra Malá", "Please review the budget by Friday", h.clock.unix_millis() + 1, true, false, false};
+    h.chats["19:g@thread.v2|2"] = {"Projekt X", "Jan Novák", "Please review the budget too", h.clock.unix_millis() + 2, false, false, false};
+    h.chats["19:a@unq.gbl.spaces|3"] = {"Petra Malá", "Me", "Please review the budget, I said", h.clock.unix_millis() + 3, true, true, false};
     h.enable();
     // Teams off in triage: nothing is taken in.
     ASSERT_TRUE(h.svc->take_in_teams("teams.message", "19:a@unq.gbl.spaces", "1"));
@@ -509,7 +516,7 @@ TEST(EventTriage, TeamsMessagesAddressedToTheUserBecomeSuggestions) {
     EXPECT_EQ(h.starts[0].options.untrusted->source_kind, "teams");
 
     // A message Teams deletes is withdrawn.
-    h.chats["19:g@thread.v2|4"] = {"Projekt X", "Jan Novák", "@Me please send the figures", 4, true, false, false};
+    h.chats["19:g@thread.v2|4"] = {"Projekt X", "Jan Novák", "@Me please send the figures", h.clock.unix_millis() + 4, true, false, false};
     ASSERT_TRUE(h.svc->take_in_teams("teams.message", "19:g@thread.v2", "4"));
     EXPECT_EQ(jint(h.svc->status(), "pending"), 1);
     h.chats.erase("19:g@thread.v2|4");
@@ -950,8 +957,8 @@ TEST(EventTriage, MigrationAddsRepliedAndKeepsRows) {
 // user already answered gets no Thread.
 TEST(EventTriage, ATeamsReplyClosesTheTeamsThreadItAnswered) {
     Harness h;
-    h.chats["19:a@unq.gbl.spaces|1"] = {"Petra Malá", "Petra Malá", "Can you send the slides today?", 1, true, false, false};
-    h.chats["19:b@unq.gbl.spaces|2"] = {"Karel Dvořák", "Karel Dvořák", "Please approve the order", 2, true, false, false};
+    h.chats["19:a@unq.gbl.spaces|1"] = {"Petra Malá", "Petra Malá", "Can you send the slides today?", h.clock.unix_millis() + 1, true, false, false};
+    h.chats["19:b@unq.gbl.spaces|2"] = {"Karel Dvořák", "Karel Dvořák", "Please approve the order", h.clock.unix_millis() + 2, true, false, false};
     h.enable({{"auto_prepare", true}});
     ASSERT_TRUE(h.svc->configure({{"teams", true}}));
     h.svc->cycle_completed();
@@ -979,7 +986,7 @@ TEST(EventTriage, ATeamsReplyClosesTheTeamsThreadItAnswered) {
 
 TEST(EventTriage, ATeamsMessageAnsweredBeforeTriageGetsNoThread) {
     Harness h;
-    h.chats["19:a@unq.gbl.spaces|1"] = {"Petra Malá", "Petra Malá", "Can you send the slides today?", 1, true, false, false};
+    h.chats["19:a@unq.gbl.spaces|1"] = {"Petra Malá", "Petra Malá", "Can you send the slides today?", h.clock.unix_millis() + 1, true, false, false};
     h.enable({{"auto_prepare", true}});
     ASSERT_TRUE(h.svc->configure({{"teams", true}}));
     h.svc->cycle_completed();
@@ -992,4 +999,128 @@ TEST(EventTriage, ATeamsMessageAnsweredBeforeTriageGetsNoThread) {
     ASSERT_TRUE(q.step());
     EXPECT_EQ(q.col_text(0), "replied");
     EXPECT_EQ(q.col_text(1), "");
+}
+
+// improve-triage-judgement D1: the request says when "now" is, how the user was addressed, whether they replied, and
+// what kind of Teams conversation a message is from.
+TEST(EventTriage, TheRequestCarriesNowAddressingRepliesAndConversation) {
+    Harness h;
+    h.enable({{"teams", true}});
+    h.conversation = "conv-a";
+    h.to = {{"Jan Novák", "Jan.Novak@firma-test.example"}, {"Eva", "eva@firma-test.example"}};
+    h.age_ms = 3'600'000;
+    ASSERT_TRUE(h.take({h.message("direct", "Budget", "Please review the budget")}));
+    h.age_ms = 0;
+    h.to = {};
+    ASSERT_TRUE(h.take({h.message("reply", "RE: Budget", "Done.", "f-sent")}));
+    h.conversation = "conv-b";
+    h.to = {{"All staff", "all@firma-test.example"}};
+    for (int i = 0; i < 45; ++i) h.cc.push_back({"", "p" + std::to_string(i) + "@firma-test.example"});
+    h.cc.push_back({"Jan Novák", "jan.novak@firma-test.example"});
+    ASSERT_TRUE(h.take({h.message("cc", "News", "Please read the newsletter")}));
+    h.cc = {};
+    h.to = {{"List", "list@firma-test.example"}};
+    ASSERT_TRUE(h.take({h.message("list", "Digest", "Please see the digest")}));
+    triage::TriageChat chat{"Petra Malá", "Petra Malá", "Please review the budget by Friday", h.clock.unix_millis(), true, false, false};
+    chat.kind = "chat";
+    chat.mentions = true;
+    h.chats["19:a@unq.gbl.spaces|1"] = chat;
+    ASSERT_TRUE(h.db.store->db().transaction([&] { return h.svc->take_in_teams("teams.created", "19:a@unq.gbl.spaces", "1"); }));
+    ASSERT_TRUE(h.classify());
+    const auto data = parse_json(h.model.last_user);
+    ASSERT_TRUE(data);
+    EXPECT_FALSE(jstr(*data, "now").empty());
+    std::map<std::string, std::string> text;
+    for (const auto& e : (*data)["events"]) {
+        const std::string t = jstr(e, "text");
+        if (t.find("Subject: Budget") != std::string::npos) text["direct"] = t;
+        else if (t.find("Subject: News") != std::string::npos) text["cc"] = t;
+        else if (t.find("Subject: Digest") != std::string::npos) text["list"] = t;
+        else if (t.find("Teams message") != std::string::npos) text["teams"] = t;
+    }
+    EXPECT_NE(text["direct"].find("To you: directly"), std::string::npos) << text["direct"];
+    EXPECT_NE(text["direct"].find("Recipients: 2"), std::string::npos) << text["direct"];
+    EXPECT_NE(text["direct"].find("You replied: yes"), std::string::npos) << text["direct"];
+    EXPECT_NE(text["cc"].find("To you: in Cc"), std::string::npos) << text["cc"];
+    EXPECT_NE(text["cc"].find("Recipients: 47"), std::string::npos) << text["cc"];
+    EXPECT_EQ(text["cc"].find("You replied"), std::string::npos) << text["cc"];
+    EXPECT_NE(text["list"].find("To you: not by name"), std::string::npos) << text["list"];
+    EXPECT_NE(text["teams"].find("Conversation: one-to-one chat"), std::string::npos) << text["teams"];
+    EXPECT_NE(text["teams"].find("Mentions you: yes"), std::string::npos) << text["teams"];
+}
+
+// improve-triage-judgement D3: a lapsed item keeps its verdict as information and opens no suggestion Thread.
+TEST(EventTriage, LapsedItemsAreInformationWithoutAThread) {
+    Harness h;
+    h.enable({{"calendar", true}});
+    h.age_ms = 40LL * 86'400'000;
+    ASSERT_TRUE(h.take({h.message("old", "Budget", "Please review the budget")}));
+    h.age_ms = 3LL * 86'400'000;
+    ASSERT_TRUE(h.take({h.message("recent", "Budget 2", "Please review the budget")}));
+    h.age_ms = 0;
+    StoredEvent ev;
+    ev.id = "e-past";
+    ev.change_key = "1";
+    ev.subject = "Budget review";
+    ev.start_at = h.clock.unix_millis() - 7'200'000;
+    ev.end_at = h.clock.unix_millis() - 3'600'000;
+    h.mail->upsert_event(ev);
+    ASSERT_TRUE(h.take({PageChange{"calendar", "e-past", false, true, "", ""}}));
+    ASSERT_TRUE(h.classify());
+    EXPECT_TRUE(h.thread_of("old").empty());
+    EXPECT_TRUE(h.thread_of("e-past").empty());
+    EXPECT_FALSE(h.thread_of("recent").empty());
+    for (const char* id : {"old", "e-past"}) {
+        auto q = h.db.store->db().prepare("SELECT outcome, action, reason FROM triage_items WHERE item_id=?1");
+        q.bind(1, std::string(id));
+        ASSERT_TRUE(q.step()) << id;
+        EXPECT_EQ(q.col_text(0), "relevant") << id;
+        EXPECT_EQ(q.col_text(1), "info") << id;
+        EXPECT_FALSE(q.col_text(2).empty()) << id;  // the reason stays, for the Daily report
+    }
+}
+
+TEST(EventTriage, LapsedRule) {
+    const long long now = 1'790'000'000'000LL, day = 86'400'000LL;
+    EXPECT_TRUE(triage::lapsed("mail", now - 15 * day, now));
+    EXPECT_FALSE(triage::lapsed("mail", now - 13 * day, now));
+    EXPECT_TRUE(triage::lapsed("teams", now - 15 * day, now));
+    EXPECT_TRUE(triage::lapsed("calendar", now - 1, now));  // the event's end
+    EXPECT_FALSE(triage::lapsed("calendar", now + day, now));
+    EXPECT_FALSE(triage::lapsed("mail", 0, now));  // unknown time: never lapsed
+}
+
+// improve-triage-judgement D5: a suggestion Thread records the item's own time for the Inbox.
+TEST(EventTriage, SuggestionRecordsTheSourceTime) {
+    Harness h;
+    h.enable();
+    h.age_ms = 2LL * 86'400'000;
+    ASSERT_TRUE(h.take({h.message("m1", "Budget", "Please review the budget")}));
+    const long long received = h.clock.unix_millis() - h.age_ms;
+    ASSERT_TRUE(h.classify());
+    const std::string t = h.thread_of("m1");
+    ASSERT_FALSE(t.empty());
+    EXPECT_EQ(jstr(h.refs[t], "source_at"), iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(received))));
+}
+
+TEST(TriageEventText, MailAndTeamsContextLines) {
+    triage::MailContext m;
+    m.to_you = "in Cc";
+    m.recipients = 12;
+    m.replied = true;
+    const std::string mail = triage::mail_event_text({"Petra", "petra@x.example"}, "Plan", 1'790'000'000'000LL, "Body", 8192, &m);
+    EXPECT_NE(mail.find("To you: in Cc\nRecipients: 12\nYou replied: yes\n"), std::string::npos) << mail;
+    EXPECT_EQ(triage::mail_event_text({"Petra", "petra@x.example"}, "Plan", 1'790'000'000'000LL, "Body", 8192).find("To you"), std::string::npos);
+    triage::TeamsContext t;
+    t.kind = "channel";
+    const std::string teams = triage::teams_event_text("Petra", "Dev", 1'790'000'000'000LL, "Body", 8192, &t);
+    EXPECT_NE(teams.find("Conversation: channel\n"), std::string::npos) << teams;
+    EXPECT_EQ(teams.find("Mentions you"), std::string::npos) << teams;
+    EXPECT_EQ(triage::mail_addressing({{"A", "a@x.example"}}, {{"Me", "ME@x.example"}}, {"me@x.example"}), "in Cc");
+    EXPECT_EQ(triage::mail_addressing({{"Me", "me@x.example"}}, {}, {"me@x.example"}), "directly");
+    EXPECT_EQ(triage::mail_addressing({{"L", "list@x.example"}}, {}, {"me@x.example"}), "not by name");
+    EXPECT_EQ(triage::teams_conversation_kind("chat"), "one-to-one chat");
+    EXPECT_EQ(triage::teams_conversation_kind("group"), "group chat");
+    EXPECT_EQ(triage::teams_conversation_kind("meeting"), "meeting chat");
+    EXPECT_EQ(triage::teams_conversation_kind("channel"), "channel");
 }

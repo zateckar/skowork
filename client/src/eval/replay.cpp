@@ -11,6 +11,7 @@
 #include "triage/triage.h"
 
 #include <fstream>
+#include <map>
 #include <set>
 
 namespace wb::eval {
@@ -48,15 +49,41 @@ std::string failure_kind(const Error& e) {
 
 mail::Person person_of(const json& j) { return {jstr(j, "name"), jstr(j, "address")}; }
 
-std::string event_text(const json& rec, size_t limit) {
+std::vector<mail::Person> people_of(const json& list) {
+    std::vector<mail::Person> out;
+    if (list.is_array())
+        for (const auto& p : list) out.push_back(person_of(p));
+    return out;
+}
+
+// The same text and context as live triage (improve-triage-judgement D1), from the exported item.
+std::string event_text(const json& rec, size_t limit, const std::vector<std::string>& user_emails) {
     const std::string kind = jstr(rec, "_kind");
     const json& it = rec["item"];
-    if (kind == "teams")
-        return triage::teams_event_text(jstr(it["sender"], "name"), jstr(it, "topic"), jint(it, "at"), jstr(it, "text"), limit);
+    if (kind == "teams") {
+        triage::TeamsContext tc;
+        tc.kind = triage::teams_conversation_kind(jstr(it, "conversation_type"));
+        tc.mentions = jbool(it, "mentions_me");
+        return triage::teams_event_text(jstr(it["sender"], "name"), jstr(it, "topic"), jint(it, "at"), jstr(it, "text"), limit, &tc);
+    }
     if (kind == "calendar")
         return triage::calendar_event_text(jstr(it, "subject"), person_of(it["organizer"]), jint(it, "start_at"), jint(it, "end_at"),
                                            jstr(it, "location"), jbool(it, "cancelled"), jstr(it, "body"), limit);
-    return triage::mail_event_text(person_of(it["from"]), jstr(it, "subject"), jint(it, "received_at"), jstr(it, "body"), limit);
+    const auto to = people_of(it.value("to", json::array())), cc = people_of(it.value("cc", json::array()));
+    triage::MailContext mc;
+    mc.to_you = triage::mail_addressing(to, cc, user_emails);
+    mc.recipients = static_cast<int>(to.size() + cc.size());
+    mc.replied = jbool(it, "user_replied");
+    return triage::mail_event_text(person_of(it["from"]), jstr(it, "subject"), jint(it, "received_at"), jstr(it, "body"), limit, &mc);
+}
+
+// When the exported item was received or sent; a calendar event's end (improve-triage-judgement D3).
+long long source_ms_of(const json& rec) {
+    const std::string kind = jstr(rec, "_kind");
+    const json& it = rec["item"];
+    if (kind == "teams") return jint(it, "at");
+    if (kind == "calendar") return jint(it, "end_at");
+    return jint(it, "received_at");
 }
 
 int recipients_of(const json& it) {
@@ -169,12 +196,18 @@ void Replayer::run(ReplayRequest r, Variant v, std::string id) {
             const size_t end = std::min(items.size(), i + batch);
             if (r.step == Step::triage) {
                 std::vector<triage::Event> events;
-                for (size_t k = i; k < end; ++k)
-                    events.push_back({jstr(items[k], "id"), "r1", event_text(items[k], static_cast<size_t>(v.number("triage.body_limit")))});
+                std::map<std::string, long long> source_ms;
+                const std::vector<std::string> emails = env_.identity ? env_.identity().emails : std::vector<std::string>{};
+                for (size_t k = i; k < end; ++k) {
+                    events.push_back({jstr(items[k], "id"), "r1", event_text(items[k], static_cast<size_t>(v.number("triage.body_limit")), emails)});
+                    source_ms[jstr(items[k], "id")] = source_ms_of(items[k]);
+                }
+                const long long now_ms = env_.now ? env_.now() : 0;
                 // Replay usage is attributed to evaluation, not to live triage (review minor 14).
                 triage::ClassifyOptions options;
                 options.instructions = v.text("triage.instructions");
                 options.feature = "eval.triage";
+                if (now_ms > 0) options.now = iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(now_ms)));
                 model::Usage used;
                 options.usage = &used;
                 auto res = triage::classify(*env_.model, env_.responsibilities ? env_.responsibilities() : std::string{}, events,
@@ -189,9 +222,13 @@ void Replayer::run(ReplayRequest r, Variant v, std::string id) {
                     for (const auto& c : *res) answered.insert(c.id);
                     for (const auto& e : events)
                         if (!answered.count(e.id)) fail_item(e.id, "mismatch", "the answer left this item out");
-                    for (const auto& c : *res)
+                    for (auto c : *res) {
+                        // The live age rule, so the replay scores what the user would see (improve-triage-judgement D3).
+                        const std::string scope = c.id.substr(0, c.id.find(':'));
+                        if (c.outcome == "relevant" && c.action == "required" && triage::lapsed(scope, source_ms[c.id], now_ms)) c.action = "info";
                         (void)out->write({{"id", c.id},
                                           {"result", {{"outcome", c.outcome}, {"reason", c.reason}, {"action", c.action}, {"category", c.category}}}});
+                    }
                 }
             } else if (r.step == Step::agenda) {
                 std::vector<agenda::SourceItem> src;

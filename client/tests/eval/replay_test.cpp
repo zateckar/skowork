@@ -36,6 +36,7 @@ public:
         ++requests;
         last_system = r.messages.at(0).content;
         last_feature = r.feature;
+        last_user = r.messages.at(1).content;
         while (hold) std::this_thread::sleep_for(5ms);
         if (fail) return model::ModelFailure{"TIMEOUT", "timed out", "", 0, "", 0, true, false};
         const auto data = parse_json(r.messages.at(1).content);
@@ -54,7 +55,7 @@ public:
     }
     std::atomic<int> requests{0};
     std::atomic<bool> hold{false}, fail{false};
-    std::string last_system, last_feature;
+    std::string last_system, last_feature, last_user;
     std::atomic<bool> drop_one{false};
 };
 
@@ -480,12 +481,52 @@ TEST(EvalJobs, AManifestThatCannotBeWrittenFailsTheJob) {
 TEST(EvalJobs, CancelAllStopsARunningJob) {
     Jobs j;
     j.f.mail(40);
+    j.model.hold = true;  // the first request waits, so the cancel always comes before the run can finish
     auto run = j.jobs->start_run({{"folder", meeting::path_to_utf8(j.f.dir)}, {"step", "triage"}, {"variant", {{"triage.batch_size", 1}}}});
     ASSERT_TRUE(run);
-    for (int i = 0; i < 400 && j.model.requests.load() < 2; ++i) std::this_thread::sleep_for(5ms);
+    for (int i = 0; i < 400 && j.model.requests.load() < 1; ++i) std::this_thread::sleep_for(5ms);
     j.jobs->cancel_all();
+    j.model.hold = false;
     j.jobs->wait();
     auto st = j.jobs->status(jstr(*run, "job"));
     ASSERT_TRUE(st);
     EXPECT_EQ((*st)["state"], "cancelled");
+}
+
+// improve-triage-judgement D1, D3: the replay sends the same context as live triage and applies the same age rule.
+TEST(Replay, TriageSendsContextAndKeepsLapsedItemsAsInformation) {
+    Folder f;
+    {
+        std::ofstream out(f.dir / "mail.jsonl", std::ios::binary);
+        const long long now = 1'790'000'000'000LL, day = 86'400'000LL;
+        out << json{{"id", "mail:old"},
+                    {"item", {{"from", {{"name", "Petra"}, {"address", "petra@example.cz"}}}, {"subject", "Old"}, {"received_at", now - 40 * day},
+                              {"body", "Please review"}, {"to", {{{"name", "Me"}, {"address", "ME@example.cz"}}}}, {"cc", json::array()},
+                              {"user_replied", true}}}}
+                   .dump()
+            << "\n";
+        out << json{{"id", "mail:new"},
+                    {"item", {{"from", {{"name", "Petra"}, {"address", "petra@example.cz"}}}, {"subject", "New"}, {"received_at", now - day},
+                              {"body", "Please review"}, {"to", {{{"name", "All"}, {"address", "all@example.cz"}}}},
+                              {"cc", {{{"name", "Me"}, {"address", "me@example.cz"}}}}}}}
+                   .dump()
+            << "\n";
+    }
+    ReplayModel model;
+    auto e = env_with(model);
+    e.identity = [] { return agenda::Identity{"me", {"me@example.cz"}}; };
+    eval::Replayer rep(e);
+    auto id = rep.start(triage_request(f));
+    ASSERT_TRUE(id) << id.error().message;
+    rep.wait();
+    const auto data = parse_json(model.last_user);
+    ASSERT_TRUE(data);
+    EXPECT_FALSE(jstr(*data, "now").empty());
+    const std::string old_text = jstr((*data)["events"][0], "text"), new_text = jstr((*data)["events"][1], "text");
+    EXPECT_NE(old_text.find("To you: directly\nRecipients: 1\nYou replied: yes\n"), std::string::npos) << old_text;
+    EXPECT_NE(new_text.find("To you: in Cc\nRecipients: 2\n"), std::string::npos) << new_text;
+    std::map<std::string, std::string> action;
+    for (const auto& l : f.results(*id)) action[jstr(l, "id")] = jstr(l["result"], "action");
+    EXPECT_EQ(action["mail:old"], "info");
+    EXPECT_EQ(action["mail:new"], "required");
 }

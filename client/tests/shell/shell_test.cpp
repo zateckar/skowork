@@ -8571,6 +8571,8 @@ TEST(ShellTriage, SettingsSectionAndSuggestionCard) {
     // Automatic preparation is on by default (improve-triage-results); this test follows Start work, so it turns it off.
     ASSERT_TRUE(w.with("triage-auto-prepare", [](ui::Node& n) { return n.focusable && n.enabled; }));
     ASSERT_TRUE(w.with("triage-auto-prepare", [](ui::Node& n) { n.toggle(); return true; }));
+    // improve-triage-judgement D4: a notice while the responsibilities are empty.
+    EXPECT_TRUE(w.exists("triage-no-responsibilities"));
     // Responsibilities: typed and saved, kept by the host.
     ASSERT_TRUE(w.with("triage-responsibilities", [](ui::Node& n) {
         auto& field = static_cast<ui::TextField&>(n);
@@ -8580,6 +8582,7 @@ TEST(ShellTriage, SettingsSectionAndSuggestionCard) {
     }));
     ASSERT_TRUE(w.invoke("triage-responsibilities-save"));
     ASSERT_TRUE(w.until([&] { return jstr(svc.status(), "responsibilities") == "I own the Q4 budget"; }));
+    ASSERT_TRUE(w.until([&] { return !w.exists("triage-no-responsibilities"); }));
 
     // A relevant message after the baseline becomes a suggestion Thread with its card.
     svc.cycle_completed();

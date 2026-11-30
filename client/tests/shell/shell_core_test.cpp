@@ -1528,3 +1528,18 @@ TEST(ShellFormat, CronSchedulesInWords) {
     for (const char* custom : {"*/15 * * * *", "0 8 1 * *", "0 8 * 6 *", "0 8,12 * * *", "0 8 * * 1,3", "0 8 * *", "", "60 8 * * *", "0 24 * * *"})
         EXPECT_EQ(describe_schedule(custom).kind, "custom") << custom;
 }
+
+// improve-triage-judgement D5: an entry triage created shows its item's time; anything else its last activity.
+TEST(InboxModel, TriageEntriesShowTheirSourceTime) {
+    ThreadEntry e;
+    e.last_activity = "2026-11-30T12:00:00.000Z";
+    EXPECT_EQ(shown_time(e), "2026-11-30T12:00:00.000Z");
+    e.origin_kind = "system";
+    e.origin_ref = {{"kind", "triage"}, {"source_at", "2026-09-03T08:15:00.000Z"}};
+    EXPECT_EQ(shown_time(e), "2026-09-03T08:15:00.000Z");
+    e.origin_ref = {{"kind", "triage"}};
+    EXPECT_EQ(shown_time(e), "2026-11-30T12:00:00.000Z");
+    e.origin_kind = "user";
+    e.origin_ref = {{"kind", "triage"}, {"source_at", "2026-09-03T08:15:00.000Z"}};
+    EXPECT_EQ(shown_time(e), "2026-11-30T12:00:00.000Z");
+}

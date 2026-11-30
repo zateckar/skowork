@@ -258,3 +258,22 @@ TEST(TriageClassifier, UnavailableNamesTheFailureKind) {
     EXPECT_NE(r.error().message.find("TIMEOUT"), std::string::npos) << r.error().message;
     EXPECT_EQ(r.error().message.find("secret"), std::string::npos);
 }
+
+// improve-triage-judgement D1, D2: "now" goes with the request, and the instructions judge as of it.
+TEST(TriageClassifier, SendsNowAndJudgesAsOfIt) {
+    FakeModel fake;
+    fake.response.finish_reason = "stop";
+    fake.response.text = R"({"results":[{"key":"1","outcome":"not_relevant","reason":"Old"}]})";
+    ClassifyOptions options;
+    options.instructions = classification_instructions();
+    options.now = "2026-11-30T17:05:00.000Z";
+    ASSERT_TRUE(classify(fake, "", {{"a", "r", "text"}}, options));
+    const auto input = parse_json(fake.request.messages[1].content);
+    ASSERT_TRUE(input);
+    EXPECT_EQ(jstr(*input, "now"), "2026-11-30T17:05:00.000Z");
+    const std::string i = classification_instructions();
+    EXPECT_NE(i.find("as of now"), std::string::npos);
+    EXPECT_NE(i.find("already answered"), std::string::npos);
+    EXPECT_NE(i.find("responsibilities are empty"), std::string::npos);
+    EXPECT_NE(i.find("no basis"), std::string::npos);
+}

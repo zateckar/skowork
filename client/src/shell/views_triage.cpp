@@ -2,6 +2,7 @@
 // responsibilities, status, gaps and Delete triage data — and the suggestion card of a suggestion Thread with Start work
 // and Dismiss. The host does the work (triage.status, .configure, .ack_gap, .delete, .suggestion, .start, .dismiss).
 #include "shell/shell.h"
+#include "base/strings.h"
 #include "ui/text16.h"
 #include "ui/textfield.h"
 
@@ -113,6 +114,9 @@ void PagePane::build_triage(Node& c) {
         // Responsibilities: what the model classifies against.
         c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.triage.responsibilities"), TextStyle::body_strong)->role = ui::Role::heading;
         text(c, shell_.t("settings.triage.responsibilities_body"), Paint::text_secondary);
+        // improve-triage-judgement D4: without responsibilities triage can only tell what is addressed to the user.
+        if (trim(jstr(s, "responsibilities")).empty())
+            text(c, shell_.t("settings.triage.no_responsibilities"), Paint::warning, "triage-no-responsibilities");
         if (!triage_duties_) triage_duties_ = u16(jstr(s, "responsibilities"));
         auto* duties = c.emplace<ui::TextField>(shell_.ui(), "triage-responsibilities", shell_.t("settings.triage.responsibilities"));
         duties->set_text(*triage_duties_);

@@ -1890,6 +1890,7 @@
   "settings.triage.teams": "Teams chats addressed to you (needs Teams chats turned on)",
   "settings.triage.auto_prepare": "Prepare action items automatically: a summary and a draft in each Thread, at most 30 a day. Nothing is sent or saved to Outlook.",
   "settings.triage.responsibilities": "Your responsibilities",
+  "settings.triage.no_responsibilities": "No responsibilities yet: triage can only tell what is addressed to you personally.",
   "settings.triage.responsibilities_body": "Describe what you are responsible for. Triage compares each new item against this text.",
   "settings.triage.save": "Save",
   "settings.triage.saved": "Triage settings saved.",

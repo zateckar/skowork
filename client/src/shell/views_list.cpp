@@ -53,7 +53,7 @@ public:
                 one += space ? ' ' : ch;
             }
             entry_.preview = one;
-            when_ = format_relative(entry_.last_activity, s.now(), s.ui().strings, [&s](long long ms) { return s.day(ms); });
+            when_ = format_relative(shown_time(entry_), s.now(), s.ui().strings, [&s](long long ms) { return s.day(ms); });
         }
     }
     int cursor() const override { return 1; }

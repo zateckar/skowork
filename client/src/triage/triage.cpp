@@ -197,7 +197,10 @@ std::string TriageService::source_text(const std::string& scope, const std::stri
     if (scope == "teams") {
         const auto c = chat(item_id);
         if (!c) return {};
-        return teams_event_text(c->sender, c->conversation, c->at_ms, c->text, kMaxEventText);
+        TeamsContext tc;
+        tc.kind = teams_conversation_kind(c->kind);
+        tc.mentions = c->mentions;
+        return teams_event_text(c->sender, c->conversation, c->at_ms, c->text, kMaxEventText, &tc);
     } else if (scope == "calendar") {
         const auto e = env_.mail->event(item_id);
         if (!e) return {};
@@ -205,19 +208,59 @@ std::string TriageService::source_text(const std::string& scope, const std::stri
     }
     const auto m = env_.mail->message(item_id);
     if (!m) return {};
-    return mail_event_text(m->from, m->subject, m->received_at, m->body.empty() ? m->preview : m->body, kMaxEventText);
+    MailContext mc;
+    mc.to_you = mail_addressing(m->to, m->cc, env_.user_emails ? env_.user_emails() : std::vector<std::string>{});
+    mc.recipients = static_cast<int>(m->to.size() + m->cc.size());
+    mc.replied = env_.mail->user_replied(m->conversation_id, m->received_at);
+    return mail_event_text(m->from, m->subject, m->received_at, m->body.empty() ? m->preview : m->body, kMaxEventText, &mc);
+}
+
+std::string mail_addressing(const std::vector<mail::Person>& to, const std::vector<mail::Person>& cc,
+                            const std::vector<std::string>& user_emails) {
+    const auto mine = [&](const std::vector<mail::Person>& list) {
+        for (const auto& p : list)
+            for (const auto& e : user_emails)
+                if (!e.empty() && to_lower(p.address) == to_lower(e)) return true;
+        return false;
+    };
+    if (mine(to)) return "directly";
+    if (mine(cc)) return "in Cc";
+    return "not by name";
+}
+
+std::string teams_conversation_kind(const std::string& type) {
+    if (type == "chat") return "one-to-one chat";
+    if (type == "group") return "group chat";
+    if (type == "meeting") return "meeting chat";
+    if (type == "channel") return "channel";
+    return {};
+}
+
+bool lapsed(const std::string& scope, long long source_ms, long long now_ms) {
+    if (source_ms <= 0) return false;
+    if (scope == "calendar") return source_ms < now_ms;  // the event's end
+    return now_ms - source_ms > 14LL * 86'400'000;
 }
 
 std::string mail_event_text(const mail::Person& from, const std::string& subject, long long received_at, const std::string& body,
-                            size_t limit) {
-    const std::string text = "Mail message\nFrom: " + person(from) + "\nSubject: " + subject + "\nReceived: " + time_text(received_at) +
-                             "\n\n" + body;
+                            size_t limit, const MailContext* context) {
+    std::string text = "Mail message\nFrom: " + person(from) + "\nSubject: " + subject + "\nReceived: " + time_text(received_at) + "\n";
+    if (context) {
+        text += "To you: " + context->to_you + "\nRecipients: " + std::to_string(context->recipients) + "\n";
+        if (context->replied) text += "You replied: yes\n";
+    }
+    text += "\n" + body;
     return std::string(runtime::utf8_prefix(text, limit));
 }
 
 std::string teams_event_text(const std::string& sender, const std::string& conversation, long long at_ms, const std::string& body,
-                             size_t limit) {
-    const std::string text = "Teams message\nFrom: " + sender + "\nConversation: " + conversation + "\nSent: " + time_text(at_ms) + "\n\n" + body;
+                             size_t limit, const TeamsContext* context) {
+    std::string text = "Teams message\nFrom: " + sender + "\nConversation: " + conversation + "\nSent: " + time_text(at_ms) + "\n";
+    if (context) {
+        if (!context->kind.empty()) text += "Conversation: " + context->kind + "\n";
+        if (context->mentions) text += "Mentions you: yes\n";
+    }
+    text += "\n" + body;
     return std::string(runtime::utf8_prefix(text, limit));
 }
 
@@ -241,6 +284,19 @@ std::string TriageService::source_title(const std::string& scope, const std::str
     }
     if (trim(subject).empty()) subject = scope == "teams" ? "Teams message" : scope == "calendar" ? "Calendar event" : "Mail message";
     return std::string(runtime::utf8_prefix(subject, 200));  // no prefix: the badges say what it is (D5)
+}
+
+long long TriageService::source_time(const std::string& scope, const std::string& item_id) {
+    if (scope == "teams") {
+        const auto c = chat(item_id);
+        return c ? c->at_ms : 0;
+    }
+    if (scope == "calendar") {
+        const auto e = env_.mail->event(item_id);
+        return e ? e->end_at : 0;
+    }
+    const auto m = env_.mail->message(item_id);
+    return m ? m->received_at : 0;
 }
 
 std::string TriageService::revision(const std::string& scope, const std::string& item_id) {
@@ -601,7 +657,10 @@ bool TriageService::step() {
         const std::lock_guard lock(env_.db->mutex());
         (void)put_int("next_request_at", now + kIntervalMs);  // request starts stay at least a minute apart
     }
-    auto result = classify(*env_.model, s.responsibilities, events);
+    ClassifyOptions options;
+    options.instructions = classification_instructions();
+    options.now = time_text(now);  // improve-triage-judgement D1
+    auto result = classify(*env_.model, s.responsibilities, events, options);
     const long long done = env_.clock->unix_millis();
     const std::lock_guard lock(env_.db->mutex());
     const bool invalid = !result && result.error().code == "invalid_response";
@@ -643,7 +702,7 @@ bool TriageService::step() {
         if (Status st = put_int("batch_size", limit * 2 >= kBatch ? 0 : static_cast<long long>(limit * 2)); !st) return st;
         for (size_t i = 0; i < sent.size(); ++i) {
             const Row& r = sent[i];
-            const Classification& c = (*result)[i];
+            Classification c = (*result)[i];  // the age rule may lower it (improve-triage-judgement D3)
             auto q = env_.db->prepare("SELECT thread_id, suggestion, dismissed_revision FROM triage_items "
                                       "WHERE scope=?1 AND item_id=?2 AND revision=?3 AND state='pending'");
             q.bind(1, r.scope).bind(2, r.id).bind(3, r.revision);
@@ -655,6 +714,8 @@ bool TriageService::step() {
                 continue;
             }
             std::string next = suggestion;
+            const long long source_ms = source_time(r.scope, r.id);
+            if (c.outcome == "relevant" && c.action == "required" && lapsed(r.scope, source_ms, done)) c.action = "info";
             const bool info = c.outcome == "relevant" && c.action == "info";
             if (c.outcome == "relevant" && !info) {
                 if (suggestion == "dismissed" && dismissed == r.revision) next = "dismissed";
@@ -677,8 +738,12 @@ bool TriageService::step() {
                 const std::string title = source_title(r.scope, r.id);
                 if (thread.empty()) {
                     if (!env_.create_thread) continue;
-                    auto t = env_.create_thread(title, {{"kind", "triage"}, {"scope", r.scope}, {"item_id", r.id},
-                                                        {"action", "required"}, {"category", c.category}});
+                    json ref = {{"kind", "triage"}, {"scope", r.scope}, {"item_id", r.id}, {"action", "required"}, {"category", c.category}};
+                    long long shown_ms = source_ms;  // the Inbox shows it (D5): a calendar event's start, not its end
+                    if (r.scope == "calendar")
+                        if (const auto e = env_.mail->event(r.id)) shown_ms = e->start_at;
+                    if (shown_ms > 0) ref["source_at"] = time_text(shown_ms);
+                    auto t = env_.create_thread(title, ref);
                     if (!t) return t.error();
                     thread = *t;
                     to_prepare.push_back({thread, r.scope, r.id});

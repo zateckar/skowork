@@ -2409,8 +2409,11 @@ void App::start_triage() {
         out.addressed = c->type == "chat" || m->mentions_me;
         out.mine = m->mine;
         out.system = m->system;
+        out.kind = c->type;                // improve-triage-judgement D1
+        out.mentions = m->mentions_me;
         return out;
     };
+    te.user_emails = [this] { return agenda_identity().emails; };
     te.model = model.get();
     te.background_paused = [this] { return gate.paused(); };
     te.create_thread = [this](const std::string& title, const json& ref) -> Result<std::string> {

@@ -29,6 +29,10 @@ const char* group_key(Group g);  // the string key suffix: "pinned", "today", "t
 // Older periods start collapsed.
 std::set<Group> collapsed_by_default();
 
+// The time an Inbox row shows: the item's own time for an entry triage created (origin system, reference kind triage
+// with source_at), else the last activity (improve-triage-judgement D5).
+std::string shown_time(const ThreadEntry& e);
+
 // The date group of an entry in local time; weeks start on Monday. now_ms: milliseconds since the epoch.
 Group date_group(bool pinned, const std::string& last_activity, long long now_ms);
 

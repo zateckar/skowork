@@ -1905,6 +1905,7 @@
   "settings.triage.teams": "Zprávy v Teams adresované vám (vyžaduje zapnuté chaty Teams)",
   "settings.triage.auto_prepare": "Připravovat položky vyžadující akci automaticky: shrnutí a koncept v každém vlákně, nejvýše 30 denně. Nic se neodešle ani neuloží do Outlooku.",
   "settings.triage.responsibilities": "Vaše odpovědnosti",
+  "settings.triage.no_responsibilities": "Zatím žádné odpovědnosti: třídění pozná jen to, co je určeno přímo vám.",
   "settings.triage.responsibilities_body": "Popište, za co odpovídáte. Třídění porovnává každou novou položku s tímto textem.",
   "settings.triage.save": "Uložit",
   "settings.triage.saved": "Nastavení třídění uloženo.",

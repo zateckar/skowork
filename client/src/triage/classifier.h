@@ -30,6 +30,7 @@ struct ClassifyOptions {
     std::string instructions;
     std::string feature = "event-triage";
     model::Usage* usage = nullptr;  // added to when the model answered
+    std::string now;                // the time the model judges as of, in the events' form (improve-triage-judgement D1)
 };
 Result<std::vector<Classification>> classify(model::IChatModel& model, const std::string& responsibilities,
                                               const std::vector<Event>& events, const ClassifyOptions& options,
