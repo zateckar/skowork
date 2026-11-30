@@ -1,8 +1,11 @@
 ## 1. Validation Spikes
 
-- [ ] 1.1 Build the client from this branch and run it against the existing data root `%LOCALAPPDATA%\Skowork` as the same Windows user, with a backup of `app.db` and `kg.db` taken first. Verify that it opens both stores with the existing keys and that migrations leave live behaviour unchanged.
-- [ ] 1.2 Export 90 days of mail, Teams and calendar plus the four meetings without audio. Record the time taken, the folder size and the record counts in design.md D7. Verify that the export takes under 5 minutes on the baseline hardware and that the Inbox stays responsive.
+- [x] 1.1 Build the client from this branch and run it against the existing data root `%LOCALAPPDATA%\Skowork` as the same Windows user, with a backup of `app.db` and `kg.db` taken first. Verify that it opens both stores with the existing keys and that migrations leave live behaviour unchanged.
+  Status: done 2026-11-30; the installed release 0.2.0 contains this change and has run on the existing data root since 27 November with both stores open.
+- [x] 1.2 Export 90 days of mail, Teams and calendar plus the four meetings without audio. Record the time taken, the folder size and the record counts in design.md D7. Verify that the export takes under 5 minutes on the baseline hardware and that the Inbox stays responsive.
+  Status: done 2026-11-30; 12 s, 75 MB, five meetings (not four). The export was too short for Inbox responsiveness to be observed separately.
 - [ ] 1.3 Replay transcription and diarization of the 54-minute meeting while the user works normally. Record the wall time and CPU share. Verify that a new capture started during the replay pauses the replay and is not degraded.
+  Status: measured 2026-11-30 (design.md D7): 346 s wall, 44 % average CPU share. Open: a capture started during a replay was not tried; it needs the user to start one.
 
 ## 2. Setting And Exposure
 

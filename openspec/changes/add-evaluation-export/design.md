@@ -165,7 +165,34 @@ The triage batch failure rate comes from replays only, using `run.json`. Past fa
 ### D7. Baseline on this instance
 The baseline covers the last 90 days of mail and Teams, the calendar for the same window, and all four meetings with audio. It runs every step with the live defaults (variant `{}`) and records the numbers below as the reference for the follow-up changes.
 
-Baseline: not yet measured.
+Export without audio, 30 November 2026, client 0.2.0, window 1 September to 30 November (spike 1.2):
+
+| Measure | Value |
+|---|---|
+| Wall time | 12 s |
+| Folder size | 75 MB (mail.jsonl 70 MB, calendar 2.6 MB, teams 1.9 MB, meetings 0.2 MB) |
+| Records | mail 12,102; teams 2,181; calendar 390; meetings 5; nothing withheld |
+| Triage verdicts | 1,015 inbox mails; no Teams or calendar verdicts |
+| Decisions | 2 logged entries; 325 legacy suggestions |
+| Facts | 1,579 on mail, 3 on meetings, none on Teams |
+
+What the export shows about live behaviour, as input to the follow-up changes:
+- Triage took in no inbox mail received after 24 November (66 mails), so every verdict predates the decision log and carries `instruction_id` `unknown`.
+- Teams and calendar triage never ran on this instance, although 97 one-to-one chat messages from others would be eligible.
+- 235 of the 1,015 verdicts (23 %) are `uncertain`, and 161 old mails still read open and action required.
+- The Teams history starts in November; there is no older Teams data to evaluate.
+
+Speech replay of the 54-minute meeting (`mtg_z2qfD_dC71dQ`, two tracks, step diarize, live defaults), 30 November 2026, 16 logical cores (spike 1.3):
+
+| Measure | Value |
+|---|---|
+| Wall time | 346 s, about 9.4 times faster than real time |
+| CPU | 2,451 CPU seconds; 44 % of the machine on average, 51 % at peak (about 8 of 16 cores) |
+| Result | 434 segments against 436 live; the same 7 speakers (the user and 6 others) |
+
+So a capture that starts while a meeting this long is replayed waits up to about 6 minutes for the stt worker (see Risks). The six remote speakers stay unnamed although the event lists 8 attendees, which is input to the speaker-naming follow-up.
+
+Baseline metrics: not yet measured (tasks 7.1, 7.2).
 
 ### D8. User decision log
 The log is one append-only table, `decision_log`, in `app.db`:
