@@ -28,6 +28,8 @@ namespace wb::triage {
 
 inline constexpr int kMaxPending = 1000;
 inline constexpr long long kExpiryMs = 30LL * 86'400'000;
+// Calendar triage looks this far ahead (improve-triage-judgement D9).
+inline constexpr long long kCalendarHorizonMs = 7LL * 86'400'000;
 inline constexpr size_t kBatch = 20;
 inline constexpr long long kGatherMs = 30'000;
 inline constexpr long long kIntervalMs = 60'000;
@@ -193,6 +195,14 @@ private:
         std::vector<std::string> folders;
         std::string responsibilities;
     };
+    // improve-triage-judgement D9: a calendar event in view has not ended, starts within kCalendarHorizonMs and is the
+    // next occurrence of its series. out_of_view: an existing, readable event of an enabled calendar scope not in view.
+    bool calendar_in_view(const mail::StoredEvent& e, long long now);
+    bool out_of_view(const Settings& s, const std::string& scope, const std::string& item_id);
+    // Defers the suggestion of an event that left the view; returns the Thread when its ref and Runs must change.
+    std::optional<std::string> defer(const std::string& scope, const std::string& item_id);
+    // Takes in calendar events that came into view; deferred items are queued again. True when any was queued.
+    bool take_in_calendar_view(const Settings& s);
     Settings settings();
     std::string get(const std::string& key, const std::string& fallback = {});
     long long get_int(const std::string& key, long long fallback = 0);

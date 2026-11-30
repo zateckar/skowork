@@ -15,6 +15,7 @@ The causes are in what triage knows:
 - The Inbox shows the date of the source item for an entry triage created.
 - Triage does not take in items that are already lapsed, such as mail history that reappears after a change of mail ids, and once removes "Needs your action" from existing suggestions whose source is lapsed.
 - The No action needed button is labelled as an action: "Mark as no action needed".
+- Calendar triage looks only at events starting within 7 days, and at the next occurrence of a recurring series; suggestions for events that move out of that window are deferred until they come back.
 
 ## Capabilities
 

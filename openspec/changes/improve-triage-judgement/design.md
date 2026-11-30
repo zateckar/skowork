@@ -52,6 +52,22 @@ In both cases the Thread's origin reference gets action `none`, so "Needs your a
 ### D8. The No action needed button names an action
 The button reads like a verdict next to a Request label and a preparation question. Its label becomes "Mark as no action needed" (de: „Als ‚keine Aktion nötig‘ markieren“, cs: „Označit jako bez akce“). Behaviour is unchanged.
 
+### D9. Calendar: the next occurrence within a week
+The user's example (30 November 2026): with calendar triage on, every occurrence of a weekly "API Portal - status meeting" from March to August 2027 became a suggestion, and automatic preparation started Runs for them. Local Outlook expands a series into occurrences that share `series_master_id`, and triage judged each one as its own event.
+
+A calendar event is eligible only when it has not ended, starts within 7 days, and, for an occurrence of a series, no earlier occurrence of the same series is still to come. Then:
+- Intake ignores other events (they are not queued).
+- The sweep after each sync cycle takes in events that have become eligible, because a far event is not necessarily changed again when its week comes. A known item already evaluated is not evaluated again unless it was deferred.
+- An item whose event stops being eligible while it still exists is deferred: state `deferred`, an open suggestion becomes withdrawn, a started one keeps its state and its Runs are cancelled, and the Thread's origin reference gets action `none`. The title and Thread stay, and nothing is recorded as a user decision. When the event becomes eligible again, the item is queued again and its Thread is reused.
+
+7 days: a weekly series then has exactly one occurrence in view, and preparation a week ahead is early enough.
+
+### D10. What the user reads must be true
+Found by reviewing the screens these decisions produce, as the user would:
+- Rows now show an item's own time, and for a meeting that is its start, in the future. The list's relative format took the absolute difference, so a meeting tomorrow read "yesterday" and one in 3 hours "3 hours ago". A time more than a minute ahead now shows its date.
+- Items withdrawn by D7 or D9 showed "This suggestion was withdrawn. Its source changed, was removed or is no longer included in triage", which is not why; a deferred started meeting showed "Skowork is preparing this item" after its Run was cancelled. The suggestion now carries `set_aside` (`lapsed` or `later`) while its source exists, and the card says that instead: "Skowork took this out of Needs your action: the item is more than 14 days old." or "Skowork set this meeting aside: it is more than a week away, or a later occurrence of a series. It will look at it again in the week before." A meeting that is over says "Skowork took this out of Needs your action: the meeting is over." (`ended`). The explanation is wrapped body text, and a set-aside card shows no source line, which was rendered as an empty "Event from :  ()".
+- A screen preview of the Inbox (real triage service and shell, offscreen) showed two more: an upcoming time showed only its date, where a meeting's time matters, so it now shows date and time (today: time only); and any decision rewrote the Thread's origin reference without `source_at`, so a dismissed or set-aside row fell back to "now". The reference now keeps the item's time.
+
 ## Risks / Trade-offs
 - [Risk] Longer event texts use more tokens: about 30 more per event. -> Accepted; the evaluation records tokens per item.
 - [Risk] The model may now mark real but older requests as info. -> D3 keeps them in the Daily report, and the replay measures recall against the user's labels.

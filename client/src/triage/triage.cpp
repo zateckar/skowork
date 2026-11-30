@@ -180,7 +180,7 @@ bool TriageService::eligible(const Settings& s, const std::string& scope, const 
     if (scope == "calendar") {
         if (!s.calendar) return false;
         const auto e = env_.mail->event(item_id);
-        return e && !e->withheld && !e->masked;
+        return e && !e->withheld && !e->masked && calendar_in_view(*e, env_.clock->unix_millis());
     }
     const auto m = env_.mail->message(item_id);
     if (!m || m->withheld || m->is_draft) return false;
@@ -322,6 +322,11 @@ std::string TriageService::revision(const std::string& scope, const std::string&
 // ---- withdrawal ---------------------------------------------------------------------------------------------------------
 
 Status TriageService::withdraw(const std::string& scope, const std::string& item_id) {
+    {
+        auto k = env_.db->prepare("DELETE FROM triage_state WHERE key=?1");  // a deferral (D9) ends with the item
+        k.bind(1, "deferred." + scope + "|" + item_id);
+        if (Status st = k.run(); !st) return st;
+    }
     auto q = env_.db->prepare("SELECT thread_id, suggestion FROM triage_items WHERE scope=?1 AND item_id=?2");
     q.bind(1, scope).bind(2, item_id);
     if (!q.step()) return {};
@@ -364,6 +369,7 @@ Status TriageService::take_in(const std::vector<mail::PageChange>& changes) {
         const bool known = q.step();
         const std::string known_revision = known ? q.col_text(0) : std::string{};
         const std::string suggestion = known ? q.col_text(1) : std::string{};
+        if (!c.removed && out_of_view(s, c.scope, c.id)) continue;  // the sweep defers it (D9)
         if (c.removed || !eligible(s, c.scope, c.id)) {
             // Deleted, excluded, withheld, moved out of scope or triage disabled: nothing of it stays outstanding.
             if (known && (c.removed || s.enabled)) {
@@ -423,6 +429,84 @@ Status TriageService::take_in_teams(const std::string& kind, const std::string& 
     return env_.db->transaction([&] { return take_in({c}); });
 }
 
+bool TriageService::calendar_in_view(const mail::StoredEvent& e, long long now) {
+    if (e.end_at <= now || e.start_at > now + kCalendarHorizonMs) return false;
+    if (e.series_master_id.empty()) return true;
+    for (const auto& o : env_.mail->events_between(now, e.start_at))
+        if (o.id != e.id && o.series_master_id == e.series_master_id && o.start_at < e.start_at) return false;
+    return true;
+}
+
+bool TriageService::out_of_view(const Settings& s, const std::string& scope, const std::string& item_id) {
+    if (scope != "calendar" || !s.enabled || !s.calendar) return false;
+    const auto e = env_.mail->event(item_id);
+    return e && !e->withheld && !e->masked && !calendar_in_view(*e, env_.clock->unix_millis());
+}
+
+std::optional<std::string> TriageService::defer(const std::string& scope, const std::string& item_id) {
+    auto q = env_.db->prepare("SELECT thread_id, suggestion FROM triage_items WHERE scope=?1 AND item_id=?2");
+    q.bind(1, scope).bind(2, item_id);
+    if (!q.step()) return std::nullopt;
+    const std::string thread = q.col_text(0), suggestion = q.col_text(1);
+    const std::string key = "deferred." + scope + "|" + item_id;  // the item's state stays; triage_state marks it
+    if (!get(key).empty()) return std::nullopt;
+    if (thread.empty()) {  // nothing shown yet: forget it, it is taken in again when it comes into view
+        auto d = env_.db->prepare("DELETE FROM triage_items WHERE scope=?1 AND item_id=?2");
+        d.bind(1, scope).bind(2, item_id);
+        (void)d.run();
+        return std::nullopt;
+    }
+    if (suggestion != "open" && suggestion != "started") return std::nullopt;  // decided or closed: left as it is
+    auto u = env_.db->prepare("UPDATE triage_items SET updated_at=?3, "
+                              "suggestion=CASE WHEN suggestion='open' THEN 'withdrawn' ELSE suggestion END "
+                              "WHERE scope=?1 AND item_id=?2");
+    u.bind(1, scope).bind(2, item_id).bind(3, env_.clock->unix_millis());
+    if (Status st = u.run(); !st) {
+        log::warn(kLog, "deferring a calendar suggestion failed: " + st.error().code);
+        return std::nullopt;
+    }
+    if (Status st = put(key, "1"); !st) return std::nullopt;
+    return thread;
+}
+
+bool TriageService::take_in_calendar_view(const Settings& s) {
+    const long long now = env_.clock->unix_millis();
+    std::vector<mail::PageChange> fresh;
+    bool queued = false;
+    {
+        const std::lock_guard lock(env_.db->mutex());
+        if (get("baseline") != "done") return false;
+        (void)env_.db->transaction([&]() -> Status {
+            for (const auto& e : env_.mail->events_between(now, now + kCalendarHorizonMs)) {
+                if (!eligible(s, "calendar", e.id)) continue;
+                auto q = env_.db->prepare("SELECT state FROM triage_items WHERE scope='calendar' AND item_id=?1");
+                q.bind(1, e.id);
+                const std::string key = "deferred.calendar|" + e.id;
+                if (!q.step()) {
+                    mail::PageChange c;
+                    c.scope = "calendar";
+                    c.id = e.id;
+                    c.fresh = true;
+                    fresh.push_back(c);
+                } else if (!get(key).empty()) {
+                    // Back in view: evaluated again in the same Thread.
+                    auto u = env_.db->prepare("UPDATE triage_items SET state='pending', revision=?2, queued_at=?3, updated_at=?3 "
+                                              "WHERE scope='calendar' AND item_id=?1");
+                    u.bind(1, e.id).bind(2, revision("calendar", e.id)).bind(3, now);
+                    if (Status st = u.run(); !st) return st;
+                    auto d = env_.db->prepare("DELETE FROM triage_state WHERE key=?1");
+                    d.bind(1, key);
+                    if (Status st = d.run(); !st) return st;
+                    queued = true;
+                }
+            }
+            return fresh.empty() ? Status{} : take_in(fresh);
+        });
+    }
+    if (queued || !fresh.empty()) wake();
+    return queued || !fresh.empty();
+}
+
 void TriageService::sweep() {
     const Settings s = settings();
     std::vector<std::pair<std::string, std::string>> rows;
@@ -432,14 +516,36 @@ void TriageService::sweep() {
         while (q.step()) rows.emplace_back(q.col_text(0), q.col_text(1));
     }
     bool changed = false;
+    std::vector<std::string> deferred;
     for (const auto& [scope, id] : rows) {
         // A disabled triage keeps its data, but source content that is gone or excluded is withdrawn either way.
         const bool still = s.enabled ? eligible(s, scope, id) : exists(scope, id);
         if (still) continue;
         const std::lock_guard lock(env_.db->mutex());
+        if (s.enabled && out_of_view(s, scope, id)) {
+            // improve-triage-judgement D9: the event is still there, only not yet in view.
+            std::optional<std::string> thread;
+            (void)env_.db->transaction([&]() -> Status {
+                thread = defer(scope, id);
+                return {};
+            });
+            if (thread) deferred.push_back(*thread);
+            changed = true;
+            continue;
+        }
         (void)env_.db->transaction([&] { return withdraw(scope, id); });
         changed = true;
     }
+    for (const auto& thread : deferred) {
+        if (env_.cancel_runs) env_.cancel_runs(thread);
+        std::optional<json> ref;
+        {
+            const std::lock_guard lock(env_.db->mutex());
+            ref = decided_ref(thread);
+        }
+        if (ref && env_.set_origin_ref) (void)env_.set_origin_ref(thread, *ref);
+    }
+    if (s.enabled && s.calendar && take_in_calendar_view(s)) changed = true;
     if (cleanup_lapsed()) changed = true;
     if (changed) notify();
 }
@@ -924,6 +1030,14 @@ json TriageService::suggestion(const std::string& thread_id) {
         reason = q.col_text(3);
     }
     json out = {{"thread_id", thread_id}, {"status", state}, {"scope", scope}};
+    // improve-triage-judgement D10: why an item whose source still exists was set aside, for the card to say so.
+    if (state == "withdrawn" || state == "started" || state == "open") {
+        if (out_of_view(s, scope, id)) {
+            const auto e = env_.mail->event(id);
+            out["set_aside"] = e && e->end_at <= env_.clock->unix_millis() ? "ended" : "later";
+        }
+        else if (exists(scope, id) && lapsed(scope, source_time(scope, id), env_.clock->unix_millis())) out["set_aside"] = "lapsed";
+    }
     // Source details are read live and only while the item is eligible: withdrawn or excluded content is not shown.
     if (state == "withdrawn" || !eligible(s, scope, id)) {
         out["status"] = state == "started" ? "started" : "withdrawn";
@@ -952,7 +1066,14 @@ std::optional<json> TriageService::decided_ref(const std::string& thread_id) {
     auto q = env_.db->prepare("SELECT scope, item_id, category FROM triage_items WHERE thread_id=?1");
     q.bind(1, thread_id);
     if (!q.step()) return std::nullopt;
-    return json{{"kind", "triage"}, {"scope", q.col_text(0)}, {"item_id", q.col_text(1)}, {"action", "none"}, {"category", q.col_text(2)}};
+    const std::string scope = q.col_text(0), item = q.col_text(1);
+    json ref = {{"kind", "triage"}, {"scope", scope}, {"item_id", item}, {"action", "none"}, {"category", q.col_text(2)}};
+    // The item's own time stays, so the Inbox row keeps showing it (improve-triage-judgement D5).
+    long long shown_ms = source_time(scope, item);
+    if (scope == "calendar")
+        if (const auto e = env_.mail->event(item)) shown_ms = e->start_at;
+    if (shown_ms > 0) ref["source_at"] = time_text(shown_ms);
+    return ref;
 }
 
 Status TriageService::dismiss(const std::string& thread_id) {

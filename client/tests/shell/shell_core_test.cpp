@@ -4,6 +4,8 @@
 
 #include <chrono>
 
+#include "base/time.h"
+
 #include "shell/calendar_layout.h"
 #include "shell/derive.h"
 #include "shell/feed.h"
@@ -1542,4 +1544,17 @@ TEST(InboxModel, TriageEntriesShowTheirSourceTime) {
     e.origin_kind = "user";
     e.origin_ref = {{"kind", "triage"}, {"source_at", "2026-09-03T08:15:00.000Z"}};
     EXPECT_EQ(shown_time(e), "2026-11-30T12:00:00.000Z");
+}
+
+// improve-triage-judgement D10: a time in the future is never shown as past ("yesterday", "3 hours ago"); it shows its
+// date, like an older time.
+TEST(Format, FutureTimesShowTheirDateNotAgo) {
+    const ui::Strings s = ui::load_bundle("en");
+    const long long now = 1'796'050'000'000LL;
+    const auto date = [](long long) { return std::u16string(u"DATE"); };
+    const auto iso = [](long long ms) { return iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(ms))); };
+    EXPECT_EQ(format_relative(iso(now + 3 * 3'600'000LL), now, s, date), u"DATE");      // in 3 hours
+    EXPECT_EQ(format_relative(iso(now + 26 * 3'600'000LL), now, s, date), u"DATE");     // tomorrow
+    EXPECT_NE(format_relative(iso(now - 3 * 3'600'000LL), now, s, date), u"DATE");      // 3 hours ago stays relative
+    EXPECT_NE(format_relative(iso(now + 20'000LL), now, s, date), u"DATE");             // a few seconds: now
 }

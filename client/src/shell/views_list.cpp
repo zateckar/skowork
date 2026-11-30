@@ -53,7 +53,11 @@ public:
                 one += space ? ' ' : ch;
             }
             entry_.preview = one;
-            when_ = format_relative(shown_time(entry_), s.now(), s.ui().strings, [&s](long long ms) { return s.day(ms); });
+            const std::string at = shown_time(entry_);
+            const auto at_ms = iso_millis(at);
+            // An upcoming meeting shows when it is: date and time (improve-triage-judgement D10).
+            when_ = at_ms && *at_ms - s.now() >= 60'000 ? s.moment_of(at)
+                                                        : format_relative(at, s.now(), s.ui().strings, [&s](long long ms) { return s.day(ms); });
         }
     }
     int cursor() const override { return 1; }

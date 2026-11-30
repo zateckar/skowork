@@ -81,6 +81,8 @@ std::u16string format_relative(const std::string& iso, long long now_ms, const u
                                const std::function<std::u16string(long long)>& date) {
     const auto at = iso_millis(iso);
     if (!at) return {};
+    // A future time is never "ago" (improve-triage-judgement D10): beyond a minute it shows its date.
+    if (*at - now_ms >= 60'000) return date ? date(*at) : std::u16string{};
     const long long secs = std::llabs(*at - now_ms) / 1000;
     if (secs < 60) return s.get("time.now");
     if (secs < 3600) return s.count("time.minutes_ago", (secs + 30) / 60);

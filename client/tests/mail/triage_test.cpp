@@ -166,6 +166,18 @@ struct Harness {
         c.folder_id = folder;
         return c;
     }
+    // A calendar event starting `in_ms` from now for an hour, optionally an occurrence of a series.
+    PageChange event(const std::string& id, long long in_ms, const std::string& series = "") {
+        StoredEvent ev;
+        ev.id = id;
+        ev.change_key = std::to_string(++keys);
+        ev.subject = "API Portal - status meeting";
+        ev.series_master_id = series;
+        ev.start_at = clock.unix_millis() + in_ms;
+        ev.end_at = ev.start_at + 3'600'000;
+        mail->upsert_event(ev);
+        return PageChange{"calendar", id, false, true, "", ""};
+    }
     Status take(const std::vector<PageChange>& changes) {
         return db.store->db().transaction([&] { return svc->take_in(changes); });
     }
@@ -1074,7 +1086,13 @@ TEST(EventTriage, LapsedItemsAreInformationWithoutAThread) {
     EXPECT_TRUE(h.thread_of("old").empty());
     EXPECT_TRUE(h.thread_of("e-past").empty());
     EXPECT_FALSE(h.thread_of("recent").empty());
-    for (const char* id : {"old", "e-past"}) {
+    {
+        // D9: a meeting that ended while it waited is not evaluated at all; nothing about it is left to show.
+        auto q = h.db.store->db().prepare("SELECT count(*) FROM triage_items WHERE item_id='e-past'");
+        ASSERT_TRUE(q.step());
+        EXPECT_EQ(q.col_int(0), 0);
+    }
+    for (const char* id : {"old"}) {
         auto q = h.db.store->db().prepare("SELECT outcome, action, reason FROM triage_items WHERE item_id=?1");
         q.bind(1, std::string(id));
         ASSERT_TRUE(q.step()) << id;
@@ -1195,4 +1213,106 @@ TEST(EventTriage, LapsedSuggestionsAreCleanedUpOnce) {
     const int writes = h.ref_writes;
     h.svc->sweep();  // only once
     EXPECT_EQ(h.ref_writes, writes);
+}
+
+// improve-triage-judgement D9: calendar triage looks only at events within a week, and at a series' next occurrence.
+TEST(EventTriage, CalendarOnlyTheNextOccurrenceWithinAWeek) {
+    Harness h;
+    h.enable({{"calendar", true}});
+    constexpr long long day = 86'400'000LL;
+    ASSERT_TRUE(h.take({h.event("s.1", day, "S"), h.event("s.2", 8 * day, "S"), h.event("s.3", 15 * day, "S"),
+                        h.event("single-near", 3 * day), h.event("single-far", 20 * day)}));
+    EXPECT_EQ(jint(h.svc->status(), "pending"), 2);  // s.1 and single-near
+    ASSERT_TRUE(h.classify());
+    EXPECT_FALSE(h.thread_of("s.1").empty());
+    EXPECT_TRUE(h.thread_of("s.2").empty());
+    EXPECT_TRUE(h.thread_of("single-far").empty());
+    // After the first occurrence has ended, the sweep takes in the next one.
+    h.clock.advance(std::chrono::hours(26));
+    h.svc->sweep();
+    EXPECT_EQ(jint(h.svc->status(), "pending"), 1);
+    ASSERT_TRUE(h.classify());
+    EXPECT_FALSE(h.thread_of("s.2").empty());
+    EXPECT_TRUE(h.thread_of("s.3").empty());
+}
+
+TEST(EventTriage, CalendarSuggestionsOutsideTheWeekAreDeferredAndComeBack) {
+    Harness h;
+    h.enable({{"calendar", true}});
+    constexpr long long day = 86'400'000LL;
+    ASSERT_TRUE(h.take({h.event("open-ev", 2 * day), h.event("started-ev", 3 * day)}));
+    ASSERT_TRUE(h.classify());
+    const std::string open_t = h.thread_of("open-ev"), started_t = h.thread_of("started-ev");
+    ASSERT_FALSE(open_t.empty());
+    ASSERT_FALSE(started_t.empty());
+    ASSERT_TRUE(h.svc->start_work(started_t));
+    const size_t decisions = h.log->between(0, 4'000'000'000'000LL).size();
+    const std::string title = h.threads[open_t];
+    // Both meetings move to March.
+    (void)h.event("open-ev", 100 * day);
+    (void)h.event("started-ev", 101 * day);
+    h.svc->sweep();
+    EXPECT_EQ(jstr(h.svc->suggestion(open_t), "status"), "withdrawn");
+    EXPECT_EQ(jstr(h.svc->suggestion(started_t), "status"), "started");
+    EXPECT_EQ(jstr(h.refs[open_t], "action"), "none");
+    EXPECT_EQ(jstr(h.refs[started_t], "action"), "none");
+    EXPECT_TRUE(h.cancelled.contains(started_t));
+    EXPECT_EQ(h.threads[open_t], title);
+    EXPECT_EQ(h.log->between(0, 4'000'000'000'000LL).size(), decisions);
+    // The open one moves back to next week: evaluated again in the same Thread.
+    (void)h.event("open-ev", 2 * day);
+    h.svc->sweep();
+    EXPECT_EQ(jint(h.svc->status(), "pending"), 1);
+    ASSERT_TRUE(h.classify());
+    EXPECT_EQ(h.thread_of("open-ev"), open_t);
+    EXPECT_EQ(jstr(h.svc->suggestion(open_t), "status"), "open");
+    EXPECT_EQ(jstr(h.refs[open_t], "action"), "required");
+}
+
+// improve-triage-judgement D10: a suggestion set aside says why, instead of "its source changed" or "Skowork is
+// preparing this item".
+TEST(EventTriage, SetAsideSuggestionsSayWhy) {
+    Harness h;
+    h.enable({{"calendar", true}});
+    constexpr long long day = 86'400'000LL;
+    ASSERT_TRUE(h.take({h.message("m1", "Budget", "Please review the budget"), h.event("ev", 2 * day)}));
+    ASSERT_TRUE(h.classify());
+    const std::string mail_t = h.thread_of("m1"), ev_t = h.thread_of("ev");
+    ASSERT_FALSE(mail_t.empty());
+    ASSERT_FALSE(ev_t.empty());
+    ASSERT_TRUE(h.svc->start_work(ev_t));
+    EXPECT_FALSE(h.svc->suggestion(mail_t).contains("set_aside"));
+    (void)h.event("ev", 60 * day);
+    h.clock.advance(std::chrono::hours(24 * 20));
+    ASSERT_TRUE(h.db.store->db().exec("DELETE FROM triage_state WHERE key='lapsed_cleanup'"));
+    h.svc->sweep();
+    EXPECT_EQ(jstr(h.svc->suggestion(mail_t), "status"), "withdrawn");
+    EXPECT_EQ(jstr(h.svc->suggestion(mail_t), "set_aside"), "lapsed");
+    EXPECT_EQ(jstr(h.svc->suggestion(ev_t), "status"), "started");
+    EXPECT_EQ(jstr(h.svc->suggestion(ev_t), "set_aside"), "later");
+    // A meeting that is over is not "more than a week away": it says it ended.
+    ASSERT_TRUE(h.take({h.event("soon", 2 * 3'600'000LL)}));
+    ASSERT_TRUE(h.classify());
+    const std::string soon_t = h.thread_of("soon");
+    ASSERT_FALSE(soon_t.empty());
+    h.clock.advance(std::chrono::hours(5));
+    h.svc->sweep();
+    EXPECT_EQ(jstr(h.svc->suggestion(soon_t), "set_aside"), "ended");
+}
+
+// improve-triage-judgement D5: a decision on a suggestion keeps the item's own time in the Thread's reference, so the
+// Inbox row does not fall back to "now".
+TEST(EventTriage, DecisionsKeepTheSourceTime) {
+    Harness h;
+    h.enable();
+    h.age_ms = 2LL * 86'400'000;
+    ASSERT_TRUE(h.take({h.message("m1", "Budget", "Please review the budget")}));
+    ASSERT_TRUE(h.classify());
+    const std::string t = h.thread_of("m1");
+    ASSERT_FALSE(t.empty());
+    const std::string at = jstr(h.refs[t], "source_at");
+    ASSERT_FALSE(at.empty());
+    ASSERT_TRUE(h.svc->dismiss(t));
+    EXPECT_EQ(jstr(h.refs[t], "action"), "none");
+    EXPECT_EQ(jstr(h.refs[t], "source_at"), at);
 }

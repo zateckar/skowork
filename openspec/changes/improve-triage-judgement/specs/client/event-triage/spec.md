@@ -52,6 +52,27 @@ The control with which the user records that a suggestion needs no action SHALL 
 - **WHEN** a suggestion Thread shows its card
 - **THEN** the control reads "Mark as no action needed" in English, and the same action in German and Czech
 
+### Requirement: Calendar Events Within A Week
+A calendar event SHALL be eligible for triage only while it has not ended and starts within 7 days, and, for an occurrence of a recurring series, only while no earlier occurrence of that series is still to come. After each sync cycle triage SHALL take in calendar events that have become eligible.
+
+#### Scenario: Weekly series
+- **WHEN** a weekly meeting has occurrences tomorrow, in 8 days and every week until August 2027
+- **THEN** only tomorrow's occurrence is queued, and the next one is taken in after tomorrow's has ended
+
+### Requirement: Deferred Calendar Suggestions
+When the event of a calendar suggestion still exists but is no longer eligible, triage SHALL defer the suggestion: an open one becomes withdrawn, a started one keeps its state and its Runs are cancelled, and its Thread no longer shows "Needs your action". The Thread and its title SHALL stay, nothing SHALL be recorded as a user decision, and the item SHALL be evaluated again in the same Thread when its event becomes eligible.
+
+#### Scenario: Meeting moved far out
+- **WHEN** a meeting with a started suggestion is moved from next week to March
+- **THEN** its preparation Run is cancelled, its Thread no longer shows "Needs your action", and in the week before March the item is evaluated again in the same Thread
+
+### Requirement: Set Aside Suggestions Say Why
+A suggestion Thread whose item was set aside because its source is lapsed, or because its event is not yet in view, SHALL say which of these applies, and SHALL NOT say that its source changed or was removed, or that Skowork is preparing it.
+
+#### Scenario: Old mail
+- **WHEN** the user opens a suggestion withdrawn because its mail is more than 14 days old
+- **THEN** the card says Skowork took it out of Needs your action because the item is more than 14 days old
+
 ### Requirement: Triage Without Responsibilities
 When the user's responsibilities text is empty, the instructions SHALL tell the model to treat an event as relevant when it is addressed to the user personally or asks something of them. While triage is on and the text is empty, the triage settings SHALL show a notice that triage can only tell what is addressed to the user personally.
 

@@ -209,22 +209,30 @@ void ThreadPane::rebuild_suggestion() {
     suggestion_->role = ui::Role::group;
     suggestion_->name = shell_.t("thread.suggestion.title");
     const std::string status = jstr(s, "status");
+    // improve-triage-judgement D10: an item set aside says why, not "its source changed" or "Skowork is preparing".
+    const std::string aside = jstr(s, "set_aside");
     if (status == "withdrawn") {
-        suggestion_->emplace<ui::Label>(shell_.ui(), shell_.t("thread.suggestion.withdrawn"), TextStyle::body, Paint::text_secondary, true,
-                                        "thread-suggestion-withdrawn");
+        suggestion_->emplace<ui::Label>(shell_.ui(), shell_.t(aside.empty() ? "thread.suggestion.withdrawn" : "thread.suggestion.set_aside_" + aside),
+                                        TextStyle::body, Paint::text_secondary, true, "thread-suggestion-withdrawn");
         suggestion_->relayout();
         return;
     }
     const json empty = json::object();
     const json* src = jobj(s, "source");
     if (!src) src = &empty;
-    suggestion_->emplace<ui::Label>(shell_.ui(), shell_.t("thread.suggestion.title"), TextStyle::body_strong)->role = ui::Role::heading;
     const std::string scope = jstr(s, "scope");
-    suggestion_->emplace<ui::Label>(
-        shell_.ui(),
-        shell_.t(scope == "calendar" ? "thread.suggestion.event" : scope == "teams" ? "thread.suggestion.teams" : "thread.suggestion.message",
-                 {{"subject", u16(jstr(*src, "subject"))}, {"from", u16(jstr(*src, "from"))}, {"at", shell_.moment_of(jstr(*src, "at"))}}),
-        TextStyle::body, Paint::text, true, "thread-suggestion-source");
+    if (!aside.empty()) {
+        // Set aside: the reason, wrapped; source details are not loaded for it, so no "Event from :" template.
+        suggestion_->emplace<ui::Label>(shell_.ui(), shell_.t("thread.suggestion.set_aside_" + aside), TextStyle::body, Paint::text_secondary, true,
+                                        "thread-suggestion-set-aside");
+    } else {
+        suggestion_->emplace<ui::Label>(shell_.ui(), shell_.t("thread.suggestion.title"), TextStyle::body_strong)->role = ui::Role::heading;
+        suggestion_->emplace<ui::Label>(
+            shell_.ui(),
+            shell_.t(scope == "calendar" ? "thread.suggestion.event" : scope == "teams" ? "thread.suggestion.teams" : "thread.suggestion.message",
+                     {{"subject", u16(jstr(*src, "subject"))}, {"from", u16(jstr(*src, "from"))}, {"at", shell_.moment_of(jstr(*src, "at"))}}),
+            TextStyle::body, Paint::text, true, "thread-suggestion-source");
+    }
     if (const std::string reason = jstr(s, "reason"); !reason.empty())
         suggestion_->emplace<ui::Label>(shell_.ui(), shell_.t("thread.suggestion.reason", {{"reason", u16(reason)}}), TextStyle::caption,
                                         Paint::text_secondary, true, "thread-suggestion-reason");
@@ -254,8 +262,9 @@ void ThreadPane::rebuild_suggestion() {
         start->on_click = [run] { run("triage.start", "thread.suggestion.started"); };
         dismiss->on_click = [run] { run("triage.dismiss", "thread.suggestion.dismissed"); };
     } else {
-        actions->emplace<ui::Label>(shell_.ui(), shell_.t("thread.suggestion.status_" + status), TextStyle::caption, Paint::text_secondary, false,
-                                    "thread-suggestion-status");
+        if (aside.empty())  // a set-aside item already says why above
+            actions->emplace<ui::Label>(shell_.ui(), shell_.t("thread.suggestion.status_" + status), TextStyle::caption, Paint::text_secondary, false,
+                                        "thread-suggestion-status");
     }
     if (status == "open" || status == "started") {
         // No action needed (improve-triage-results D7): recorded, the Run cancelled and the Thread archived.
