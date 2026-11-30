@@ -27,6 +27,31 @@ A mail or Teams message received more than 14 days before it is evaluated, and a
 - **WHEN** triage evaluates a mail received 40 days ago and the model answers relevant with action required
 - **THEN** the item is stored as relevant information, appears in the Daily report, and no suggestion Thread is opened
 
+### Requirement: Lapsed Items Are Not Taken In
+Triage SHALL NOT queue a source item for evaluation when that item is already lapsed as Lapsed Items Need No Action defines, whether triage has seen the item before or not. A known item that is not queued SHALL keep its current state.
+
+#### Scenario: History seen again
+- **WHEN** a change of mail ids makes a mail of 7 October reach triage as new on 26 November
+- **THEN** it is not queued, no model call is made for it, and no suggestion Thread is opened
+
+### Requirement: Lapsed Suggestion Cleanup
+Once after this change is installed, triage SHALL remove "Needs your action" from every suggestion Thread whose source item is lapsed: an open suggestion SHALL become withdrawn, and a started one SHALL keep its state. The Thread, its title and its Runs SHALL stay, and the cleanup SHALL NOT be recorded as a user decision.
+
+#### Scenario: Old open suggestion
+- **WHEN** the client starts with this change and an open suggestion exists for a mail received 54 days earlier
+- **THEN** the suggestion is withdrawn, its Thread keeps its title and no longer shows "Needs your action", and the User Decision Log has no entry for it
+
+#### Scenario: Old started suggestion
+- **WHEN** a suggestion for a mail received 54 days earlier was started by automatic preparation
+- **THEN** it stays started and its Thread no longer shows "Needs your action"
+
+### Requirement: No Action Needed Names An Action
+The control with which the user records that a suggestion needs no action SHALL be labelled as an action the user takes ("Mark as no action needed"), not as a state.
+
+#### Scenario: Suggestion card
+- **WHEN** a suggestion Thread shows its card
+- **THEN** the control reads "Mark as no action needed" in English, and the same action in German and Czech
+
 ### Requirement: Triage Without Responsibilities
 When the user's responsibilities text is empty, the instructions SHALL tell the model to treat an event as relevant when it is addressed to the user personally or asks something of them. While triage is on and the text is empty, the triage settings SHALL show a notice that triage can only tell what is addressed to the user personally.
 

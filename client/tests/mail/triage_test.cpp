@@ -126,6 +126,7 @@ struct Harness {
             return Status{};
         };
         e.set_origin_ref = [this](const std::string& id, const json& ref) {
+            ++ref_writes;
             refs[id] = ref;
             return Status{};
         };
@@ -198,6 +199,7 @@ struct Harness {
     std::string conversation;  // the conversation id of the next messages
     std::vector<Person> to, cc;  // the recipients of the next messages
     long long age_ms = 0;        // how long ago the next messages arrived
+    int ref_writes = 0;          // origin references rewritten
     std::map<std::string, triage::TriageChat> chats;  // "<conversation>|<message>"
     std::set<std::string> teams_answered;              // Teams messages the user replied to (TeamsService::user_replied)
     std::map<std::string, std::string> threads;
@@ -1053,7 +1055,8 @@ TEST(EventTriage, TheRequestCarriesNowAddressingRepliesAndConversation) {
 TEST(EventTriage, LapsedItemsAreInformationWithoutAThread) {
     Harness h;
     h.enable({{"calendar", true}});
-    h.age_ms = 40LL * 86'400'000;
+    // Fresh enough to be taken in (D6), lapsed by the time it is evaluated (D3): it waited two days in the queue.
+    h.age_ms = 13LL * 86'400'000;
     ASSERT_TRUE(h.take({h.message("old", "Budget", "Please review the budget")}));
     h.age_ms = 3LL * 86'400'000;
     ASSERT_TRUE(h.take({h.message("recent", "Budget 2", "Please review the budget")}));
@@ -1062,10 +1065,11 @@ TEST(EventTriage, LapsedItemsAreInformationWithoutAThread) {
     ev.id = "e-past";
     ev.change_key = "1";
     ev.subject = "Budget review";
-    ev.start_at = h.clock.unix_millis() - 7'200'000;
-    ev.end_at = h.clock.unix_millis() - 3'600'000;
+    ev.start_at = h.clock.unix_millis() - 1'800'000;
+    ev.end_at = h.clock.unix_millis() + 1'800'000;  // still running when taken in, over when evaluated
     h.mail->upsert_event(ev);
     ASSERT_TRUE(h.take({PageChange{"calendar", "e-past", false, true, "", ""}}));
+    h.clock.advance(std::chrono::hours(48));
     ASSERT_TRUE(h.classify());
     EXPECT_TRUE(h.thread_of("old").empty());
     EXPECT_TRUE(h.thread_of("e-past").empty());
@@ -1123,4 +1127,72 @@ TEST(TriageEventText, MailAndTeamsContextLines) {
     EXPECT_EQ(triage::teams_conversation_kind("group"), "group chat");
     EXPECT_EQ(triage::teams_conversation_kind("meeting"), "meeting chat");
     EXPECT_EQ(triage::teams_conversation_kind("channel"), "channel");
+}
+
+// improve-triage-judgement D6: an item that is already lapsed is not taken in, new or changed.
+TEST(EventTriage, LapsedItemsAreNotTakenIn) {
+    Harness h;
+    h.enable();
+    h.age_ms = 40LL * 86'400'000;
+    ASSERT_TRUE(h.take({h.message("history", "Budget", "Please review the budget")}));
+    EXPECT_EQ(jint(h.svc->status(), "pending"), 0);
+    h.age_ms = 0;
+    ASSERT_TRUE(h.take({h.message("m1", "Budget Q4", "Please review the budget")}));
+    ASSERT_TRUE(h.classify());
+    EXPECT_EQ(h.model.requests, 1);
+    const std::string t = h.thread_of("m1");
+    ASSERT_FALSE(t.empty());
+    // Twenty days later the same mail arrives with other text (a resync): lapsed, so it keeps its state.
+    h.clock.advance(std::chrono::hours(24 * 20));
+    StoredMessage m = *h.mail->message("m1");
+    m.body = "Please review the budget (resynced)";
+    m.change_key = "changed";
+    h.mail->upsert_message(m);
+    PageChange c;
+    c.scope = "mail";
+    c.id = "m1";
+    c.fresh = true;
+    c.folder_id = "f-inbox";
+    ASSERT_TRUE(h.take({c}));
+    EXPECT_EQ(jint(h.svc->status(), "pending"), 0);
+    EXPECT_EQ(jstr(h.svc->suggestion(t), "status"), "open");
+    EXPECT_FALSE(h.classify());
+    EXPECT_EQ(h.model.requests, 1);
+}
+
+// improve-triage-judgement D7: once, lapsed suggestions lose "Needs your action"; open ones are withdrawn, started ones
+// keep their state; titles stay and no user decision is recorded.
+TEST(EventTriage, LapsedSuggestionsAreCleanedUpOnce) {
+    Harness h;
+    h.enable();
+    ASSERT_TRUE(h.take({h.message("open-old", "Budget Q4", "Please review the budget"),
+                        h.message("started-old", "Budget Q1", "Please review the plan")}));
+    ASSERT_TRUE(h.classify());
+    const std::string open_t = h.thread_of("open-old"), started_t = h.thread_of("started-old");
+    ASSERT_FALSE(open_t.empty());
+    ASSERT_FALSE(started_t.empty());
+    ASSERT_TRUE(h.svc->start_work(started_t));
+    const size_t decisions = h.log->between(0, 4'000'000'000'000LL).size();
+    h.clock.advance(std::chrono::hours(24 * 54));
+    ASSERT_TRUE(h.take({h.message("recent", "Budget Q2", "Please review the forecast")}));
+    ASSERT_TRUE(h.classify());
+    const std::string recent_t = h.thread_of("recent");
+    ASSERT_FALSE(recent_t.empty());
+    const std::string open_title = h.threads[open_t];
+
+    // Enabling triage already swept once; the suggestions above stand for data from before the upgrade.
+    ASSERT_TRUE(h.db.store->db().exec("DELETE FROM triage_state WHERE key='lapsed_cleanup'"));
+    h.svc->sweep();
+    EXPECT_EQ(jstr(h.svc->suggestion(open_t), "status"), "withdrawn");
+    EXPECT_EQ(jstr(h.refs[open_t], "action"), "none");
+    EXPECT_EQ(h.threads[open_t], open_title);
+    EXPECT_EQ(jstr(h.svc->suggestion(started_t), "status"), "started");
+    EXPECT_EQ(jstr(h.refs[started_t], "action"), "none");
+    EXPECT_EQ(jstr(h.svc->suggestion(recent_t), "status"), "open");
+    EXPECT_EQ(jstr(h.refs[recent_t], "action"), "required");
+    EXPECT_EQ(h.log->between(0, 4'000'000'000'000LL).size(), decisions);
+
+    const int writes = h.ref_writes;
+    h.svc->sweep();  // only once
+    EXPECT_EQ(h.ref_writes, writes);
 }

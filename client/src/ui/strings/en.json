@@ -1917,7 +1917,7 @@
   "thread.suggestion.reason": "Why: {reason}",
   "thread.suggestion.start": "Start work",
   "thread.suggestion.dismiss": "Dismiss",
-  "thread.suggestion.no_action": "No action needed",
+  "thread.suggestion.no_action": "Mark as no action needed",
   "thread.suggestion.no_action_done": "Recorded as no action needed, and the Thread was archived.",
   "thread.suggestion.status_no_action": "You decided no action was needed.",
   "thread.suggestion.status_replied": "You already replied to this, so Skowork archived this Thread.",

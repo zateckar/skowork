@@ -1932,7 +1932,7 @@
   "thread.suggestion.reason": "Proč: {reason}",
   "thread.suggestion.start": "Začít práci",
   "thread.suggestion.dismiss": "Zamítnout",
-  "thread.suggestion.no_action": "Bez akce",
+  "thread.suggestion.no_action": "Označit jako bez akce",
   "thread.suggestion.no_action_done": "Zaznamenáno jako bez akce a vlákno bylo archivováno.",
   "thread.suggestion.status_no_action": "Rozhodli jste, že není potřeba nic dělat.",
   "thread.suggestion.status_replied": "Na tuto zprávu jste už odpověděli, proto Skowork toto vlákno archivoval.",

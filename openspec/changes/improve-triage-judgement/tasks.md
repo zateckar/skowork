@@ -16,6 +16,13 @@
 - [x] 4.1 Show the empty-responsibilities notice in triage settings, in en, de and cs (design D4). Test: shown when empty and on, hidden otherwise.
 - [x] 4.2 Record `source_at` in a suggestion Thread's origin reference and show it in its Inbox row (design D5). Tests: the row shows the source time; a row without it shows its last activity.
 
+## 6. Lapsed history (user example, 30 November 2026)
+
+- [x] 6.1 Do not queue lapsed items at intake (design D6). Tests: a 40-day-old mail seen as new is not queued and causes no request; a lapsed changed revision of a known item keeps its state.
+- [x] 6.2 Clean up lapsed suggestions once (design D7). Tests: an old open suggestion becomes withdrawn with action none and its title kept; an old started one stays started with action none; a recent one is untouched; a second sweep does nothing; no decision is logged.
+- [x] 6.3 Label the button "Mark as no action needed" in en, de and cs (design D8).
+  Status: done 2026-11-30; all suites pass (win_tests 1142 passed with Pipe.* excluded; WithdrawalOutbox passed again alone). The D3 test now lets a fresh item age in the queue, because a 40-day-old mail is no longer taken in (D6).
+
 ## 5. Verification
 
 - [x] 5.1 Run the whole client suite and `openspec validate improve-triage-judgement --strict`.

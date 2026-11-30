@@ -13,6 +13,8 @@ The causes are in what triage knows:
 - A mail or Teams message older than 14 days when evaluated, and a calendar event that has ended, never get action required: such a result is kept as information.
 - Settings show a notice while the responsibilities text is empty.
 - The Inbox shows the date of the source item for an entry triage created.
+- Triage does not take in items that are already lapsed, such as mail history that reappears after a change of mail ids, and once removes "Needs your action" from existing suggestions whose source is lapsed.
+- The No action needed button is labelled as an action: "Mark as no action needed".
 
 ## Capabilities
 

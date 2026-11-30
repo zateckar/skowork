@@ -186,6 +186,8 @@ public:
 
 private:
     std::optional<json> decided_ref(const std::string& thread_id);
+    // Once: lapsed suggestions lose "Needs your action" (improve-triage-judgement D7). True when any changed.
+    bool cleanup_lapsed();
     struct Settings {
         bool enabled = false, calendar = false, teams = false, auto_prepare = true;
         std::vector<std::string> folders;

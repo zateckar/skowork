@@ -37,6 +37,21 @@ While the responsibilities text is empty and triage is on, the triage settings s
 ### D5. Source date in the Inbox
 A suggestion Thread's origin reference gains `source_at`, the item's time in ISO-8601 UTC (received or sent time; the start for a calendar event). An Inbox row whose origin is triage and whose reference has `source_at` shows that time instead of the last activity. Sorting stays by last activity. Rows created before this change have no `source_at` and show their last activity as before.
 
+### D6. Lapsed items are not taken in
+The user's example (30 November 2026): a mail of 7 October became "Needs your action" on 26 November. The export shows 838 of 1,015 mail verdicts made more than 14 days after the mail arrived, almost all on 24 to 26 November, when the client moved to local Outlook and mail ids changed, so triage saw the whole history as new mail. 253 of them were marked action required.
+
+So triage does not queue an item that is already lapsed (D3) when it takes it in, whether it is new to triage or a changed revision of a known item. A known item that is not queued keeps its current state. This also saves the model calls such a resync would cost.
+
+### D7. One cleanup of lapsed suggestions
+Once, on the first sweep after this change is installed (state key `lapsed_cleanup`), triage goes through suggestion Threads whose source is lapsed:
+- an `open` suggestion becomes `withdrawn`;
+- a `started` suggestion keeps its state, because automatic preparation and the user's Start work cannot be told apart for items started before the decision log existed.
+
+In both cases the Thread's origin reference gets action `none`, so "Needs your action" goes away. The title, the reason and the Thread stay, and no Run is cancelled. Nothing is written to the User Decision Log, because the user decided nothing.
+
+### D8. The No action needed button names an action
+The button reads like a verdict next to a Request label and a preparation question. Its label becomes "Mark as no action needed" (de: „Als ‚keine Aktion nötig‘ markieren“, cs: „Označit jako bez akce“). Behaviour is unchanged.
+
 ## Risks / Trade-offs
 - [Risk] Longer event texts use more tokens: about 30 more per event. -> Accepted; the evaluation records tokens per item.
 - [Risk] The model may now mark real but older requests as info. -> D3 keeps them in the Daily report, and the replay measures recall against the user's labels.

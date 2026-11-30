@@ -382,6 +382,8 @@ Status TriageService::take_in(const std::vector<mail::PageChange>& changes) {
         }
         const std::string rev = revision(c.scope, c.id);
         if (rev.empty() || rev == known_revision) continue;  // replayed or unchanged content
+        // improve-triage-judgement D6: history that reappears (a resync, changed mail ids) is not evaluated again.
+        if (lapsed(c.scope, source_time(c.scope, c.id), now)) continue;
         if (!known) {
             auto n = env_.db->prepare("SELECT count(*) FROM triage_items WHERE state='pending'");
             const long long pending = n.step() ? n.col_int(0) : 0;
@@ -438,7 +440,49 @@ void TriageService::sweep() {
         (void)env_.db->transaction([&] { return withdraw(scope, id); });
         changed = true;
     }
+    if (cleanup_lapsed()) changed = true;
     if (changed) notify();
+}
+
+// improve-triage-judgement D7: once, suggestions whose source is lapsed lose "Needs your action". An open one is
+// withdrawn; a started one keeps its state, because automatic preparation and the user's Start work cannot be told
+// apart for older items. Titles, reasons, Threads and Runs stay, and no user decision is recorded.
+bool TriageService::cleanup_lapsed() {
+    struct Row {
+        std::string scope, id, thread, suggestion;
+    };
+    std::vector<Row> rows;
+    {
+        const std::lock_guard lock(env_.db->mutex());
+        if (!get("lapsed_cleanup").empty()) return false;
+        auto q = env_.db->prepare("SELECT scope, item_id, thread_id, suggestion FROM triage_items "
+                                  "WHERE thread_id<>'' AND state<>'removed' AND suggestion IN ('open','started')");
+        while (q.step()) rows.push_back({q.col_text(0), q.col_text(1), q.col_text(2), q.col_text(3)});
+    }
+    const long long now = env_.clock->unix_millis();
+    std::vector<std::pair<std::string, json>> refs;
+    {
+        const std::lock_guard lock(env_.db->mutex());
+        const Status done = env_.db->transaction([&]() -> Status {
+            refs.clear();
+            for (const auto& r : rows) {
+                if (!lapsed(r.scope, source_time(r.scope, r.id), now)) continue;
+                if (r.suggestion == "open") {
+                    auto u = env_.db->prepare("UPDATE triage_items SET suggestion='withdrawn', updated_at=?3 "
+                                              "WHERE scope=?1 AND item_id=?2 AND suggestion='open'");
+                    u.bind(1, r.scope).bind(2, r.id).bind(3, now);
+                    if (Status st = u.run(); !st) return st;
+                }
+                if (auto ref = decided_ref(r.thread)) refs.emplace_back(r.thread, std::move(*ref));
+            }
+            return put("lapsed_cleanup", std::to_string(now));
+        });
+        if (!done) return false;
+    }
+    for (const auto& [thread, ref] : refs)
+        if (env_.set_origin_ref) (void)env_.set_origin_ref(thread, ref);
+    if (!refs.empty()) log::info(kLog, "lapsed suggestions cleaned up: " + std::to_string(refs.size()));
+    return !refs.empty();
 }
 
 void TriageService::cycle_completed() {
