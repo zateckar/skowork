@@ -27,3 +27,10 @@ The Daily report SHALL be written in the window's language, whatever the languag
 #### Scenario: Czech window, English mail
 - **WHEN** the window's language is Czech and most of the day's mail is in English
 - **THEN** the report's prose, headings and reasons are in Czech, and the mail subjects stay as written
+
+### Requirement: Daily Report Is One Answer
+The Daily report SHALL be one assistant answer. Its instructions SHALL ask the model to write nothing before the report, also when it uses tools first.
+
+#### Scenario: Report after a tool call
+- **WHEN** the model reads a mail with mail.read before it writes the report
+- **THEN** the instructions it received ask it not to announce that step, and the Thread's answer is the report

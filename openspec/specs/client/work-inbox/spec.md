@@ -60,7 +60,7 @@ Generated surfaces SHALL offer labeled buttons, single and multiple selections, 
 - **THEN** the values change locally and no response is sent until the user submits
 
 ### Requirement: Generated Surface Fallback
-The Thread feed SHALL keep surrounding answer text readable and provide a readable fallback for an incomplete, invalid, oversized or unsupported generated surface. Such a surface MUST NOT expose active generated controls.
+The Thread feed SHALL keep surrounding answer text readable and provide a readable fallback for an incomplete, invalid, oversized or unsupported generated surface. Such a surface MUST NOT expose active generated controls. A finished block that is JSON but cannot be shown as a surface SHALL be shown as readable text, never as its JSON.
 
 #### Scenario: Interrupted stream
 - **WHEN** a response stops before a generated surface is complete
@@ -69,6 +69,10 @@ The Thread feed SHALL keep surrounding answer text readable and provide a readab
 #### Scenario: Open a Thread after downgrade
 - **WHEN** a user opens previously stored Threads with an older client after generated surfaces have been used
 - **THEN** the older client can open the existing local data and display the original answer as readable text or code
+
+#### Scenario: Block with a field the client does not know
+- **WHEN** a Daily report's block has tasks with a field this client does not accept
+- **THEN** the feed shows each component's label as a heading and its tasks as a list with title, due date and detail, and no JSON
 
 ### Requirement: Generated Surface Setting
 The client SHALL provide a disabled-by-default setting for generated surfaces. Changes SHALL apply on the next client restart, and the setting SHALL explain this to the user. When disabled, the client SHALL retain the original readable response, SHALL NOT activate generated controls and SHALL NOT request generated surfaces in chat answers. Surfaces without controls SHALL render whether or not the setting is enabled, and Content templates SHALL be requested whether or not it is enabled.
