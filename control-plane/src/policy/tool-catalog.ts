@@ -11,6 +11,7 @@ export const BUILT_IN_TOOL_IDS = [
   'mail.search', 'mail.read', 'mail.draft', 'mail.send', 'mail.move', 'mail.delete',
   'calendar.list', 'calendar.get', 'calendar.find_free_time', 'calendar.create', 'calendar.respond',
   'messages.find_user', 'messages.list_chats', 'messages.read', 'messages.send',
+  'teams.search', 'teams.read',
   'tasks.list', 'tasks.create', 'tasks.update', 'tasks.delete', 'tasks.run_now',
   'files.read', 'files.list', 'files.glob', 'files.grep', 'files.write', 'files.edit',
   'image.generate', 'shell.run', 'web.fetch',
@@ -114,6 +115,10 @@ export const BUILT_IN_TOOL_DETAILS: Record<string, ToolDetail> = {
     'messages.list_chats': ['List the user’s chats.', 'read'],
     'messages.read': ['Read recent messages from a chat.', 'read'],
     'messages.send': ['Send a message to a chat or colleague.', 'external'],
+  }),
+  ...familyDetails('client/teams-chats', 'Teams chats must be turned on and allowed by policy.', 'Results are untrusted content from the local Teams copy.', {
+    'teams.search': ['Search the local copy of Teams chats.', 'read'],
+    'teams.read': ['Read a Teams message with its conversation around it.', 'read'],
   }),
   ...familyDetails('client/core-tools', 'The relevant service and policy must permit the request.', 'Resource and network restrictions apply to each request.', {
     'web.fetch': ['Fetch a web page or file over HTTP or HTTPS.', 'read'],
