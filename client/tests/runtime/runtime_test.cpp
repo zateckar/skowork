@@ -3256,6 +3256,84 @@ TEST(RuntimeCompaction, FailedCompactionAfterTheFinalAnswerKeepsTheRunsSuccess) 
     EXPECT_EQ(env.rt->conversation(thread).size(), 8u);
 }
 
+// Compaction Of Large Recent Messages: one model answer fills most of the budget, inside the kept recent messages.
+TEST(RuntimeCompaction, LargeRecentAnswerIsCompactedBelowTheTrigger) {
+    RuntimeConfig cfg;
+    cfg.default_context_window = 16000;  // the default compaction_keep_messages (6) stays
+    Env env(cfg);
+    std::atomic<int> summaries{0};
+    env.model.set_responder([&](const model::ChatRequest& req) -> std::optional<model::ModelResult<model::ChatResponse>> {
+        if (req.feature != "compaction") return std::nullopt;
+        ++summaries;
+        return summary_response("SUMMARY: four questions were answered, the fifth with a long report");
+    });
+    env.start();
+    const auto thread = env.thread();
+    for (int i = 1; i <= 4; ++i) {
+        env.model.push_text("answer " + std::to_string(i));
+        const auto id = env.run(thread, "question " + std::to_string(i));
+        ASSERT_TRUE(env.wait(id, RunState::succeeded));
+    }
+    const auto usage0 = env.rt->context_usage(thread);
+    ASSERT_GT(usage0.trigger, usage0.tokens);
+    // The answer alone is above the target: keeping the six most recent messages cannot bring the Thread below it.
+    env.model.push_text(text_of_tokens(static_cast<size_t>(usage0.trigger - usage0.tokens + 300)));
+    const auto fifth = env.run(thread, "question 5: write the long report");
+    ASSERT_TRUE(env.wait(fifth, RunState::succeeded));
+
+    const auto usage = env.rt->context_usage(thread);
+    EXPECT_LT(usage.tokens, usage.trigger);
+    ASSERT_FALSE(env.rt->store().compactions(thread).empty());
+    EXPECT_GE(summaries.load(), 1);
+    // The latest user message stays in view; the full history is kept.
+    const auto ctx = env.rt->store().context(thread);
+    bool latest = false;
+    for (const auto& m : ctx.messages)
+        if (m.msg.role == "user" && m.msg.content == "question 5: write the long report") latest = true;
+    EXPECT_TRUE(latest);
+    EXPECT_EQ(env.rt->conversation(thread).size(), 10u);
+
+    // The Thread goes on.
+    env.model.push_text("answer 6");
+    const auto next = env.run(thread, "question 6");
+    ASSERT_TRUE(env.wait(next, RunState::succeeded));
+    const auto req = env.model.requests().back();
+    EXPECT_NE(req.messages[0].content.find("SUMMARY: four questions were answered"), std::string::npos);
+    EXPECT_EQ(req.messages.back().content, "question 6");
+}
+
+TEST(RuntimeCompaction, ManualCompactionReducesALargeRecentMessage) {
+    RuntimeConfig cfg;
+    cfg.default_context_window = 16000;
+    Env env(cfg);
+    env.model.set_responder([](const model::ChatRequest& req) -> std::optional<model::ModelResult<model::ChatResponse>> {
+        if (req.feature != "compaction") return std::nullopt;
+        return summary_response("SUMMARY: a long report was written");
+    });
+    env.start();
+    const auto thread = env.thread();
+    env.model.push_text("short answer");
+    const auto run = env.run(thread, "write the long report");
+    ASSERT_TRUE(env.wait(run, RunState::succeeded));
+    // A stored answer above the budget's input, as left by a client without Compaction Of Large Recent Messages.
+    const auto usage0 = env.rt->context_usage(thread);
+    model::ChatMessage big;
+    big.role = "assistant";
+    big.content = text_of_tokens(static_cast<size_t>(usage0.input_budget));
+    ASSERT_TRUE(env.rt->store().append_event(run, "message", message_to_event(big)));
+    ASSERT_GE(env.rt->context_usage(thread).tokens, env.rt->context_usage(thread).input_budget);
+
+    auto r = env.rt->compact_thread(thread);
+    ASSERT_TRUE(r) << r.error().code << ": " << r.error().message;
+    EXPECT_LT(r->tokens_after, r->tokens_before);
+    const auto usage = env.rt->context_usage(thread);
+    EXPECT_LT(usage.tokens, usage.trigger);
+
+    env.model.push_text("next answer");
+    const auto next = env.run(thread, "continue");
+    ASSERT_TRUE(env.wait(next, RunState::succeeded));
+}
+
 TEST(RuntimeCompaction, ManualCompactThreadSummarisesOlderTurnsAndIsRefusedWhileARunIsRunning) {
     Env env;
     auto hook = std::make_shared<CompactionHook>();
@@ -3561,12 +3639,22 @@ TEST(RuntimeCompaction, ModelRemappingRechecksTheRequestBudget) {
     EXPECT_EQ(env.rt->context_usage(thread).input_budget, 500'000);
     role.context_window = 262'144;
     env.model.set_role_info(role);
-    env.model.push_text("must not be sent");
+    // The earlier message no longer fits the smaller budget; it is compacted before the next request
+    // (fix-large-recent-compaction), and no request above the new budget is sent.
+    env.model.set_responder([](const model::ChatRequest& req) -> std::optional<model::ModelResult<model::ChatResponse>> {
+        if (req.feature != "compaction") return std::nullopt;
+        return summary_response("SUMMARY: a long instruction was answered");
+    });
+    env.model.push_text("second answer");
     const auto second = env.run(thread, "continue");
-    ASSERT_TRUE(env.wait(second, RunState::failed));
-    EXPECT_EQ(env.model.requests().size(), 1u);
+    ASSERT_TRUE(env.wait(second, RunState::succeeded));
+    const auto reqs = env.model.requests();
+    ASSERT_GE(reqs.size(), 2u);
+    for (size_t i = 1; i < reqs.size(); ++i)
+        if (reqs[i].feature == "agent") EXPECT_LT(static_cast<long long>(estimate_request_tokens(reqs[i].messages, reqs[i].tools)), 200'000);
+    EXPECT_EQ(reqs.back().feature, "agent");
     EXPECT_EQ(env.rt->context_usage(thread).input_budget, 200'000);
-    EXPECT_EQ(env.rt->conversation(thread).size(), 3u);
+    EXPECT_EQ(env.rt->conversation(thread).size(), 4u);
 }
 
 TEST(RuntimeCompaction, ContextUsageIncludesTheLastRequestToolSelection) {
@@ -3763,8 +3851,10 @@ TEST(RuntimeCompaction, MultiplePassesCoverAllMessagesBeforeOneCheckpoint) {
     ASSERT_TRUE(result) << result.error().message;
     EXPECT_GT(passes, 1);
     EXPECT_EQ(result->usage.requests, passes);
-    ASSERT_EQ(seen.size(), 8u);
-    for (int i = 0; i < 8; ++i) {
+    // The two most recent messages (about 4,000 tokens) do not fit the target either, so every part is summarised and the
+    // latest user message is carried (fix-large-recent-compaction).
+    ASSERT_EQ(seen.size(), 10u);
+    for (int i = 0; i < 10; ++i) {
         EXPECT_EQ(seen[static_cast<size_t>(i)], "part-" + std::to_string(i));
         EXPECT_NE(result->summary.find("part-" + std::to_string(i)), std::string::npos);
     }

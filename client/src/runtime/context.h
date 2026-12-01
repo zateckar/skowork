@@ -6,6 +6,7 @@
 #include "model/types.h"
 #include "runtime/run_store.h"
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -87,8 +88,10 @@ std::optional<WorkingContextBudget> working_context_budget(long long window, lon
 
 // The index of the first message to keep when compacting `msgs` so that the `keep` most recent messages stay:
 // never a tool result, never after an assistant message with unanswered tool calls, never inside the carried messages.
-// None when there is nothing to compact.
-std::optional<size_t> compaction_boundary(const std::vector<ContextMessage>& msgs, size_t keep);
+// When `kept_fit` says the messages from that index onwards do not fit, the index moves later until they do, or to the
+// latest allowed index; msgs.size() means every message is summarised. None when there is nothing to compact.
+std::optional<size_t> compaction_boundary(const std::vector<ContextMessage>& msgs, size_t keep,
+                                          const std::function<bool(size_t)>& kept_fit = {});
 
 // Render the complete summary and message range, or refuse when it does not fit or contains images that this text-only
 // summarizer cannot account for. Never silently truncate content that will be removed from the model's view.

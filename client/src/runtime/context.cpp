@@ -134,13 +134,12 @@ std::optional<WorkingContextBudget> working_context_budget(long long window, lon
     return WorkingContextBudget{input, input * 9 / 10, input * 6 / 10};
 }
 
-std::optional<size_t> compaction_boundary(const std::vector<ContextMessage>& msgs, size_t keep) {
+std::optional<size_t> compaction_boundary(const std::vector<ContextMessage>& msgs, size_t keep,
+                                          const std::function<bool(size_t)>& kept_fit) {
     size_t start = 0;
     while (start < msgs.size() && msgs[start].carried) ++start;
-    const size_t real = msgs.size() - start;
-    if (real <= keep) return std::nullopt;
-    size_t b = msgs.size() - keep;
     // An assistant message whose calls are not all answered stays, with everything after it.
+    size_t latest = msgs.size();  // the latest boundary allowed: msgs.size() summarises every message
     for (size_t i = start; i < msgs.size(); ++i) {
         const auto& m = msgs[i].msg;
         if (m.role != "assistant" || m.tool_calls.empty()) continue;
@@ -148,11 +147,21 @@ std::optional<size_t> compaction_boundary(const std::vector<ContextMessage>& msg
         for (size_t j = i + 1; j < msgs.size() && msgs[j].msg.role == "tool"; ++j) answered.insert(msgs[j].msg.tool_call_id);
         for (const auto& c : m.tool_calls)
             if (!answered.count(c.id)) {
-                b = std::min(b, i);
+                latest = std::min(latest, i);
                 break;
             }
     }
-    while (b > start && msgs[b].msg.role == "tool") --b;
+    const auto valid = [&](size_t b) { return b == msgs.size() || msgs[b].msg.role != "tool"; };
+    size_t b = std::min(latest, msgs.size() - std::min(keep, msgs.size() - start));
+    while (b > start && !valid(b)) --b;
+    // Compaction Of Large Recent Messages (fix-large-recent-compaction D1): keep fewer recent messages while they do not
+    // fit; when none fits, only the messages that must stay remain.
+    if (kept_fit && !kept_fit(b))
+        for (size_t c = b + 1; c <= latest; ++c) {
+            if (!valid(c)) continue;
+            b = c;
+            if (kept_fit(c)) break;
+        }
     if (b <= start) return std::nullopt;
     return b;
 }

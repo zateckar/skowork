@@ -251,6 +251,9 @@ private:
                                      const std::string& kind, const RunInfo& info, const std::shared_ptr<CancelToken>& cancel);
     // A child Run compacts its own isolated history into its own event log; the parent and the Thread are untouched.
     Result<CompactionResult> compact_run(const std::string& run_id, const RunInfo& info, const std::shared_ptr<CancelToken>& cancel);
+    // Whether the messages kept from a boundary fit within the compaction target with what compaction cannot reduce
+    // (fix-large-recent-compaction D2). Empty when the budget is not known.
+    std::function<bool(size_t)> kept_messages_fit(const std::string& thread_id, const ThreadContext& ctx);
     // The summarising passes over messages[0, b) (BeforeCompaction runs once per idempotency key, before the first pass).
     struct Summary {
         std::string text;

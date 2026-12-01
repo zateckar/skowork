@@ -2460,6 +2460,13 @@ struct CheckpointPlan {
     long long tokens_before = 0, tokens_after = 0;
 };
 
+// The first kept message's Run and sequence; past the last message when every message is summarised
+// (fix-large-recent-compaction D3), so every later message stays in view.
+std::pair<std::string, long long> boundary_position(const ThreadContext& ctx, size_t b) {
+    if (b < ctx.messages.size()) return {ctx.messages[b].run_id, ctx.messages[b].seq};
+    return {ctx.messages.back().run_id, ctx.messages.back().seq + 1};
+}
+
 Result<CheckpointPlan> plan_checkpoint(const ThreadContext& ctx, size_t b, const std::string& summary) {
     CheckpointPlan p;
     // Keep the latest user message even when it falls before the boundary.
@@ -2476,8 +2483,7 @@ Result<CheckpointPlan> plan_checkpoint(const ThreadContext& ctx, size_t b, const
     size_t compacted = 0;
     for (size_t i = 0; i < b; ++i)
         if (!ctx.messages[i].carried) ++compacted;
-    p.boundary_run = ctx.messages[b].run_id;
-    p.boundary_seq = ctx.messages[b].seq;
+    std::tie(p.boundary_run, p.boundary_seq) = boundary_position(ctx, b);
     p.messages_compacted = static_cast<int>(compacted);
     p.tokens_before = static_cast<long long>(estimate_request_tokens(before_view, {}) + estimate_context_tokens(ctx.summary));
     p.tokens_after = static_cast<long long>(estimate_request_tokens(after_view, {}) + estimate_context_tokens(summary));
@@ -2485,6 +2491,35 @@ Result<CheckpointPlan> plan_checkpoint(const ThreadContext& ctx, size_t b, const
     return p;
 }
 }  // namespace
+
+std::function<bool(size_t)> AgentRuntime::kept_messages_fit(const std::string& thread_id, const ThreadContext& ctx) {
+    const auto budget = working_context_budget(context_window(cfg_.role), output_limit(cfg_.role));
+    if (!budget) return {};
+    // What compaction cannot reduce: the instructions, the last request's tool definitions and room for the summary.
+    size_t fixed = estimate_context_tokens(cfg_.system_prompt) + static_cast<size_t>(kSummaryRoomTokens);
+    {
+        const std::lock_guard lock(context_estimate_mx_);
+        if (const auto it = context_tool_estimates_.find(thread_id); it != context_tool_estimates_.end())
+            fixed += static_cast<size_t>(std::max(0LL, it->second));
+    }
+    // The kept messages from each boundary: the messages from it onwards, and the latest user message carried from before it.
+    const size_t n = ctx.messages.size();
+    std::vector<size_t> from(n + 1, 0);
+    std::optional<size_t> last_user;
+    std::vector<size_t> single(n, 0);
+    for (size_t i = 0; i < n; ++i) {
+        single[i] = estimate_request_tokens({ctx.messages[i].msg}, {});
+        if (ctx.messages[i].msg.role == "user") last_user = i;
+    }
+    for (size_t i = n; i-- > 0;) from[i] = from[i + 1] + single[i];
+    const size_t user = last_user ? single[*last_user] : 0;
+    const long long target = budget->target;
+    const model::Role role = cfg_.role;
+    return [this, from = std::move(from), fixed, user, last_user, target, role](size_t b) {
+        const size_t kept = fixed + from[b] + (last_user && *last_user < b ? user : 0);
+        return static_cast<long long>(calibrated(role, kept)) <= target;
+    };
+}
 
 Result<AgentRuntime::Summary> AgentRuntime::summarise(const std::string& thread_id, const std::string& run_id, const RunInfo& info,
                                                       const ThreadContext& ctx, size_t b, const std::shared_ptr<CancelToken>& cancel) {
@@ -2500,8 +2535,9 @@ Result<AgentRuntime::Summary> AgentRuntime::summarise(const std::string& thread_
 
     // 1. BeforeCompaction: handlers flush durable facts before older turns leave the model's view. The key names the source
     // revision and boundary, so a retry after a failed summary does not repeat the call for the same revision.
+    const auto [boundary_run, boundary_seq] = boundary_position(ctx, b);
     const std::string key = thread_id + '\n' + run_id + '\n' + std::to_string(ctx.compaction_revision) + '\n' +
-                            ctx.messages[b].run_id + '\n' + std::to_string(ctx.messages[b].seq);
+                            boundary_run + '\n' + std::to_string(boundary_seq);
     bool first = false;
     {
         const std::lock_guard lock(hook_mx_);
@@ -2600,7 +2636,8 @@ Result<CompactionResult> AgentRuntime::compact(const std::string& thread_id, con
                                                const std::string& kind, const RunInfo& info,
                                                const std::shared_ptr<CancelToken>& cancel) {
     ThreadContext ctx = store_.context(thread_id, except_run);
-    const auto boundary = compaction_boundary(ctx.messages, static_cast<size_t>(std::max(1, cfg_.compaction_keep_messages)));
+    const auto boundary = compaction_boundary(ctx.messages, static_cast<size_t>(std::max(1, cfg_.compaction_keep_messages)),
+                                              kept_messages_fit(thread_id, ctx));
     if (!boundary) return make_error("nothing_to_compact", "the Thread is too short to compact");
     auto summary = summarise(thread_id, run_id, info, ctx, *boundary, cancel);
     if (!summary) return summary.error();
@@ -2638,7 +2675,8 @@ Result<CompactionResult> AgentRuntime::compact(const std::string& thread_id, con
 Result<CompactionResult> AgentRuntime::compact_run(const std::string& run_id, const RunInfo& info,
                                                    const std::shared_ptr<CancelToken>& cancel) {
     ThreadContext ctx = store_.run_context(run_id);
-    const auto boundary = compaction_boundary(ctx.messages, static_cast<size_t>(std::max(1, cfg_.compaction_keep_messages)));
+    const auto boundary = compaction_boundary(ctx.messages, static_cast<size_t>(std::max(1, cfg_.compaction_keep_messages)),
+                                              kept_messages_fit(info.thread_id, ctx));
     if (!boundary) return make_error("nothing_to_compact", "the Run's history is too short to compact");
     auto summary = summarise(info.thread_id, run_id, info, ctx, *boundary, cancel);
     if (!summary) return summary.error();
