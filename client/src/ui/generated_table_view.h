@@ -26,6 +26,7 @@ private:
     GeneratedCitationResolver resolver_;
     Node* rows_ = nullptr;
     std::vector<Button*> headers_;
+    std::vector<bool> right_;  // numeric columns, right-aligned (improve-chat-content D5)
 };
 
 }  // namespace wb::ui

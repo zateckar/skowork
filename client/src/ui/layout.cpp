@@ -44,6 +44,7 @@ const char* role_name(Role r) {
     case Role::edit: return "edit";
     case Role::dialog: return "dialog";
     case Role::heading: return "heading";
+    case Role::radio: return "radio";
     }
     return "?";
 }
@@ -667,6 +668,7 @@ bool needs_name(Role r) {
     case Role::edit:
     case Role::dialog:
     case Role::heading:
+    case Role::radio:
     case Role::text: return true;
     default: return false;
     }

@@ -89,7 +89,7 @@ Result<std::string> DailyReport::write(long long now) {
     const std::string digest = render_digest(d);
     // Mark the day first: a failure is not retried in a loop every minute; "Write now" stays available.
     (void)env_.set(kLastDay, date);
-    auto thread = env_.start("Daily report – " + date, run_message(date), digest, instructions());
+    auto thread = env_.start("Daily report – " + date, run_message(date), digest, instructions(env_.language ? env_.language() : "en"));
     if (!thread) return thread.error();
     (void)env_.set(kLastAt, std::to_string(now));
     json list = json::array();

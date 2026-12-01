@@ -94,7 +94,9 @@ public:
     void feed_changed(bool streamed);
     // Why the open Thread's feed could not be loaded: "" (loaded or loading), "not_found" or the error message.
     const std::string& feed_error() const { return feed_error_; }
-    bool rail_open() const { return rail_open_; }
+    // The docked rail is shown when the user chose so (Ctrl+B, the toolbar), else only for a Thread with subagent Runs
+    // (improve-chat-content D9).
+    bool rail_open() const;
     bool rail_docked() const { return rail_docked_; }
     bool single_pane() const { return single_pane_; }
     // Context usage of the open Thread (threads.context), null until loaded.
@@ -280,7 +282,7 @@ private:
     bool feed_again_ = false;
     uint64_t feed_generation_ = 0;
     json context_ = nullptr;
-    bool rail_open_ = true;  // the user's choice (Ctrl+B); the drawer starts closed
+    std::optional<bool> rail_choice_;  // the user's choice (Ctrl+B), once made; the drawer starts closed
     bool drawer_open_ = false;
     bool rail_docked_ = true, single_pane_ = false, nav_compact_ = false;
     std::string language_;
@@ -1009,6 +1011,7 @@ private:
     void load_apps();
     void build_agenda();
     void load_agenda();
+    void focus_agenda_item();
     void build_agenda_settings(ui::Node& card);
     void load_agenda_status();
     void build_triage(ui::Node& card);

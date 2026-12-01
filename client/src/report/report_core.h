@@ -68,7 +68,9 @@ struct Digest {
 std::string render_digest(const Digest& d);
 
 // The fixed instruction of the report Run (Daily Report Content, Daily Report Has No Effects).
-std::string instructions();
+// The Daily report's instructions; the report is written in the window's language ("en", "cs", "de"; anything else:
+// English), whatever the languages of the data (client/daily-report Daily Report Language).
+std::string instructions(std::string_view language = "en");
 std::string run_message(const std::string& date);
 
 }  // namespace wb::report

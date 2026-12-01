@@ -331,8 +331,16 @@ private:
         emplace<ui::Label>(u, rationale.empty() ? shell_.t("approval.no_rationale") : ui::to_utf16(rationale), TextStyle::body,
                            Paint::text, true, id("rationale"));
         if (const std::string reason = jstr(p, "reason"); !reason.empty()) {
+            // The reason as a sentence; the rule it came from goes in the tooltip (improve-chat-content D10).
+            std::string sentence = reason, rule;
+            if (const auto open = reason.rfind(" ("); open != std::string::npos && reason.ends_with(")")) {
+                sentence = reason.substr(0, open);
+                rule = reason.substr(open + 2, reason.size() - open - 3);
+            }
+            if (!sentence.empty() && sentence[0] >= 'a' && sentence[0] <= 'z') sentence[0] = static_cast<char>(sentence[0] - 'a' + 'A');
             caption(shell_.t("approval.policy_reason"));
-            emplace<ui::Label>(u, ui::to_utf16(reason), TextStyle::body, Paint::text, true, id("reason"));
+            auto* why = emplace<ui::Label>(u, ui::to_utf16(sentence), TextStyle::body, Paint::text, true, id("reason"));
+            if (!rule.empty()) why->help = ui::to_utf16(rule);
         }
         caption(shell_.t("approval.args"));
         const json args = p.contains("args") ? p["args"] : json::object();
@@ -351,14 +359,24 @@ private:
             list->role = ui::Role::list;
             list->name = shell_.t("approval.args");
             list->gap = 4;
-            for (const auto& [key, value] : args.items()) {
+            // Mail-shaped arguments in mail order, then the others (improve-chat-content D10).
+            std::vector<std::string> keys;
+            for (const char* k : {"to", "cc", "bcc", "subject", "body"})
+                if (args.contains(k)) keys.push_back(k);
+            for (const auto& [k, v] : args.items())
+                if (std::find(keys.begin(), keys.end(), k) == keys.end()) keys.push_back(k);
+            for (const std::string& key : keys) {
+                const json& value = args[key];
+                std::string shown = key;  // "reply_to" reads "Reply to"
+                std::replace(shown.begin(), shown.end(), '_', ' ');
+                if (!shown.empty() && shown[0] >= 'a' && shown[0] <= 'z') shown[0] = static_cast<char>(shown[0] - 'a' + 'A');
                 auto* r = list->emplace<Node>(id("arg-" + key));
                 r->axis = ui::Axis::row;
                 r->gap = 12;
                 r->role = ui::Role::list_item;
                 const std::u16string text = ui::to_utf16(value.is_string() ? value.get<std::string>() : value.dump());
-                r->name = ui::to_utf16(key) + u": " + text;
-                auto* k = r->emplace<ui::Label>(u, ui::to_utf16(key), TextStyle::body, Paint::text_secondary, true);
+                r->name = ui::to_utf16(shown) + u": " + text;
+                auto* k = r->emplace<ui::Label>(u, ui::to_utf16(shown), TextStyle::body, Paint::text_secondary, true);
                 k->role = ui::Role::none;
                 k->width = Sizing::fixed;
                 k->fixed_w = 120;
@@ -678,7 +696,9 @@ std::vector<FeedItem> FeedView::visible(std::vector<FeedItem> items) const {
         if (it.run_id.empty()) continue;
         last[it.run_id] = i;
         if (it.type == ItemType::working || it.streaming) active.insert(it.run_id);
-        if (is_work(it)) with_work.insert(it.run_id);
+        // Show details is offered for reasoning or a tool call; token usage alone is no detail worth a button
+        // (improve-chat-content D9).
+        if (it.type == ItemType::reasoning || it.type == ItemType::tool) with_work.insert(it.run_id);
         if (it.type == ItemType::tool) step[it.run_id] = {step_key(it.tool, it.risk), mcp_server(it.tool), it.started_ms};
         else if (it.type == ItemType::reasoning && it.streaming) step[it.run_id] = {"feed.step.thinking", "", it.started_ms};
         else if (it.type == ItemType::assistant) step.erase(it.run_id);  // answering: the generic working line
@@ -1043,8 +1063,9 @@ std::unique_ptr<Node> FeedView::build(const FeedItem& it, Slot& slot) {
                         shell_.window().render();
                     };
                     auto resolver = surface_citation_resolver(shell_, alive, it.surface_sources);
-                    msg->emplace<ui::GeneratedSurfaceView>(u, block.surface, state, changed, submit, resolver,
-                                                           surfaces_.at(key).accepted);
+                    auto* view = msg->emplace<ui::GeneratedSurfaceView>(u, block.surface, state, changed, submit, resolver,
+                                                                        surfaces_.at(key).accepted);
+                    view->padding.top = view->padding.bottom = 8;  // 12 DIP from the prose around it (improve-chat-content D2)
                     offset = block.end;
                 }
                 if (offset < it.text.size()) {

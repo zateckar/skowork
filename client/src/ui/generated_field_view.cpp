@@ -38,6 +38,7 @@ GeneratedFieldView::GeneratedFieldView(Ui& ui, const json& component, std::share
         emplace<Label>(ui, name, TextStyle::body_strong);
         TextField::Options options;
         options.max_length = 1024;
+        options.placeholder = u" ";  // the label is above the field: no repeated placeholder (improve-chat-content D7)
         auto* text = emplace<TextField>(ui, id + "-input", name, options);
         text->set_text(to_utf16(value.get<std::string>()));
         text->on_change = [draft, id, text, changed] {
@@ -59,11 +60,17 @@ GeneratedFieldView::GeneratedFieldView(Ui& ui, const json& component, std::share
             const bool selected = type == "select" ? value == option :
                 std::find(value.begin(), value.end(), json(option)) != value.end();
             auto* checkbox = emplace<Checkbox>(ui, id + "-option-" + std::to_string(i), to_utf16(option), selected);
+            if (type == "select") checkbox->make_radio();
             choices_.push_back(checkbox);
             checkbox->on_change = [this, draft, id, type, option, options, i, changed](bool on) {
                 if (updating_) return;
                 updating_ = true;
                 if (type == "select") {
+                    if (!on) {  // a radio button is not unchosen by clicking it again
+                        choices_[i]->set_checked(true);
+                        updating_ = false;
+                        return;
+                    }
                     if (on) for (size_t j = 0; j < choices_.size(); ++j) if (j != i) choices_[j]->set_checked(false);
                     (*draft)[id] = on ? json(option) : json(nullptr);
                 } else {

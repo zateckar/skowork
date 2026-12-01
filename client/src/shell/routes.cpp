@@ -161,6 +161,13 @@ std::optional<Route> parse_route(std::string_view input) {
         }
         return std::nullopt;
     }
+    // An Agenda item (improve-chat-content D11): the Agenda view with that item in view and focused.
+    if (parts.size() == 2 && parts[0] == "agenda" && valid_id(parts[1])) {
+        Route r = simple(RouteName::agenda, "");
+        r.section = std::string(parts[1]);
+        r.hash = "#/agenda/" + r.section;
+        return r;
+    }
     if (parts.size() == 2 && parts[0] == "settings" && parts[1] == "telemetry") return simple(RouteName::telemetry, "#/settings/telemetry");
     // A Settings section (client/work-inbox Settings Navigation): lower-case letters and "_"; the page falls back to
     // General for one it does not know.

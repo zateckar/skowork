@@ -64,6 +64,16 @@ TEST(Markdown, HeadingListTableAndCodeHideTheMarkup) {
     EXPECT_EQ(b[4].text, u"x = 1;");
 }
 
+TEST(Markdown, TableCellsKeepTheirAlignment) {
+    const auto b = parse_markdown("| Item | Cost | Note |\n|:---|---:|:-:|\n| Travel | 1,200 | ok |\n");
+    ASSERT_EQ(b.size(), 1u);
+    ASSERT_EQ(b[0].rows.size(), 2u);
+    EXPECT_EQ(b[0].rows[0][0].align, 0);
+    EXPECT_EQ(b[0].rows[0][1].align, 2);
+    EXPECT_EQ(b[0].rows[1][1].align, 2);
+    EXPECT_EQ(b[0].rows[1][2].align, 1);
+}
+
 TEST(Markdown, InlineStyles) {
     const auto b = parse_markdown("a *i* `c` ~~s~~ [l](https://x.test/p)");
     ASSERT_EQ(b.size(), 1u);

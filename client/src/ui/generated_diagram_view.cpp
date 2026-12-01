@@ -20,7 +20,8 @@ public:
         role = Role::image;
         name = std::move(title);
         height = Sizing::fixed;
-        fixed_h = 30.f + static_cast<float>((nodes_.size() + 3) / 4) * 76.f;
+        const float rows = static_cast<float>((nodes_.size() + 3) / 4);
+        fixed_h = 16.f + rows * 42.f + (rows - 1) * 24.f;  // rows of boxes, no empty band
     }
 
     void draw(Canvas& canvas) override {
@@ -33,7 +34,7 @@ public:
         boxes.reserve(nodes_.size());
         for (size_t i = 0; i < nodes_.size(); ++i)
             boxes.push_back({f.x + static_cast<float>(i % columns) * step + 6.f,
-                             f.y + 22.f + static_cast<float>(i / columns) * 76.f, box_width, 42.f});
+                             f.y + 4.f + static_cast<float>(i / columns) * 66.f, box_width, 42.f});
         canvas.push_clip(f);
         for (const auto& edge : edges_) {
             const Rect& a = boxes[edge.from];
@@ -65,8 +66,13 @@ public:
         for (size_t i = 0; i < boxes.size(); ++i) {
             canvas.round(boxes[i], 4, Paint::accent_surface, Paint::border);
             canvas.push_clip(boxes[i]);
-            auto* text = ui_.layout(nodes_[i].label, TextStyle::body, std::max(1.f, boxes[i].w - 8), true);
-            canvas.text(text, boxes[i].x + 4, boxes[i].y + 4, Paint::text);
+            // The label centred in its box (improve-chat-content D6).
+            const float w = std::max(1.f, boxes[i].w - 12);
+            const Size s = ui_.measure_text(nodes_[i].label, TextStyle::body, w, true);
+            auto* text = ui_.layout(nodes_[i].label, TextStyle::body, w, true);
+            DWRITE_TEXT_METRICS m{};
+            if (text) text->GetMetrics(&m);
+            canvas.text(text, boxes[i].x + 6 + (w - m.width) / 2 - m.left, boxes[i].y + std::max(2.f, (boxes[i].h - s.h) / 2), Paint::text);
             canvas.pop_clip();
         }
         canvas.pop_clip();
@@ -99,25 +105,28 @@ GeneratedDiagramView::GeneratedDiagramView(Ui& ui, const json& component, Genera
         const auto from = indexes.find(jstr(item, "from")), to = indexes.find(jstr(item, "to"));
         if (from != indexes.end() && to != indexes.end()) edges.push_back({from->second, to->second, item.value("citations", json::array())});
     }
-    emplace<GeneratedDiagramPlot>(ui, automation_id() + "-plot", name, nodes, edges);
+    // Nodes and edges are in the picture's accessible name; only those that cite a source keep a visible line for
+    // their citation links (improve-chat-content D6).
+    std::u16string described = name;
+    for (size_t i = 0; i < nodes.size(); ++i) described += (i ? u", " : u": ") + nodes[i].label;
+    for (const auto& edge : edges) described += u"; " + nodes[edge.from].label + u" \u2192 " + nodes[edge.to].label;
+    emplace<GeneratedDiagramPlot>(ui, automation_id() + "-plot", described, nodes, edges);
     for (size_t i = 0; i < nodes.size(); ++i) {
-        const auto& node = nodes[i];
-        if (node.citations.empty()) emplace<Label>(ui, node.label, TextStyle::body);
-        else {
-            auto* group = emplace<Box>();
-            group->emplace<Label>(ui, node.label, TextStyle::body);
-            add_generated_citations(ui, *group, node.citations, resolver, automation_id() + "-node-" + std::to_string(i));
-        }
+        if (nodes[i].citations.empty()) continue;
+        auto* group = emplace<Box>();
+        group->axis = Axis::row;
+        group->gap = 6;
+        group->emplace<Label>(ui, nodes[i].label, TextStyle::caption, Paint::text_secondary, false);
+        add_generated_citations(ui, *group, nodes[i].citations, resolver, automation_id() + "-node-" + std::to_string(i));
     }
     for (size_t i = 0; i < edges.size(); ++i) {
         const auto& edge = edges[i];
-        const auto text = nodes[edge.from].label + u" → " + nodes[edge.to].label;
-        if (edge.citations.empty()) emplace<Label>(ui, text, TextStyle::body);
-        else {
-            auto* group = emplace<Box>();
-            group->emplace<Label>(ui, text, TextStyle::body);
-            add_generated_citations(ui, *group, edge.citations, resolver, automation_id() + "-edge-" + std::to_string(i));
-        }
+        if (edge.citations.empty()) continue;
+        auto* group = emplace<Box>();
+        group->axis = Axis::row;
+        group->gap = 6;
+        group->emplace<Label>(ui, nodes[edge.from].label + u" \u2192 " + nodes[edge.to].label, TextStyle::caption, Paint::text_secondary, false);
+        add_generated_citations(ui, *group, edge.citations, resolver, automation_id() + "-edge-" + std::to_string(i));
     }
 }
 

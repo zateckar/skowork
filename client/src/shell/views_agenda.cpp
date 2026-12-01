@@ -50,7 +50,33 @@ void PagePane::load_agenda() {
             errors_["agenda"] = u16(res.error().message);
         }
         rebuild();
+        focus_agenda_item();
     });
+}
+
+// #/agenda/<item id> (improve-chat-content D11): the item's card scrolled into view and its first control focused. An item
+// that is gone leaves the view as it is.
+void PagePane::focus_agenda_item() {
+    if (shell_.route().name != RouteName::agenda || shell_.route().section.empty()) return;
+    const std::string id = "agenda-item-" + shell_.route().section;
+    std::function<ui::Node*(ui::Node&)> find = [&](ui::Node& n) -> ui::Node* {
+        if (n.automation_id() == id) return &n;
+        for (const auto& c : n.children())
+            if (auto* f = find(*c)) return f;
+        return nullptr;
+    };
+    ui::Node* card = find(*this);
+    ui::Tree* t = tree();
+    if (!card || !t) return;
+    std::function<ui::Node*(ui::Node&)> control = [&](ui::Node& n) -> ui::Node* {
+        if (n.focusable && n.enabled && n.visible) return &n;
+        for (const auto& c : n.children())
+            if (auto* f = control(*c)) return f;
+        return nullptr;
+    };
+    relayout();
+    t->scroll_into_view(*card);
+    if (ui::Node* first = control(*card)) t->set_focus(first);
 }
 
 void PagePane::load_agenda_status() {

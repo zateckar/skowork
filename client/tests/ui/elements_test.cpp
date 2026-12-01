@@ -115,28 +115,44 @@ TEST(UiGeneratedTable, SortAndFilterKeepLocalStateAcrossRebuild) {
     auto* sort = dynamic_cast<Button*>(find(*view, "projects-sort-0", find));
     ASSERT_NE(sort, nullptr);
     s.tree.layout(s.r->size_dip());
-    auto* first_row = view->children().back()->children().front().get();
+    // improve-chat-content D5: rows are separated by lines; each header cell spans its column like the cells under it,
+    // and the numeric Hours column is right-aligned (its cell lines its children up at the end).
+    auto* rows = view->children().back().get();
+    auto* first_row = rows->children()[1].get();
     ASSERT_EQ(first_row->children().size(), 2u);
-    EXPECT_FLOAT_EQ(sort->frame().x, first_row->children()[0]->frame().x);
-    EXPECT_FLOAT_EQ(sort->frame().w, first_row->children()[0]->frame().w);
-    EXPECT_EQ(first_row->children()[0]->name, u"Name: Boreal");
+    EXPECT_FLOAT_EQ(sort->parent()->frame().x, first_row->children()[0]->frame().x);
+    EXPECT_FLOAT_EQ(sort->parent()->frame().w, first_row->children()[0]->frame().w);
+    EXPECT_EQ(first_row->children()[0]->children()[0]->name, u"Name: Boreal");
+    EXPECT_TRUE(first_row->children()[1]->align_end);
+    EXPECT_FALSE(first_row->children()[0]->align_end);
+    // Two rows: no filter field.
+    EXPECT_EQ(find(*view, "projects-filter", find), nullptr);
     sort->invoke();
     EXPECT_NE(sort->name.find(u"ascending"), std::u16string::npos);
     EXPECT_EQ(generated_table_rows(table, *state), (std::vector<size_t>{1, 0}));
-    auto* filter = dynamic_cast<TextField*>(find(*view, "projects-filter", find));
+    EXPECT_EQ(changes, 1);
+    EXPECT_TRUE(a11y_problems(s.tree).empty());
+    s.render();
+
+    // Eleven rows: the filter appears, and it survives a rebuild.
+    json long_table = table;
+    for (int i = 0; i < 9; ++i) long_table["rows"].push_back(json::array({"Project " + std::to_string(i), "1"}));
+    auto long_state = std::make_shared<GeneratedTableState>();
+    s.content().clear_children();
+    auto* long_view = s.content().emplace<GeneratedTableView>(*s.ui, long_table, long_state, [&] { ++changes; });
+    auto* filter = dynamic_cast<TextField*>(find(*long_view, "projects-filter", find));
     ASSERT_NE(filter, nullptr);
     filter->set_text(u"Atlas");
     ASSERT_TRUE(filter->on_change);
     filter->on_change();
-    EXPECT_EQ(generated_table_rows(table, *state), (std::vector<size_t>{1}));
+    EXPECT_EQ(generated_table_rows(long_table, *long_state), (std::vector<size_t>{1}));
     EXPECT_EQ(changes, 2);
     s.content().clear_children();
-    auto* restored = s.content().emplace<GeneratedTableView>(*s.ui, table, state, [&] { ++changes; });
+    auto* restored = s.content().emplace<GeneratedTableView>(*s.ui, long_table, long_state, [&] { ++changes; });
     auto* restored_filter = dynamic_cast<TextField*>(find(*restored, "projects-filter", find));
     ASSERT_NE(restored_filter, nullptr);
     EXPECT_EQ(restored_filter->text(), u"Atlas");
     EXPECT_TRUE(a11y_problems(s.tree).empty());
-    s.render();
 }
 
 TEST(UiGeneratedChart, ShowsDataAndUnitsAsAccessibleTextAlongsideTheVisual) {
@@ -149,8 +165,8 @@ TEST(UiGeneratedChart, ShowsDataAndUnitsAsAccessibleTextAlongsideTheVisual) {
         for (const auto& child : node.children()) collect(*child);
     };
     collect(*view);
-    EXPECT_NE(std::find(names.begin(), names.end(), u"Atlas: 12 hours"), names.end());
-    EXPECT_NE(std::find(names.begin(), names.end(), u"Boreal: -4 hours"), names.end());
+    EXPECT_NE(std::find(names.begin(), names.end(), u"Effort: Atlas 12 hours, Boreal -4 hours"), names.end());
+    for (const auto& n : names) EXPECT_NE(n, u"Atlas: 12 hours") << "no visible data list under the chart";
     EXPECT_TRUE(a11y_problems(s.tree).empty());
     s.render();
 }
@@ -325,7 +341,7 @@ TEST(UiGeneratedCitations, TableCellReferencesAppearNextToTheirValue) {
     };
     const auto table = json::parse(R"({"type":"table","id":"t","label":"T","columns":["Value"],"rows":[[{"text":"X","citations":["1","9"]}]]})");
     auto* view = s.content().emplace<GeneratedTableView>(*s.ui, table, std::make_shared<GeneratedTableState>(), std::function<void()>{}, resolver);
-    auto* cell = view->children().back()->children()[0]->children()[0].get();
+    auto* cell = view->children().back()->children()[1]->children()[0].get();
     ASSERT_EQ(cell->children().size(), 3u);
     EXPECT_EQ(cell->children()[0]->name, u"Value: X");
     EXPECT_EQ(cell->children()[1]->role, Role::link);
@@ -383,9 +399,14 @@ TEST(UiGeneratedDiagram, CyclesAndSelfEdgesHaveReadableAlternatives) {
         for (const auto& child : node.children()) collect(*child);
     };
     collect(*view);
-    EXPECT_NE(std::find(names.begin(), names.end(), u"Alpha → Beta"), names.end());
-    EXPECT_NE(std::find(names.begin(), names.end(), u"Beta → Alpha"), names.end());
-    EXPECT_NE(std::find(names.begin(), names.end(), u"Alpha → Alpha"), names.end());
+    // The edges are in the picture's accessible name (improve-chat-content D6), not repeated as visible lines.
+    std::u16string plot;
+    for (const auto& n : names)
+        if (n.starts_with(u"Flow: ")) plot = n;
+    EXPECT_NE(plot.find(u"Alpha → Beta"), std::u16string::npos);
+    EXPECT_NE(plot.find(u"Beta → Alpha"), std::u16string::npos);
+    EXPECT_NE(plot.find(u"Alpha → Alpha"), std::u16string::npos);
+    EXPECT_EQ(std::find(names.begin(), names.end(), u"Alpha → Beta"), names.end());
     EXPECT_TRUE(a11y_problems(s.tree).empty());
     s.render();
 }
@@ -425,6 +446,13 @@ TEST(UiGeneratedField, SelectionSwitchAndTextOnlyChangeTheLocalDraft) {
     EXPECT_EQ((*draft)["frequency"], "Weekly");
     second->set_checked(true);
     EXPECT_FALSE(first->checked());
+    EXPECT_EQ((*draft)["frequency"], "Monthly");
+    // A single choice is a group of radio buttons (improve-chat-content D7): chosen by select, never unchosen by a click.
+    EXPECT_EQ(first->role, Role::radio);
+    EXPECT_EQ(second->selected_state(), 1);
+    EXPECT_EQ(first->toggle_state(), -1);
+    second->set_checked(false);
+    EXPECT_TRUE(second->checked());
     EXPECT_EQ((*draft)["frequency"], "Monthly");
     auto* flag = s.content().emplace<GeneratedFieldView>(*s.ui, json::parse(R"({"type":"switch","id":"notify","label":"Notify","value":false})"), draft, changed);
     auto* toggle = dynamic_cast<Checkbox*>(flag->children().front().get());
@@ -971,14 +999,9 @@ TEST(UiGeneratedContent, DisplayComponentsAreNamedAndActLocally) {
     auto* view = s.content().emplace<GeneratedSurfaceView>(*s.ui, surface, std::make_shared<GeneratedSurfaceViewState>(),
                                                            std::function<void()>{}, GeneratedActionView::Submit{}, resolver);
     ASSERT_FALSE(view->children().empty());
-    // The template header: icon, localized name, title.
-    auto* name = dynamic_cast<Label*>(find_node(*view, "brief-header-template"));
-    ASSERT_NE(name, nullptr);
-    EXPECT_EQ(name->text(), u"Briefing");
-    auto* title = dynamic_cast<Label*>(find_node(*view, "brief-header-title"));
-    ASSERT_NE(title, nullptr);
-    EXPECT_EQ(title->role, Role::heading);
-    EXPECT_EQ(title->text(), u"Reply to Lucie");
+    // No visible template header (improve-chat-content D1): the template's name and the title name the surface.
+    EXPECT_EQ(find_node(*view, "brief-header"), nullptr);
+    EXPECT_EQ(view->name, u"Briefing, Reply to Lucie: Lucie needs a reply.");
     // Facts, timeline and tasks are lists with named items; the callout says its tone.
     auto* facts = find_node(*view, "facts-items");
     ASSERT_NE(facts, nullptr);
@@ -990,14 +1013,15 @@ TEST(UiGeneratedContent, DisplayComponentsAreNamedAndActLocally) {
     EXPECT_EQ(find_node(*view, "today-item-0")->name, u"09:30 Steering, Teams. Room 4");
     EXPECT_EQ(find_node(*view, "todo-item-0")->name, u"Check the balance, Overdue, Owner: Klara, Due 2 Dec");
     EXPECT_EQ(find_node(*view, "todo-item-1")->name, u"Send slides, Done. Deck for Friday");
-    // The task link opens in the window, never in the browser.
-    auto* open = dynamic_cast<Button*>(find_node(*view, "todo-item-0-open"));
-    ASSERT_NE(open, nullptr);
-    EXPECT_EQ(open->role, Role::link);
-    open->invoke();
+    // A task with a link is the link as a whole row (D3); it opens in the window, never in the browser.
+    auto* linked = find_node(*view, "todo-item-0");
+    EXPECT_EQ(linked->role, Role::link);
+    EXPECT_TRUE(linked->focusable);
+    EXPECT_EQ(find_node(*view, "todo-item-0-open"), nullptr);
+    linked->invoke();
     EXPECT_EQ(routes, std::vector<std::string>{"#/agenda"});
     EXPECT_TRUE(s.opened.empty());
-    EXPECT_EQ(find_node(*view, "todo-item-1-open"), nullptr);
+    EXPECT_EQ(find_node(*view, "todo-item-1")->role, Role::list_item);
     // Copy puts the body on the clipboard and sends nothing.
     auto* copy = dynamic_cast<Button*>(find_node(*view, "draft-copy"));
     ASSERT_NE(copy, nullptr);
@@ -1015,6 +1039,39 @@ TEST(UiGeneratedContent, DisplayComponentsAreNamedAndActLocally) {
 }
 
 // Every template's example renders in the light and dark themes. SKOWORK_TEMPLATE_PNG_DIR saves the images for review.
+// improve-chat-content D2-D4: rows without a state have no mark, one-line rows of linked and plain lists have one
+// height, and a list of more than 10 entries shows 8 and "Show N more".
+TEST(UiGeneratedContent, TaskRowsShareTheirRhythmAndLongListsShowMore) {
+    Surface s(640, 1400);
+    std::string items = "[";
+    for (int i = 0; i < 12; ++i) items += std::string(i ? "," : "") + R"({"title":"Thread )" + std::to_string(i) + R"(","link":"#/threads/t)" + std::to_string(i) + R"("})";
+    items += "]";
+    const auto surface = *parse_generated_surface(R"({"version":1,"id":"r","summary":"S","components":[
+      {"type":"tasks","id":"act","label":"To act on","items":[{"title":"Approve the stage","due":"24.11.2026","state":"overdue"},{"title":"Reply to Jan"}]},
+      {"type":"tasks","id":"req","label":"Action required","items":)" + items + "}]}");
+    auto* view = s.content().emplace<GeneratedSurfaceView>(*s.ui, surface, std::make_shared<GeneratedSurfaceViewState>());
+    s.tree.layout(s.r->size_dip());
+    auto* plain = find_node(*view, "act-item-1");
+    auto* linked = find_node(*view, "req-item-0");
+    ASSERT_NE(plain, nullptr);
+    ASSERT_NE(linked, nullptr);
+    EXPECT_FLOAT_EQ(plain->frame().h, linked->frame().h);
+    // "Reply to Jan" has no state: a spacer keeps it in line with the marked row, and no ring is drawn.
+    EXPECT_EQ(plain->name, u"Reply to Jan");
+    EXPECT_EQ(dynamic_cast<Label*>(plain->children()[0].get()), nullptr);
+    // Action required: 8 rows and Show 4 more.
+    EXPECT_NE(find_node(*view, "req-item-7"), nullptr);
+    EXPECT_EQ(find_node(*view, "req-item-8"), nullptr);
+    auto* more = dynamic_cast<Button*>(find_node(*view, "req-items-more"));
+    ASSERT_NE(more, nullptr);
+    EXPECT_EQ(more->name, u"Show 4 more");
+    more->invoke();
+    EXPECT_NE(find_node(*view, "req-item-11"), nullptr);
+    EXPECT_EQ(find_node(*view, "req-items-more"), nullptr);
+    EXPECT_TRUE(a11y_problems(s.tree).empty());
+    s.render();
+}
+
 TEST(UiGeneratedContent, EveryTemplateRendersInBothThemes) {
     const char* dir = std::getenv("SKOWORK_TEMPLATE_PNG_DIR");
     GeneratedCitationResolver resolver = [](const std::string& id) -> std::optional<GeneratedCitation> {
@@ -1033,7 +1090,7 @@ TEST(UiGeneratedContent, EveryTemplateRendersInBothThemes) {
             ASSERT_TRUE(surface) << kind;
             auto* view = message->emplace<GeneratedSurfaceView>(*s.ui, *surface, std::make_shared<GeneratedSurfaceViewState>(),
                                                                 std::function<void()>{}, GeneratedActionView::Submit{}, resolver);
-            EXPECT_GT(view->children().size(), 2u) << kind;
+            EXPECT_EQ(view->children().size(), surface->at("components").size()) << kind;  // no header (improve-chat-content D1)
             EXPECT_TRUE(a11y_problems(s.tree).empty()) << kind;
             const auto px = s.render();
             const uint32_t bg = dark ? 0x131A17 : 0xF1F5F3;

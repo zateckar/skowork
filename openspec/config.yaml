@@ -249,6 +249,7 @@ context: |
   59 improve-triage-judgement         [Productivity]
   60 improve-item-preparation         [Productivity]
   61 fix-client-quit                  [Hardening]
+  62 improve-chat-content             [Productivity]
 
 rules:
   proposal:

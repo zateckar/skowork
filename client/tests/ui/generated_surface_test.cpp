@@ -180,6 +180,21 @@ TEST(GeneratedSurface, ContentTemplateExamplesValidateWithoutControls) {
     EXPECT_TRUE(wb::ui::content_template_example("weekly").empty());
 }
 
+TEST(GeneratedSurface, ContentTemplatesAskForEuropeanDates) {
+    for (const auto kind : wb::ui::content_template_kinds()) {
+        const auto instructions = wb::ui::content_template_instructions(kind);
+        EXPECT_NE(instructions.find("d.m.yyyy"), std::string::npos) << kind;
+        const std::string example(wb::ui::content_template_example(kind));
+        for (const char* month : {" Nov\"", " Nov,", " Dec\"", "November", "December"})
+            EXPECT_EQ(example.find(month), std::string::npos) << kind << ": " << month;
+    }
+    // The Daily report links its Agenda items to the item and has no title (the Thread title is the date).
+    const std::string report(wb::ui::content_template_example("daily_report"));
+    EXPECT_NE(report.find("#/agenda/"), std::string::npos);
+    EXPECT_EQ(report.find("\"title\":\"Friday"), std::string::npos);
+    EXPECT_NE(report.find("\"label\":\"Worth knowing\""), std::string::npos);
+}
+
 // The Daily report asks for each triage item's reason: it goes into the task's detail, never into its due date
 // (a reason in `due` broke the first real reports, 2026-12-01).
 TEST(GeneratedSurface, DailyReportTemplatePutsReasonsInTheDetail) {

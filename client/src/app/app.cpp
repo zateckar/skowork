@@ -1964,6 +1964,7 @@ void App::start_report() {
         return v;
     };
     re.set = [this](const std::string& k, const std::string& v) { return store->set_setting(k, v); };
+    re.language = [this] { return ui_language(); };
     re.policy = [this](const std::string& key) -> std::optional<json> {
         const auto p = policy ? policy->current() : nullptr;
         if (!p || !p->is_set(key)) return std::nullopt;

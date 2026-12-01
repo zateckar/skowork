@@ -40,7 +40,8 @@ struct Route {
     std::string thread_id;         // thread routes; the Thread a Skill draft comes from; the Chat of a chat route
     std::string skill;             // the private Skill the editor opens (empty: a new one)
     std::string trigger;           // the Trigger shown or edited (empty: a new one)
-    std::string section;           // the Settings section of #/settings/<section> (empty: the one chosen last)
+    std::string section;           // the Settings section of #/settings/<section> (empty: the one chosen last); the
+                                   // Agenda item of #/agenda/<item id>
     std::optional<MessageRef> msg;
 };
 

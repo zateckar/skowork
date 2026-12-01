@@ -124,6 +124,10 @@ struct Parser {
             if (rows.empty()) rows.emplace_back();
             rows.back().emplace_back();
             rows.back().back().header = t == MD_BLOCK_TH;
+            if (d) {
+                const auto a = static_cast<MD_BLOCK_TD_DETAIL*>(d)->align;
+                rows.back().back().align = a == MD_ALIGN_CENTER ? 1 : a == MD_ALIGN_RIGHT ? 2 : 0;
+            }
             in_cell = true;
             break;
         default: break;

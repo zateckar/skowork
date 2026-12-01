@@ -807,6 +807,17 @@ TEST(ShellFormat, SizesDurationsAndRelativeTimes) {
     EXPECT_EQ(format_relative("bad", now, en, date), u"");
 }
 
+TEST(Routes, AgendaItem) {
+    // improve-chat-content D11: #/agenda/<item id> is the Agenda view with that item.
+    const auto item = parse_route("#/agenda/agi_7");
+    ASSERT_TRUE(item);
+    EXPECT_EQ(item->name, RouteName::agenda);
+    EXPECT_EQ(item->section, "agi_7");
+    EXPECT_EQ(item->hash, "#/agenda/agi_7");
+    EXPECT_EQ(parse_route("#/agenda")->section, "");
+    EXPECT_FALSE(parse_route("#/agenda/bad id"));
+}
+
 TEST(Routes, AutomationPages) {
     const auto page = parse_route("#/automations/trg_A-1");
     ASSERT_TRUE(page);

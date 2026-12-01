@@ -100,14 +100,19 @@ public:
     bool checked() const { return checked_; }
     void set_checked(bool on);
     std::function<void(bool)> on_change;
-    int toggle_state() const override { return checked_ ? 1 : 0; }
+    int toggle_state() const override { return radio_ ? -1 : checked_ ? 1 : 0; }
     void toggle() override { set_checked(!checked_); }
+    int selected_state() const override { return radio_ ? (checked_ ? 1 : 0) : -1; }
+    void select() override { set_checked(true); }
+    // One choice of several (improve-chat-content D7): a round mark, chosen by select; it is not unchecked by a click.
+    void make_radio();
     void draw(Canvas& c) override;
 
 private:
     Ui& ui_;
     std::u16string label_;
     bool checked_;
+    bool radio_ = false;
 };
 
 // A card: a surface with a title row and a body. An expandable card's header is a button that expands and

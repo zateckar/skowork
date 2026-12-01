@@ -63,7 +63,9 @@ bool GeneratedSlider::on_pointer(const PointerEvent& event) {
 }
 
 void GeneratedSlider::draw(Canvas& canvas) {
-    const auto title = name + u": " + to_utf16(json(value_).dump());
+    // A whole number shows without decimals (improve-chat-content D7).
+    const bool whole = std::abs(value_ - std::round(value_)) < 1e-9 && std::abs(value_) < 1e15;
+    const auto title = name + u": " + to_utf16(whole ? std::to_string(static_cast<long long>(std::llround(value_))) : json(value_).dump());
     canvas.text(ui_.layout(title, TextStyle::body, frame().w, false), frame().x, frame().y, Paint::text);
     const float left = frame().x + 8, right = frame().right() - 8, y = frame().y + 42;
     const float x = left + (right - left) * static_cast<float>(fraction());

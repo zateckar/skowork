@@ -189,6 +189,11 @@ void Checkbox::set_checked(bool on) {
     if (on_change) on_change(on);
 }
 
+void Checkbox::make_radio() {
+    radio_ = true;
+    role = Role::radio;
+}
+
 void Checkbox::draw(Canvas& c) {
     const Rect& f = frame();
     IDWriteTextLayout* t = ui_.layout(label_, TextStyle::body, std::max(1.f, f.w - 28), true);
@@ -198,7 +203,11 @@ void Checkbox::draw(Canvas& c) {
     const bool lines = m.lineCount > 1;
     const float text_y = lines ? f.y + padding.top : f.y + (f.h - m.height) / 2;
     const Rect box{f.x, lines ? text_y + (m.height / static_cast<float>(m.lineCount) - 20) / 2 : f.y + (f.h - 20) / 2, 20, 20};
-    if (checked_ && !enabled) {  // checked and fixed (a member already): muted, not the accent
+    if (radio_) {
+        state_fill(c, box, Paint::surface, hovered_, pressed_, 10);
+        c.round(box, 10, Paint::none, checked_ ? Paint::accent : Paint::control_border);
+        if (checked_) c.round({box.x + 5, box.y + 5, 10, 10}, 5, enabled ? Paint::accent : Paint::text_secondary);
+    } else if (checked_ && !enabled) {  // checked and fixed (a member already): muted, not the accent
         c.round(box, kRadius, Paint::surface_alt, Paint::control_border);
         c.text(ui_.layout(glyph_text(icon::check), TextStyle::icon, 100.f, false), box.x + 2, box.y + 1, Paint::text_secondary);
     } else if (checked_) {

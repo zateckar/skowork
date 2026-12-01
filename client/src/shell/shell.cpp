@@ -294,7 +294,7 @@ void Shell::apply_layout(ui::Size viewport) {
     }
     splitter_->visible = list_->visible && (thread_->visible || chat_slot_->visible);
     const bool rail_possible = thread_->visible && route_.name == RouteName::thread;
-    rail_->visible = rail_possible && rail_docked_ && rail_open_;
+    rail_->visible = rail_possible && rail_docked_ && rail_open();
     drawer_layer_->visible = rail_possible && !rail_docked_ && drawer_open_;
     drawer_->visible = drawer_layer_->visible;
 }
@@ -1030,8 +1030,14 @@ void Shell::refresh_status() {
 
 // ---- actions ---------------------------------------------------------------------------------------------------
 
+bool Shell::rail_open() const {
+    if (rail_choice_) return *rail_choice_;
+    const auto& f = feed_;
+    return f && !build_rail(*f, now()).empty();
+}
+
 void Shell::toggle_rail() {
-    if (rail_docked_) rail_open_ = !rail_open_;
+    if (rail_docked_) rail_choice_ = !rail_open();
     else drawer_open_ = !drawer_open_;
     thread_->rebuild();
     window_->content().relayout();

@@ -431,8 +431,8 @@ TEST(UiAutomation, GeneratedVisualsExposeTheirDataAndControls) {
     EXPECT_EQ(u.find(L"go-review").type, UIA_ButtonControlTypeId);
     bool point = false, edge = false;
     for (const auto& element : u.elements()) {
-        if (element.name == L"Q1: 4 units") point = true;
-        if (element.name == L"Alpha \u2192 Beta") edge = true;
+        if (element.name.find(L"Q1 4 units") != std::wstring::npos) point = true;  // in the plot's name (D6)
+        if (element.name.find(L"Alpha \u2192 Beta") != std::wstring::npos) edge = true;
     }
     EXPECT_TRUE(point);
     EXPECT_TRUE(edge);

@@ -427,16 +427,17 @@ TEST(ShellLayout, WideWindowShowsThreePanesAndADockedRail) {
     ASSERT_TRUE(w.until([&] { return w.shell().route().thread_id == t1 && w.shell().feed().has_value(); }));
     ASSERT_TRUE(w.until([&] { return !w.shell().entries().empty() && !w.shell().entries()[0].unread; }));  // opened: read
     m = uia.by_id(w.hwnd());
-    for (const wchar_t* id : {L"thread-list", L"thread-pane", L"thread-title", L"thread-toolbar", L"thread-archive", L"rail", L"feed"})
+    for (const wchar_t* id : {L"thread-list", L"thread-pane", L"thread-title", L"thread-toolbar", L"thread-archive", L"feed"})
         EXPECT_TRUE(has(m, id)) << std::string(id, id + wcslen(id));
+    EXPECT_FALSE(has(m, L"rail"));  // no delegated work: the rail stays closed (improve-chat-content D9)
     EXPECT_FALSE(has(m, L"thread-back"));  // both panes are shown
     EXPECT_EQ(m[L"nav-unread"].name, L"Unread");
 
-    // Ctrl+B hides the docked rail and shows it again.
-    w.key(ui::kKeyB, true);
-    EXPECT_FALSE(has(uia.by_id(w.hwnd()), L"rail"));
+    // Ctrl+B shows the docked rail and hides it again.
     w.key(ui::kKeyB, true);
     EXPECT_TRUE(has(uia.by_id(w.hwnd()), L"rail"));
+    w.key(ui::kKeyB, true);
+    EXPECT_FALSE(has(uia.by_id(w.hwnd()), L"rail"));
     std::vector<std::string> problems;
     w.run([&] { problems = ui::a11y_problems(w.main().window()->tree()); });
     EXPECT_TRUE(problems.empty()) << problems.front();
@@ -970,7 +971,8 @@ TEST(ShellFeed, DisplayOnlySurfaceRendersWithTheSettingOff) {
         };
         return find(w.main().window()->tree().root());
     };
-    ASSERT_TRUE(w.until([&] { return exists("prep-header-title"); }));
+    ASSERT_TRUE(w.until([&] { return exists("prepare-item-0"); }));
+    w.run([&] { EXPECT_FALSE(exists("prep-header-title")); });  // no repeated header (improve-chat-content D1)
     w.run([&] {
         EXPECT_TRUE(exists("prepare-item-0"));
         EXPECT_FALSE(exists("go-review"));
@@ -1015,8 +1017,8 @@ TEST(ShellFeed, GeneratedVisualsAreAccessibleInLocalizedHighContrastThreads) {
         EXPECT_EQ(nodes[L"go-review"].type, UIA_ButtonControlTypeId);
         bool point = false, edge = false;
         for (const auto& node : uia.elements(w.hwnd())) {
-            if (node.name == L"Q1: 4 units") point = true;
-            if (node.name == L"Alpha \u2192 Beta") edge = true;
+            if (node.name.find(L"Q1 4 units") != std::wstring::npos) point = true;  // in the plot's name (D6)
+            if (node.name.find(L"Alpha \u2192 Beta") != std::wstring::npos) edge = true;
         }
         EXPECT_TRUE(point);
         EXPECT_TRUE(edge);
@@ -1708,6 +1710,68 @@ TEST(ShellFeed, WorkDetailsAreHiddenByDefaultWithAStatusLineAndShowDetailsPerRun
     EXPECT_TRUE(problems.empty()) << problems.front();
     ASSERT_TRUE(w.invoke("details-" + run));
     ASSERT_TRUE(w.until([&] { return work_items(w).empty(); }));
+}
+
+// improve-chat-content D9: a plain answer (no reasoning, no tool call) offers no Show details: token usage alone is no
+// detail worth a button.
+TEST(ShellFeed, PlainAnswerOffersNoShowDetails) {
+    Fixture f;
+    const auto t = f.in.env.thread();
+    const auto run = f.in.run_to_end(t, "hello", "Hi.");
+    ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
+    f.attach(w);
+    w.run([&] { w.main().open("#/threads/" + t); });
+    ASSERT_TRUE(w.until([&] { return w.shell().feed().has_value() && !w.shell().entries().empty(); }));
+    w.until([] { return false; }, 300);
+    EXPECT_FALSE(w.exists("details-" + run));
+}
+
+// improve-chat-content D10: mail arguments in mail order with readable names; the policy reason as a sentence with its
+// rule in the tooltip.
+TEST(ShellFeed, ApprovalCardListsMailArgumentsInMailOrder) {
+    Fixture f([](Inbox& in) {
+        ToolDef send = mail_tool(in.env);
+        send.core = true;
+        send.parameters = json::parse(R"({"type":"object","properties":{"to":{"type":"string"},"subject":{"type":"string"},"body":{"type":"string"},"reply_to":{"type":"string"}},"required":["to"],"additionalProperties":false})");
+        in.env.add_tool(send);
+        in.env.policy->decider = [](const ToolCallInfo&) { return ToolDecision::approval("untrusted content in context (floor, from policy)"); };
+        in.env.policy->approvals = {"mail.send"};
+    });
+    const auto t = f.in.env.thread();
+    f.in.env.model.push_calls({{"c1", "mail.send", {{"to", "jan@example.com"}, {"subject", "Hello"}, {"body", "Hi Jan"}, {"reply_to", "m1"}, {"rationale", "The user asked."}}}});
+    const auto run = f.in.env.run(t, "Send Jan a hello");
+    ASSERT_TRUE(f.in.env.wait(run, RunState::interrupted));
+    f.in.svc->wait_idle();
+    ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
+    f.attach(w);
+    w.run([&] { w.main().open("#/threads/" + t); });
+    std::string card;
+    ASSERT_TRUE(w.until([&] {
+        w.run([&] {
+            std::function<void(ui::Node&)> find = [&](ui::Node& n) {
+                if (n.automation_id().ends_with("-arg-to")) card = n.automation_id().substr(0, n.automation_id().size() - 7);
+                for (const auto& c : n.children()) find(*c);
+            };
+            find(w.main().window()->tree().root());
+        });
+        return !card.empty();
+    }));
+    std::vector<std::string> order;
+    std::u16string reason, rule, reply;
+    w.run([&] {
+        std::function<void(ui::Node&)> walk = [&](ui::Node& n) {
+            const std::string& id = n.automation_id();
+            if (id.starts_with(card + "-arg-")) order.push_back(id.substr(card.size() + 5));
+            if (id == card + "-arg-reply_to") reply = n.name;
+            if (id == card + "-reason") reason = n.name, rule = n.help;
+            for (const auto& c : n.children()) walk(*c);
+        };
+        walk(w.main().window()->tree().root());
+    });
+    EXPECT_EQ(order, (std::vector<std::string>{"to", "subject", "body", "reply_to"}));
+    EXPECT_EQ(reply, u"Reply to: m1");
+    EXPECT_EQ(reason, u"Untrusted content in context");
+    EXPECT_EQ(rule, u"floor, from policy");
 }
 
 // Run Limit Note (summarize-at-run-limit): shown under the answer while work details are hidden, and readable by

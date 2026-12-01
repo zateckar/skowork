@@ -27,6 +27,7 @@ struct Cell {
     std::u16string text;
     std::vector<Span> spans;
     bool header = false;
+    int align = 0;  // 0 left (default), 1 centre, 2 right: from the delimiter row (improve-chat-content D8)
 };
 
 struct Block {

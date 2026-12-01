@@ -91,6 +91,17 @@ TEST(DailyReportCore, TriageResultsAreTheirOwnSections) {
     EXPECT_EQ(instructions().find("ask_user"), std::string::npos);
 }
 
+TEST(DailyReportCore, WrittenInTheWindowsLanguageWithAgendaLinks) {
+    // improve-chat-content D11: the window's language, whatever the data; Agenda items link to their item.
+    EXPECT_NE(instructions("cs").find("Write in Czech"), std::string::npos);
+    EXPECT_NE(instructions("de").find("Write in German"), std::string::npos);
+    EXPECT_NE(instructions("en").find("Write in English"), std::string::npos);
+    EXPECT_NE(instructions("xx").find("Write in English"), std::string::npos);
+    EXPECT_EQ(instructions("cs").find("mostly uses"), std::string::npos);
+    EXPECT_NE(instructions().find("#/agenda/<its id>"), std::string::npos);
+    EXPECT_NE(instructions().find("d.m.yyyy"), std::string::npos);
+}
+
 TEST(DailyReport, WritesOncePerWorkingDayAndRemembersItsThreads) {
     std::map<std::string, std::string> kv;
     long long now = 1'795'420'800'000;  // a Monday morning

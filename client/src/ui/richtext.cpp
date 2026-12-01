@@ -108,6 +108,7 @@ IDWriteTextLayout* RichText::layout_for(float w) {
                                               w, 1e6f, layout_.put())))
         return nullptr;
     layout_w_ = w;
+    if (align_) layout_->SetTextAlignment(align_ == 1 ? DWRITE_TEXT_ALIGNMENT_CENTER : DWRITE_TEXT_ALIGNMENT_TRAILING);
     const float base_size = f->GetFontSize();
     for (const Span& s : spans_) {
         const DWRITE_TEXT_RANGE r{s.start, s.length};
@@ -220,7 +221,7 @@ void LinkSpan::draw(Canvas& c) {
 MarkdownView::MarkdownView(Ui& ui, std::u16string nm, std::string id) : Node(std::move(id)), ui_(ui) {
     role = Role::document;
     name = std::move(nm);
-    gap = 8;
+    gap = 4;  // between items of one list; other blocks get 4 more above them (improve-chat-content D8)
 }
 
 MarkdownView::~MarkdownView() {
@@ -366,7 +367,11 @@ void MarkdownView::set_blocks(std::vector<Block> next) {
     if (ui_.selection == this && (keep < blocks_.size() || keep < next.size())) clear_selection();  // its blocks change
     // Elements for blocks [keep, end) are replaced.
     while (children().size() > keep) remove(children().back().get());
-    for (size_t i = keep; i < next.size(); ++i) add(build(next[i], i));
+    for (size_t i = keep; i < next.size(); ++i) {
+        auto node = build(next[i], i);
+        if (i > 0 && !(next[i].kind == BlockKind::item && next[i - 1].kind == BlockKind::item)) node->padding.top += 4;
+        add(std::move(node));
+    }
     rebuilt_ = next.size() - keep;
     ++sets_;
     blocks_ = std::move(next);
@@ -389,7 +394,12 @@ std::unique_ptr<Node> MarkdownView::build(const Block& b, size_t index) {
         auto row = std::make_unique<Node>(id);
         row->axis = Axis::row;
         row->padding.left = 20.f * static_cast<float>(std::max(0, b.indent - 1));
-        auto* marker = row->emplace<Label>(ui_, b.marker, TextStyle::body, Paint::text_secondary, false);
+        const bool box = b.marker == u"\u2610" || b.marker == u"\u2611";
+        // A task-list box in the accent colour (D8): the icon font's checkbox, not the emoji.
+        auto* marker = box ? row->emplace<Label>(ui_, std::u16string(1, b.marker == u"\u2611" ? char16_t(0xE73A) : char16_t(0xE739)),
+                                                 TextStyle::icon, Paint::accent, false)
+                           : row->emplace<Label>(ui_, b.marker, TextStyle::body, Paint::text_secondary, false);
+        if (box) marker->padding.top = 2;
         marker->role = Role::none;  // the item text is enough for screen readers; the marker is decoration
         marker->width = Sizing::fixed;
         marker->fixed_w = 22;
@@ -430,6 +440,7 @@ std::unique_ptr<Node> MarkdownView::build(const Block& b, size_t index) {
             for (const Cell& cell : b.rows[r]) {
                 auto* t = row->emplace<RichText>(ui_, cell.text, cell.spans, cell.header ? TextStyle::body_strong : TextStyle::body);
                 t->padding = Insets::xy(8, 6);
+                t->set_alignment(cell.align);
             }
         }
         node = std::move(table);

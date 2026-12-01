@@ -54,6 +54,7 @@ long control_type_of(Role r) {
     case Role::edit: return UIA_EditControlTypeId;
     case Role::dialog: return UIA_WindowControlTypeId;
     case Role::heading: return UIA_TextControlTypeId;
+    case Role::radio: return UIA_RadioButtonControlTypeId;
     }
     return UIA_PaneControlTypeId;
 }

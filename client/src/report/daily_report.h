@@ -20,6 +20,7 @@ struct Env {
     std::function<Status(const std::string& key, const std::string& value)> set;
     std::function<std::optional<json>(const std::string& key)> policy;
     std::function<long long()> now;                     // unix ms
+    std::function<std::string()> language;              // the window's language: the report is written in it
     std::function<LocalTime(long long ms)> local;       // the local calendar time of a moment
     std::function<bool()> paused;                       // background deferral (client/desktop-host)
     std::function<bool()> sources_ready;                // mail or Teams can contribute (else the report waits)

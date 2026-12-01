@@ -21,6 +21,11 @@ public:
     RichText(Ui& ui, std::u16string text, std::vector<Span> spans, TextStyle base = TextStyle::body,
              Paint color = Paint::text, std::string id = {});
     const std::u16string& text() const { return text_; }
+    // 0 leading, 1 centred, 2 trailing (a table cell's alignment).
+    void set_alignment(int a) {
+        align_ = a;
+        layout_w_ = -1;
+    }
     void draw(Canvas& c) override;
     bool arrange_children(Tree& tree, const Rect& inner) override;
     int cursor() const override { return 3; }
@@ -42,6 +47,7 @@ private:
     Paint color_;
     com_ptr<IDWriteTextLayout> layout_;
     float layout_w_ = -1;
+    int align_ = 0;
 };
 
 // A link inside rich text: positioned over its text, focusable, opens through Ui::open_link.

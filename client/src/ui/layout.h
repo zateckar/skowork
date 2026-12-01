@@ -63,6 +63,7 @@ enum class Role {
     edit,     // a text field; a field hosted in its own child window (native_window) is exposed by that window
     dialog,   // a modal dialog
     heading,  // a section or view title
+    radio,    // one choice of several (a radio button)
 };
 const char* role_name(Role r);
 

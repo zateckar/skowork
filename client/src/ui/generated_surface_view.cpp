@@ -86,7 +86,8 @@ GeneratedSurfaceView::GeneratedSurfaceView(Ui& ui, const json& surface, std::sha
     : Box(jstr(surface, "id")) {
     role = Role::group;
     name = to_utf16(jstr(surface, "summary"));
-    gap = 8;
+    if (const auto named = generated_template_name(ui, surface); !named.empty()) name = named + u": " + name;
+    gap = 16;  // improve-chat-content D2
     if (!generated_surface_presentation_supported(surface, static_cast<bool>(submit), static_cast<bool>(resolver))) return;
     if (!state) state = std::make_shared<GeneratedSurfaceViewState>();
     if (accepted) {
@@ -94,7 +95,6 @@ GeneratedSurfaceView::GeneratedSurfaceView(Ui& ui, const json& surface, std::sha
                        automation_id() + "-accepted");
         submit = {};
     }
-    add_generated_template_header(ui, *this, surface);
     compose(ui, *this, surface, surface["components"], state, changed, submit, resolver);
 }
 
