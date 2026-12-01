@@ -1,5 +1,7 @@
 #include "shell/shell.h"
 
+#include "base/source_ref.h"
+
 #include <shobjidl.h>
 
 #include <algorithm>
@@ -1034,6 +1036,29 @@ bool Shell::rail_open() const {
     if (rail_choice_) return *rail_choice_;
     const auto& f = feed_;
     return f && !build_rail(*f, now()).empty();
+}
+
+void Shell::open_source(const std::string& ref) {
+    const SourceRef r = parse_source_ref(ref);
+    if (r.kind == SourceRef::Kind::thread) return navigate(thread_hash(r.id));
+    if (r.kind == SourceRef::Kind::web) {
+        if (ui().open_link) ui().open_link(ui::to_utf16(ref));
+        return;
+    }
+    if (ref.starts_with("#/")) return navigate(ref);
+    call("sources.open", {{"ref", ref}}, [this](Result<json> result) {
+        if (result) return;
+        // Visible, not only announced: a click that does nothing reads as broken.
+        const std::u16string text = t("feed.citation_unavailable", {{"reason", ui::to_utf16(result.error().message)}});
+        auto dialog = std::make_unique<ui::Dialog>(ui(), "source-unavailable", t("feed.source_unavailable_title"));
+        dialog->body().emplace<ui::Label>(ui(), text, ui::TextStyle::body, ui::Paint::text, true, "source-unavailable-text");
+        auto* dp = dialog.get();
+        auto* ok = dialog->add_button("source-unavailable-close", t("common.close"), ui::Button::Kind::primary, [dp] { dp->close(); });
+        window_->modal().show(std::move(dialog));
+        window_->tree().set_focus(ok);
+        window_->render();
+        announce(text);
+    });
 }
 
 void Shell::toggle_rail() {

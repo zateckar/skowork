@@ -1712,6 +1712,30 @@ TEST(ShellFeed, WorkDetailsAreHiddenByDefaultWithAStatusLineAndShowDetailsPerRun
     ASSERT_TRUE(w.until([&] { return work_items(w).empty(); }));
 }
 
+// fix-cited-source-links: a source that cannot be opened says so visibly; a Thread opens in the window.
+TEST(ShellFeed, CitedSourceThatCannotOpenShowsWhy) {
+    Fixture f;
+    std::vector<std::string> asked;
+    f.rpc.add("sources.open", RpcExposure::ui, [&asked](const json& p) -> Result<json> {
+        asked.push_back(jstr(p, "ref"));
+        return make_error("not_found", "The mail is no longer in Outlook.");
+    });
+    const auto t = f.in.env.thread();
+    ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
+    w.run([&] { w.main().open("#/inbox"); });
+    w.run([&] { w.shell().open_source("mail:AAA"); });
+    ASSERT_TRUE(w.until([&] { return w.exists("source-unavailable-text"); }));
+    Uia uia;
+    auto m = uia.by_id(w.hwnd());
+    EXPECT_NE(m[L"source-unavailable-text"].name.find(L"The mail is no longer in Outlook."), std::wstring::npos);
+    EXPECT_EQ(asked, std::vector<std::string>{"mail:AAA"});
+    EXPECT_TRUE(w.invoke("source-unavailable-close"));
+    ASSERT_TRUE(w.until([&] { return !w.exists("source-unavailable-text"); }));
+    w.run([&] { w.shell().open_source("skowork://thread/" + t); });
+    ASSERT_TRUE(w.until([&] { return w.shell().open_id() == t; }));
+    EXPECT_EQ(asked.size(), 1u);  // a Thread needs no host
+}
+
 // improve-chat-content D9: a plain answer (no reasoning, no tool call) offers no Show details: token usage alone is no
 // detail worth a button.
 TEST(ShellFeed, PlainAnswerOffersNoShowDetails) {

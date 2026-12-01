@@ -237,8 +237,7 @@ void PagePane::build_agenda() {
             }
             if (!link.empty()) {
                 auto* src = button(*actions, "agenda-source-" + id, shell_.t("agenda.open_source"), [this, link] {
-                    if (link.starts_with("#/")) shell_.navigate(link);
-                    else if ((link.starts_with("https://") || link.starts_with("http://")) && shell_.ui().open_link) shell_.ui().open_link(u16(link));
+                    shell_.open_source(link);  // mail and events in Outlook, Teams in Teams (Opening Cited Sources)
                 });
                 src->name = shell_.t("agenda.open_source_named", {{"title", title}});
             }

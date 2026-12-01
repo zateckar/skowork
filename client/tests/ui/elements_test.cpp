@@ -319,9 +319,14 @@ TEST(UiGeneratedCitations, KnownReferencesOpenAndUnknownReferencesArePlainText) 
         return std::nullopt;
     };
     add_generated_citations(*s.ui, s.content(), json::array({"1", "9"}), resolver, "value");
-    ASSERT_EQ(s.content().children().size(), 2u);
-    auto* known = dynamic_cast<Button*>(s.content().children()[0].get());
-    auto* unknown = dynamic_cast<Label*>(s.content().children()[1].get());
+    // One wrapping row of compact links (fix-cited-source-links).
+    ASSERT_EQ(s.content().children().size(), 1u);
+    auto& row = *s.content().children()[0];
+    EXPECT_EQ(row.automation_id(), "value-citations");
+    EXPECT_TRUE(row.wraps);
+    ASSERT_EQ(row.children().size(), 2u);
+    auto* known = dynamic_cast<Button*>(row.children()[0].get());
+    auto* unknown = dynamic_cast<Label*>(row.children()[1].get());
     ASSERT_NE(known, nullptr);
     ASSERT_NE(unknown, nullptr);
     EXPECT_EQ(known->role, Role::link);
@@ -342,11 +347,13 @@ TEST(UiGeneratedCitations, TableCellReferencesAppearNextToTheirValue) {
     const auto table = json::parse(R"({"type":"table","id":"t","label":"T","columns":["Value"],"rows":[[{"text":"X","citations":["1","9"]}]]})");
     auto* view = s.content().emplace<GeneratedTableView>(*s.ui, table, std::make_shared<GeneratedTableState>(), std::function<void()>{}, resolver);
     auto* cell = view->children().back()->children()[1]->children()[0].get();
-    ASSERT_EQ(cell->children().size(), 3u);
+    ASSERT_EQ(cell->children().size(), 2u);
     EXPECT_EQ(cell->children()[0]->name, u"Value: X");
-    EXPECT_EQ(cell->children()[1]->role, Role::link);
-    EXPECT_EQ(cell->children()[2]->role, Role::text);
-    cell->children()[1]->invoke();
+    auto& refs = *cell->children()[1];
+    ASSERT_EQ(refs.children().size(), 2u);
+    EXPECT_EQ(refs.children()[0]->role, Role::link);
+    EXPECT_EQ(refs.children()[1]->role, Role::text);
+    refs.children()[0]->invoke();
     EXPECT_EQ(opens, 1);
     EXPECT_TRUE(a11y_problems(s.tree).empty());
 }
@@ -362,14 +369,14 @@ TEST(UiGeneratedCitations, ChartPointAndDiagramEdgeKeepTheirReferenceContext) {
     auto* point = chart_view->children().back().get();
     ASSERT_EQ(point->children().size(), 2u);
     EXPECT_EQ(point->children()[0]->name, u"A: 1 hours");
-    EXPECT_EQ(point->children()[1]->role, Role::link);
+    EXPECT_EQ(point->children()[1]->children()[0]->role, Role::link);
     const auto diagram = json::parse(R"({"type":"diagram","id":"d","label":"D","nodes":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"edges":[{"from":"a","to":"b","citations":["9"]}]})");
     auto* diagram_view = s.content().emplace<GeneratedDiagramView>(*s.ui, diagram, resolver);
     auto* edge = diagram_view->children().back().get();
     ASSERT_EQ(edge->children().size(), 2u);
     EXPECT_EQ(edge->children()[0]->name, u"A → B");
-    EXPECT_EQ(edge->children()[1]->role, Role::text);
-    EXPECT_NE(edge->children()[1]->name.find(u"9"), std::u16string::npos);
+    EXPECT_EQ(edge->children()[1]->children()[0]->role, Role::text);
+    EXPECT_NE(edge->children()[1]->children()[0]->name.find(u"9"), std::u16string::npos);
 }
 
 TEST(UiGeneratedCitations, SurfaceRequiresResolverBeforeShowingReferencedContent) {
@@ -386,7 +393,7 @@ TEST(UiGeneratedCitations, SurfaceRequiresResolverBeforeShowingReferencedContent
     const auto& content = view->children()[0]->children();
     ASSERT_EQ(content.size(), 3u);
     EXPECT_EQ(content[1]->name, u"Value");
-    EXPECT_EQ(content[2]->role, Role::link);
+    EXPECT_EQ(content[2]->children()[0]->role, Role::link);
 }
 
 TEST(UiGeneratedDiagram, CyclesAndSelfEdgesHaveReadableAlternatives) {

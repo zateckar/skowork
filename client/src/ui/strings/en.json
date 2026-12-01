@@ -440,6 +440,7 @@
   "feed.citations": "Cited sources",
   "feed.open_citation": "Open {name}",
   "feed.skill_publish": "Open the Publish dialog",
+  "feed.source_unavailable_title": "Source not available",
   "feed.citation_unavailable": "This source cannot be opened: {reason}",
   "feed.tool.risk": "Risk",
   "feed.tool.args": "Arguments",

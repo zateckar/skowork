@@ -251,6 +251,7 @@ context: |
   61 fix-client-quit                  [Hardening]
   62 improve-chat-content             [Productivity]
   63 fix-surface-fallback             [Hardening]
+  64 fix-cited-source-links           [Productivity]
 
 rules:
   proposal:

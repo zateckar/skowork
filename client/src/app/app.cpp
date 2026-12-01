@@ -40,6 +40,7 @@
 #include "mail/mail_service.h"
 #include "mail/com_outlook_session.h"
 #include "report/daily_report.h"
+#include "base/source_ref.h"
 #include "teams/teams_service.h"
 #include "knowledge/knowledge_service.h"
 #include "meeting/capture.h"
@@ -2108,6 +2109,29 @@ void App::register_local_sources_rpc() {
     rpc.add("calendar.open_in_outlook", RpcExposure::ui, [this, done](const json& p) -> Result<json> {
         if (!mail_svc) return make_error("unavailable", "Mail and calendar are not available.");
         return done(mail_svc->open_in_outlook(jstr(p, "id")));
+    });
+    // A cited source opens where it lives (client/work-inbox Opening Cited Sources): mail and events in Outlook, a Teams
+    // conversation in Teams, an indexed file through knowledge.open. Threads and web addresses open in the window.
+    rpc.add("sources.open", RpcExposure::ui, [this, done](const json& p) -> Result<json> {
+        const SourceRef ref = parse_source_ref(jstr(p, "ref"));
+        switch (ref.kind) {
+        case SourceRef::Kind::mail:
+        case SourceRef::Kind::calendar:
+            if (!mail_svc) return make_error("unavailable", "Mail and calendar are not available.");
+            return done(mail_svc->open_in_outlook(ref.id));
+        case SourceRef::Kind::teams: {
+            const auto r = reinterpret_cast<INT_PTR>(
+                ::ShellExecuteW(nullptr, L"open", widen(teams_deep_link(ref)).c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+            if (r <= 32) return make_error("open_failed", "Teams could not be opened.");
+            return json{{"ok", true}};
+        }
+        case SourceRef::Kind::thread:
+        case SourceRef::Kind::web: return make_error("unsupported", "Threads and web addresses open in the window.");
+        case SourceRef::Kind::other: break;
+        }
+        const auto* files = rpc.find("knowledge.open", /*from_pipe=*/false);
+        if (!files) return make_error("unavailable", "Knowledge is not available.");
+        return (*files)(json{{"ref", jstr(p, "ref")}});
     });
     rpc.add("calendar.ask", RpcExposure::ui, [this](const json& p) -> Result<json> {
         if (!mail_svc || !agent || !inbox) return make_error("unavailable", "Mail and calendar are not available.");

@@ -30,17 +30,11 @@ ui::GeneratedCitationResolver surface_citation_resolver(Shell& shell, std::weak_
         for (const auto& source : sources) {
             if (std::to_string(source.n) != id) continue;
             const std::string ref = source.ref;
-            return ui::GeneratedCitation{ui::to_utf16(source.title.empty() ? ref : source.title), [&shell, alive, ref] {
-                if (!alive.lock()) return;
-                if (ref.starts_with("skowork://thread/")) shell.navigate(thread_hash(ref.substr(sizeof("skowork://thread/") - 1)));
-                else if (ref.starts_with("https://") || ref.starts_with("http://")) {
-                    if (shell.ui().open_link) shell.ui().open_link(ui::to_utf16(ref));
-                } else {
-                    shell.call("knowledge.open", {{"ref", ref}}, [&shell, alive](Result<json> result) {
-                        if (alive.lock() && !result)
-                            shell.announce(shell.t("feed.citation_unavailable", {{"reason", ui::to_utf16(result.error().message)}}));
-                    });
-                }
+            // The title with the source's date, so messages of one conversation can be told apart (Compact Citation Links).
+            std::u16string title = ui::to_utf16(source.title.empty() ? ref : source.title);
+            if (source.date.size() >= 10) title += u" \u00b7 " + shell.date_of(source.date.size() > 10 ? source.date : source.date.substr(0, 10));
+            return ui::GeneratedCitation{title, [&shell, alive, ref] {
+                if (alive.lock()) shell.open_source(ref);  // client/work-inbox Opening Cited Sources
             }};
         }
         return std::nullopt;
@@ -866,8 +860,8 @@ void FeedView::add_citations(Node& wrap, const std::vector<Citation>& citations,
     auto* list = wrap.emplace<Node>(id_of(list_prefix, key));
     list->role = ui::Role::list;
     list->name = shell_.t("feed.citations");
-    list->gap = 2;
-    list->padding.left = 16;
+    list->gap = 4;
+    list->padding.top = 4;  // compact links in line with the answer's text (fix-cited-source-links)
     for (size_t i = 0; i < citations.size(); ++i) {
         const Citation& c = citations[i];
         const std::string source_key = "settings.knowledge.source." + c.source;
@@ -877,25 +871,11 @@ void FeedView::add_citations(Node& wrap, const std::vector<Citation>& citations,
         if (c.date.size() >= 10) label += u" · " + shell_.date_of(c.date.size() > 10 ? c.date : c.date.substr(0, 10));
         auto* link = list->emplace<ui::Button>(u, id_of(item_prefix, key) + "-" + std::to_string(i), label, ui::Button::Kind::subtle);
         link->width = Sizing::fit;
+        link->make_inline();
         link->role = ui::Role::link;
         link->name = shell_.t("feed.open_citation", {{"name", label}});
         const std::string ref = c.ref;
-        ui::Ui* up = &u;
-        link->on_click = [this, up, ref] {
-            if (ref.starts_with("skowork://thread/")) {
-                shell_.navigate(thread_hash(ref.substr(sizeof("skowork://thread/") - 1)));
-            } else if (ref.starts_with("https://") || ref.starts_with("http://")) {
-                if (up->open_link) up->open_link(ui::to_utf16(ref));  // asks first, shows the URL
-            } else {
-                // A file of the files Source: the host opens it only if it is an indexed item.
-                // The view may be gone when the answer comes (another Thread opened): check before touching it.
-                std::weak_ptr<int> alive = alive_;
-                shell_.call("knowledge.open", {{"ref", ref}}, [this, alive](Result<json> r) {
-                    if (alive.lock() && !r)
-                        shell_.announce(shell_.t("feed.citation_unavailable", {{"reason", ui::to_utf16(r.error().message)}}));
-                });
-            }
-        };
+        link->on_click = [this, ref] { shell_.open_source(ref); };  // client/work-inbox Opening Cited Sources
     }
 }
 

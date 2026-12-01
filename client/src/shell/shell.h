@@ -63,6 +63,8 @@ public:
 
     // --- navigation
     void navigate(const std::string& hash);  // unknown routes go to the Inbox
+    // Opens a cited source where it lives (client/work-inbox Opening Cited Sources); a failure is shown in a dialog.
+    void open_source(const std::string& ref);
     // Opens the Calendar page on the week of `at_ms` with the event's details shown (a meeting Thread's header).
     void show_calendar_event(const std::string& event_id, long long at_ms);
     const Route& route() const { return route_; }

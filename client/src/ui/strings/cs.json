@@ -443,6 +443,7 @@
   "feed.citations": "Citované zdroje",
   "feed.open_citation": "Otevřít {name}",
   "feed.skill_publish": "Otevřít dialog Publikovat",
+  "feed.source_unavailable_title": "Zdroj nelze otevřít",
   "feed.citation_unavailable": "Tento zdroj nelze otevřít: {reason}",
   "feed.tool.risk": "Riziko",
   "feed.tool.args": "Argumenty",

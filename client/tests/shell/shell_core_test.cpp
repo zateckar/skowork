@@ -1,5 +1,6 @@
 // The window's view models (add-native-ui group 3), ported with the web UI's tests (feed.test.ts,
 // inbox-model.test.ts) so the native screens keep the behaviour client/work-inbox specifies.
+#include "base/source_ref.h"
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -805,6 +806,25 @@ TEST(ShellFormat, SizesDurationsAndRelativeTimes) {
     EXPECT_EQ(format_relative("2026-10-20T15:00:00Z", now, cs, date), u"před 3 dny");
     EXPECT_EQ(format_relative("2026-09-01T15:00:00Z", now, en, date), u"DATE");
     EXPECT_EQ(format_relative("bad", now, en, date), u"");
+}
+
+// fix-cited-source-links: what a citation's reference names.
+TEST(SourceRefs, MailCalendarTeamsThreadWebAndFiles) {
+    using K = wb::SourceRef::Kind;
+    EXPECT_EQ(wb::parse_source_ref("mail:000000ABC").kind, K::mail);
+    EXPECT_EQ(wb::parse_source_ref("mail:000000ABC").id, "000000ABC");
+    EXPECT_EQ(wb::parse_source_ref("calendar:EV1.20261202T0900").kind, K::calendar);
+    const auto chat = wb::parse_source_ref("teams:19:abc@thread.v2");
+    EXPECT_EQ(chat.kind, K::teams);
+    EXPECT_EQ(chat.id, "19:abc@thread.v2");
+    EXPECT_EQ(wb::teams_deep_link(chat), "msteams:/l/chat/19:abc@thread.v2/0");
+    const auto msg = wb::parse_source_ref("teams:19:abc@thread.v2/1764500000000");
+    EXPECT_EQ(msg.message, "1764500000000");
+    EXPECT_EQ(wb::teams_deep_link(msg), "msteams:/l/message/19:abc@thread.v2/1764500000000");
+    EXPECT_EQ(wb::parse_source_ref("skowork://thread/thr_1").kind, K::thread);
+    EXPECT_EQ(wb::parse_source_ref("https://outlook.office.com/x").kind, K::web);
+    EXPECT_EQ(wb::parse_source_ref("C:/docs/plan.docx").kind, K::other);
+    EXPECT_EQ(wb::parse_source_ref("mail:").kind, K::other);
 }
 
 TEST(Routes, AgendaItem) {
