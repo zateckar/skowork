@@ -1348,6 +1348,9 @@ TEST(EventTriage, PreparationUnderstandsFirstAndFitsTheKind) {
         EXPECT_NE(p.find("what this is"), std::string::npos);
         EXPECT_NE(p.find("two or three possible directions"), std::string::npos);
         EXPECT_NE(p.find("never build it unasked"), std::string::npos);
+        // Nothing to prepare means one sentence and no template (review 1 Dec 2026: a lunch got a meeting_prep block).
+        EXPECT_NE(p.find("without the Content template"), std::string::npos);
+        EXPECT_NE(p.find("at most 8 points or lines"), std::string::npos);  // review 1 Dec 2026: 18 to 23 lines
         EXPECT_LT(p.find("Understand it first"), p.find("call ask_user once"));
     }
     EXPECT_NE(cal.find("\"template\":\"meeting_prep\""), std::string::npos);
@@ -1548,4 +1551,24 @@ TEST(EventTriage, ExistingSetAsideThreadsLeaveTheInboxOnce) {
     h.archived.erase(t);
     h.svc->sweep();  // only once
     EXPECT_FALSE(h.archived.contains(t));
+}
+
+// improve-item-preparation 6.2: a review preparation of a chosen item runs exactly like an automatic one (same
+// instructions, context and limited origin) in a Thread of its own, outside triage state and the daily cap.
+TEST(EventTriage, ReviewPreparationRunsLikeAnAutomaticOne) {
+    Harness h;
+    h.enable();
+    ASSERT_TRUE(h.take({h.message("m1", "Budget", "Please review the budget")}));
+    const long long pending = jint(h.svc->status(), "pending");
+    auto t = h.svc->prepare_for_review("mail", "m1");
+    ASSERT_TRUE(t) << t.error().message;
+    ASSERT_EQ(h.starts.size(), 1u);
+    EXPECT_EQ(h.starts[0].thread, *t);
+    EXPECT_EQ(h.last_origin_ref, runtime::kPreparationOriginRef);
+    EXPECT_NE(h.last_preamble.find("Understand it first"), std::string::npos);
+    EXPECT_NE(h.last_preamble.find("The user's role:"), std::string::npos);
+    EXPECT_EQ(jstr(h.refs[*t], "kind"), "triage_review");
+    EXPECT_EQ(jint(h.svc->status(), "pending"), pending);   // triage state untouched
+    EXPECT_EQ(jint(h.svc->status(), "prepared_today"), 0);  // not counted against the cap
+    EXPECT_FALSE(h.svc->prepare_for_review("mail", "nope"));
 }

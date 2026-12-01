@@ -59,15 +59,18 @@ std::string prepare_preamble(const std::string& scope, const std::string& item_i
         "before: earlier occurrences, and related mail, Chats and knowledge since then. Use the context from Skowork below.\n"
         "2. Choose how to help from what you found:\n"
         "- A recurring meeting with a standing agenda: collect the open topics, problems and ideas since the last "
-        "occurrence from mail, Chats and knowledge, as points under that agenda, and offer to record the outcomes and "
+        "occurrence from mail, Chats and knowledge, as at most 8 one-line points under that agenda, the most pressing "
+        "first, and offer to record the outcomes and "
         "follow-ups after the meeting. Do not plan or redesign the meeting.\n"
         "- A single review or decision meeting: a short pre-read with what is decided, the options and the open questions.\n"
         "- A meeting the user organizes: a draft agenda from the attendees' open items.\n"
         "- A request in a message: steps 4 to 6.\n"
-        "- Information only: say in one sentence that nothing needs preparing, and stop.\n"
+        "- Information only, or nothing to prepare (a social event, the user's own absence): say so in one sentence, "
+        "without the Content template, and stop.\n"
         "When two fit, choose the smaller one.\n"
         "3. Begin your answer with one or two sentences saying what this is (its kind, the user's role and its purpose) and "
-        "how you will help. Keep the whole answer to about one screen. If the evidence does not make the purpose clear, "
+        "how you will help. Keep the whole answer to about one screen: at most 8 points or lines in total, each one line, "
+        "and leave out what is not new. If the evidence does not make the purpose clear, "
         "stop after these sentences and call ask_user once with two or three possible directions as choices. Offer anything "
         "bigger, such as a full pre-read or a workshop plan, as a choice through ask_user; never build it unasked.\n"
         "For a request:\n"
@@ -1192,6 +1195,21 @@ json TriageService::suggestion(const std::string& thread_id) {
                              {"stopped", !get("series.stopped." + e->series_master_id).empty()}};
         }
     return out;
+}
+
+Result<std::string> TriageService::prepare_for_review(const std::string& scope, const std::string& item_id) {
+    if (!env_.create_thread || !env_.start_run) return make_error("unavailable", "Preparation is not available.");
+    if (!exists(scope, item_id)) return make_error("not_found", "No such item.");
+    auto thread = env_.create_thread("Review: " + source_title(scope, item_id), {{"kind", "triage_review"}, {"scope", scope}, {"item_id", item_id}});
+    if (!thread) return thread.error();
+    runtime::StartOptions options;
+    options.unattended = true;
+    options.origin.ref = runtime::kPreparationOriginRef;
+    options.untrusted = runtime::Provenance{scope == "teams" ? "teams" : scope == "calendar" ? "calendar" : "mail", item_id, "", false};
+    options.preamble = prepare_preamble(scope, item_id, preparation_context(scope, item_id));
+    auto run = env_.start_run(*thread, source_text(scope, item_id), options);
+    if (!run) return run.error();
+    return *thread;
 }
 
 Status TriageService::stop_series(const std::string& thread_id) {

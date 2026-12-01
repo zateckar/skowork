@@ -888,6 +888,13 @@ void App::register_rpc() {
         return json{{"verbose_minutes", minutes}};
     });
 #ifdef SKOWORK_DEV_ENDPOINTS
+    // improve-item-preparation 6.2: prepare a chosen item for review, as automatic preparation would.
+    rpc.add("dev.triage_prepare", RpcExposure::ui_and_pipe, [this](const json& p) -> Result<json> {
+        if (!triage_svc) return make_error("unavailable", "Triage is not running.");
+        auto t = triage_svc->prepare_for_review(jstr(p, "scope"), jstr(p, "item_id"));
+        if (!t) return t.error();
+        return json{{"thread_id", *t}};
+    });
     // Test hooks for end-to-end tests (development builds only).
     rpc.add("dev.worker", RpcExposure::ui_and_pipe, [this](const json& p) -> Result<json> {
         const std::string r = jstr(p, "role");

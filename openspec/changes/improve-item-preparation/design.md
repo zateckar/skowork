@@ -65,6 +65,17 @@ Alternative considered: delete them. Rejected: the Thread may hold a preparation
 ### D7. Judged as the user sees it
 Before the change is archived, ten real items prepared with it (three recurring meetings, two one-off meetings, three requests, two informational items) are reviewed on screen, and for each the user marks whether the direction was right. This review is the acceptance; an evaluation replay step for preparation is a follow-up.
 
+Review of 1 December 2026, on the user's data with a build of this change. The user asked Claude to judge the results; the items were prepared through a developer-only command (`dev.triage_prepare`, developer-endpoint builds only) that runs the same instructions, context and Tool limit as automatic preparation in a separate "Review: ..." Thread. Eleven items: four recurring meetings (two organised by the user), a recurring team lunch, the user's own vacation, three requests and two notifications.
+
+First round, as the user would read it:
+- Right direction: SKODA LLM status, API Portal status, New Software Delivery (topics under the standing agenda, offer to record outcomes), the ŠIP request (a question with three response options), and three notifications (one sentence, nothing to prepare).
+- Blocked: the IdP DevOps meeting (the user's own example) and the asset-activation request stopped at "Continue without knowing / Stop". Cause: `mail.search` failed on a preview cut in the middle of a Czech character (local Outlook previews were cut at byte 255 before the UTF-8-safe cut), and the runtime treated a failed read as an unknown outcome. Both fixed: the preview is cut on a character boundary, and a Tool declared `read` is replay-safe, so its failure is a plain failure (client/agent-runtime delta).
+- Too much: the lunch and the vacation said "nothing to prepare" but still added a meeting_prep block; meeting preparations ran to 18 to 23 lines. The instructions now say "without the Content template" for nothing to prepare, and "at most 8 points or lines in total, each one line".
+
+Second round after the fixes (six items): the IdP DevOps meeting opens "a recurring, in-person IdP DevOps workshop; you are a required attendee, and the standing agenda covers strategy, technical issues, operations, and risks", lists the pressing updates since 16 October under those headings and offers to record outcomes, which is what the user described as useful; the status meetings are 11 and 18 lines including the meeting facts; the lunch and the vacation are one sentence each; the asset-activation request shows what is asked, the amount and the deadline of 7 December. Eleven of eleven in the right direction. Tokens per item were not measured.
+
+Seen, not fixed here: triage judged the user's own vacation and a social lunch as needing action (a triage verdict, input for a triage follow-up); in the first IdP run a `delegate` call got a subagent without usable Tools; Skowork sometimes ignores `app.quit`, takes about four minutes to stop, or hangs after logging "stopped".
+
 ## Risks / Trade-offs
 - [Risk] The understanding step costs more reading per item. -> Mitigation: it is bounded to the four questions of D1 and to the daily cap of 30 preparations; the review in D7 records tokens per item.
 - [Risk] A wrong kind leads to the wrong pattern. -> Mitigation: "What this is" shows the kind, so the user sees the mistake at once, and D4 asks when the evidence is thin.

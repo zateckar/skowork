@@ -178,8 +178,8 @@ json message_to_graph(const OlMessage& m) {
         if (r.type == "cc") cc.push_back(address_json(r.who));
         else if (r.type == "to") to.push_back(address_json(r.who));
     }
-    std::string preview = m.body.substr(0, std::min<size_t>(m.body.size(), 255));
-    preview = utf8_truncate(preview, 255);
+    // Cut on a character boundary: a byte cut first left half a character and broke every result holding it.
+    const std::string preview = utf8_truncate(m.body, 255);
     json j = {{"id", m.id},
               {"parentFolderId", m.folder_id},
               {"conversationId", m.conversation_id},

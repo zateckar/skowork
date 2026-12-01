@@ -173,6 +173,9 @@ public:
     // improve-item-preparation D5: stop or resume automatic preparation for a recurring series (its occurrences are still
     // triaged). stop_series takes the Thread of an occurrence; fails "not_series" for anything else.
     Status stop_series(const std::string& thread_id);
+    // improve-item-preparation 6.2 (developer builds): prepares a chosen item exactly as automatic preparation would, in
+    // a new Thread of its own (origin ref kind triage_review), outside triage state and the daily cap.
+    Result<std::string> prepare_for_review(const std::string& scope, const std::string& item_id);
     Status resume_series(const std::string& series_id);
     // The user deleted a suggestion Thread: the item counts as dismissed for its current revision and loses the link.
     Status thread_deleted(const std::string& thread_id);

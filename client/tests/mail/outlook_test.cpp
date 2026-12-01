@@ -767,3 +767,15 @@ TEST(OutlookBackend, StatusAndOpenInOutlook) {
     ASSERT_TRUE(fx.svc->open_in_outlook("M9"));
     EXPECT_EQ(fx.fake->writes.back(), "display:M9");
 }
+
+// The preview is cut on a character boundary: cutting a body of Czech text at byte 255 left half a character, and every
+// mail.search result holding that mail failed with "incomplete UTF-8 string" (found reviewing preparations, 1 Dec 2026).
+TEST(OutlookGraph, PreviewNeverEndsInHalfACharacter) {
+    OlMessage m;
+    m.id = "m1";
+    m.body = std::string(254, 'a') + "\xC4\x8C" + "ast " + std::string(300, 'b');  // "Č" spans bytes 254 and 255
+    const json j = message_to_graph(m);
+    const std::string preview = jstr(j, "bodyPreview");
+    EXPECT_EQ(preview.size(), 254u);
+    EXPECT_NO_THROW((void)j.dump());
+}

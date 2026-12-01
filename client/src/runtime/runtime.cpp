@@ -49,6 +49,8 @@ constexpr size_t kMaxRecordedResultBytes = 1024 * 1024;
 // The runtime's own discovery, attachment reads and Questions have no effect outside the Run.
 Recovery recovery_of(const ToolDef& d) {
     if (d.id == kFindTools || d.id == kReadAttachment || d.id == kAskUser || d.id == kUpdatePlan) return Recovery::replay_safe;
+    // A Tool declared read has no effect to be unsure about: a failure is a failure, not an unknown outcome.
+    if (declared_risk(d) == Risk::read) return Recovery::replay_safe;
     return d.recovery;
 }
 

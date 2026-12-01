@@ -33,4 +33,5 @@
 
 - [x] 6.1 Run the whole client suite and `openspec validate improve-item-preparation --strict`.
   Status: done 2026-12-01; win_tests 1155 passed (Pipe.* excluded, see improve-triage-judgement 5.1), all other executables pass.
-- [ ] 6.2 Review on screen ten real items prepared with the change, as listed in design.md D7, with the user marking whether each direction was right; record the outcome and tokens per item in design.md D7.
+- [x] 6.2 Review on screen ten real items prepared with the change, as listed in design.md D7, with the user marking whether each direction was right; record the outcome and tokens per item in design.md D7.
+  Status: done 2026-12-01 by Claude at the user's request (eleven items, two rounds, design.md D7); tokens per item not measured. Fixes from the review: OutlookGraph.PreviewNeverEndsInHalfACharacter and RuntimeRecovery.AFailedReadIsAFailureNotAnUnknownOutcome (both seen failing), and two instruction changes tested in EventTriage.PreparationUnderstandsFirstAndFitsTheKind. EventTriage.ReviewPreparationRunsLikeAnAutomaticOne covers the developer command (written with its code).

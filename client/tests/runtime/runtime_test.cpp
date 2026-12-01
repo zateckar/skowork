@@ -6632,3 +6632,22 @@ TEST(RuntimePreparation, OnlyReadingToolsUntilTheUserAnswers) {
     ASSERT_TRUE(env.wait(other, RunState::succeeded));
     EXPECT_TRUE(tool_ids(env.model.requests().back()).count("apps.create"));
 }
+
+// A failed call of a Tool declared read is a plain failure: a read cannot have taken effect, so the Run does not stop on
+// "Continue without knowing / Stop" (found reviewing preparations, 1 Dec 2026: mail.search threw on bad UTF-8).
+TEST(RuntimeRecovery, AFailedReadIsAFailureNotAnUnknownOutcome) {
+    Env env;
+    ToolDef search = make_tool(env, "mail.search", Risk::read, "Search mail");
+    search.core = true;
+    search.run = [](ToolContext&, const json&) -> ToolOutput { throw std::runtime_error("incomplete UTF-8 string"); };
+    env.add_tool(search);
+    env.policy->denied.clear();
+    env.start();
+    env.model.push_calls({{"s1", "mail.search", {{"query", "IdP"}}}});
+    env.model.push_text("Searched; nothing usable.");
+    const auto thread = env.thread();
+    const auto run = env.run(thread, "find it", true);
+    ASSERT_TRUE(env.wait(run, RunState::succeeded));
+    EXPECT_TRUE(env.rt->pending_actions(thread).empty());
+    EXPECT_NE(env.tool_content(run, "s1").find("The tool failed"), std::string::npos);
+}
