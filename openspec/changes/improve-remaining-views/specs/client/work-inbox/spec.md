@@ -50,7 +50,7 @@ The Approval card SHALL show the arguments of the Tool call as one line per argu
 - **THEN** the card shows "to" with "x@evil.example", without braces or quotes
 
 ### Requirement: Plain Settings Wording
-Settings and Status SHALL state each fact once, in words: a folder pattern a user may grant SHALL read as the folder and whether its subfolders are included, with environment variables resolved; a Policy value set by a group SHALL name the group in words and a default SHALL not be marked; Skills SHALL list their Tools by name; a Connector whose token was rejected SHALL offer Replace token; a Connector with no Tools SHALL NOT read "0 of 0 tools usable"; Status SHALL NOT repeat the connection state in its description and SHALL omit a value it does not know; counts SHALL agree in number with their noun; headings SHALL NOT end in an ellipsis; a switch SHALL NOT be followed by a line repeating its state; a managed setting SHALL be marked once. English strings SHALL use US spelling.
+Settings and Status SHALL state each fact once, in words. A folder pattern a user may grant SHALL read as the folder and whether its subfolders are included, with environment variables resolved. A Policy value set by a group SHALL name the group in words, and a default SHALL NOT be marked. A managed setting SHALL be marked once. Skills SHALL list their Tools by name. English strings SHALL use US spelling.
 
 #### Scenario: Grantable folders
 - **WHEN** the Policy allows granting "%USERPROFILE%\Documents\**"
@@ -59,6 +59,22 @@ Settings and Status SHALL state each fact once, in words: a folder pattern a use
 #### Scenario: Rejected token
 - **WHEN** the Wiki Connector reports token-rejected
 - **THEN** its actions are Replace token and Remove token
+
+#### Scenario: Connector without Tools
+- **WHEN** a Connector offers no Tools
+- **THEN** it does not read "0 of 0 tools usable"
+
+#### Scenario: Status description
+- **WHEN** Status shows the connection
+- **THEN** its description does not repeat the connection state, and a value Status does not know is omitted
+
+#### Scenario: Counts and headings
+- **WHEN** Settings or Status shows a count or a heading
+- **THEN** the count agrees in number with its noun, and the heading does not end in an ellipsis
+
+#### Scenario: Switch state
+- **WHEN** Settings shows a switch
+- **THEN** no line after it repeats its state
 
 ### Requirement: Settings Row Layout
 In Settings, the action of a removable item (an excluded folder or category, an indexed folder, a triage folder) SHALL sit at the end of the item's row. Option labels SHALL wrap instead of being cut off. A sub-heading inside a section SHALL have space above it that separates it from the previous group. A captured meeting SHALL show its actions directly under its title and state. The Daily report section SHALL show the configured time in its field and the working days on one wrapping row.

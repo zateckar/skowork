@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Markdown Rendering
-The Thread feed SHALL render model output as Markdown (CommonMark with tables, strikethrough and task lists), also while it streams. While text streams, an unfinished emphasis, strikethrough, code span or link at the end of the text is shown as if it were closed, so its markup never appears and then disappears; a link that is not yet complete shows only its text. Code blocks use a monospace font and offer Copy. Model output is untrusted: raw HTML in it is shown as text, images in it are never fetched and are shown as their alternative text with the link, and a link opens in the default browser only when the user clicks it, after the target URL is shown.
+The Thread feed SHALL render model output as Markdown (CommonMark with tables, strikethrough and task lists), also while it streams, without markup appearing and then disappearing. Code blocks use a monospace font and offer Copy. Model output is untrusted: raw HTML in it is shown as text, images in it are never fetched and are shown as their alternative text with the link, and a link opens in the default browser only when the user clicks it, after the target URL is shown.
 
 #### Scenario: Formatted answer
 - **WHEN** the model answers with a heading, a bulleted list, a table and a code block
@@ -25,8 +25,12 @@ The Thread feed SHALL render model output as Markdown (CommonMark with tables, s
 - **WHEN** model output contains an HTML tag such as a script element
 - **THEN** the feed shows it as literal text
 
+#### Scenario: Unfinished markup while streaming
+- **WHEN** the streamed text so far ends with an unfinished emphasis, strikethrough, code span or link
+- **THEN** it is shown as if it were closed, and a link that is not yet complete shows only its text
+
 ### Requirement: Streaming Thread Feed
-The Thread feed SHALL render model output as it streams. Each tool call has a collapsible card showing the tool id, its state, its risk class, its arguments and its result or error. The card's header shows how long the call took once it has a result, and how long it has been running before that. A result that is a JSON object or array is shown indented. Reasoning content, when provided, has a collapsed block whose header says "Thinking" with the time so far while it streams, and "Thought for" its stored duration afterwards; it says "Thinking" or "Reasoning" without a time while that time is unknown or under one second. These cards and blocks are shown only as Work Details Visibility allows.
+The Thread feed SHALL render model output as it streams. Each tool call has a collapsible card showing the tool id, its state, its risk class, its arguments and its result or error, with its duration in the header. A result that is a JSON object or array is shown indented. Reasoning content, when provided, has a collapsed block whose header shows how long the model has reasoned. These cards and blocks are shown only as Work Details Visibility allows.
 
 #### Scenario: Tool call display
 - **WHEN** the agent calls files.read during a Run and work details are shown for that Run
@@ -43,6 +47,14 @@ The Thread feed SHALL render model output as it streams. Each tool call has a co
 #### Scenario: Reasoning duration
 - **WHEN** a model call streamed reasoning for 8 seconds and work details are shown
 - **THEN** the reasoning block's header says "Thinking" with the seconds counting up while it streams, and "Thought for 8 s" after it is stored
+
+#### Scenario: Tool call still running
+- **WHEN** a tool call has no result yet and work details are shown
+- **THEN** its card's header shows how long it has been running
+
+#### Scenario: Reasoning time unknown
+- **WHEN** the reasoning time is unknown or under one second
+- **THEN** the reasoning block's header says "Thinking" or "Reasoning" without a time
 
 ### Requirement: Composer
 The composer SHALL accept text and attachments through a picker, paste or drag-and-drop. It keeps a separate draft per Thread across restarts, and lists available skills when the user types `/` at the start of a message. Send, Queue and Steer are disabled while the draft is blank and has no attachments; while a Run is active and they are disabled, Stop is the primary button.
@@ -119,7 +131,7 @@ While a Run is active, the status line of Work Details Visibility SHALL show how
 - **THEN** the status line never shows a time for it
 
 ### Requirement: Command Palette
-Ctrl+K SHALL open a command palette over the window: a search field and a list of commands and Inbox entries. The commands are the navigation targets and the actions of Keyboard Shortcuts that apply where the user is, each with its shortcut when it has one; the entries are the Inbox entries of the Inbox views, by title. Typing filters the list: an item matches when the typed characters appear in its name in order, ignoring case and accents; items whose name starts with the text rank first, then items with a word starting with it, then the others, commands before entries at equal rank; at most 50 items are shown. Up and Down move the selection, Enter runs the selected item, and Escape or a click outside closes the palette and returns the focus. A screen reader reads the field, the number of results and the selected item.
+Ctrl+K SHALL open a command palette over the window: a search field above a list of commands and Inbox entries. The commands are the navigation targets and the actions of Keyboard Shortcuts that apply where the user is, with their shortcuts; the entries are the Inbox entries of the Inbox views, by title. Typing filters the list; at most 50 items are shown. Up and Down move the selection, Enter runs the selected item, and Escape or a click outside closes the palette and returns the focus.
 
 #### Scenario: Open a Thread by title
 - **WHEN** the user presses Ctrl+K, types "budg" and presses Enter while "Budget review Q3" is the first result
@@ -137,8 +149,16 @@ Ctrl+K SHALL open a command palette over the window: a search field and a list o
 - **WHEN** nothing matches the typed text
 - **THEN** the palette says that nothing was found, and Enter does nothing
 
+#### Scenario: Ranking
+- **WHEN** the user types text in the palette
+- **THEN** an item matches when the typed characters appear in its name in order, ignoring case and accents; items whose name starts with the text rank first, then items with a word starting with it, then the others, with commands before entries at equal rank
+
+#### Scenario: Screen reader
+- **WHEN** a screen reader user opens the palette and types
+- **THEN** the screen reader reads the field, the number of results and the selected item
+
 ### Requirement: Run Plan In The Feed
-The Thread feed SHALL show the current Run plan of a top-level Run (client/agent-runtime Run Plan Tool) as one plan card where its first Run plan was made, also when work details are hidden. The card's header says how many steps are done of how many. Each step shows its title and its status in words and with a mark, never by colour alone; the running step is highlighted. When the Run is no longer active, a step still pending or running is shown as not done. The `update_plan` tool calls themselves are tool cards like any other, shown only as Work Details Visibility allows.
+The Thread feed SHALL show the current Run plan of a top-level Run (client/agent-runtime Run Plan Tool) as one plan card where its first Run plan was made, also when work details are hidden. The card's header says how many steps are done of how many. Each step shows its title and its status in words and with a mark, never by colour alone; the running step is highlighted. When the Run is no longer active, a step still pending or running is shown as not done.
 
 #### Scenario: Plan while running
 - **WHEN** a Run's latest Run plan has five steps, two done and the third running, with work details hidden
@@ -155,6 +175,10 @@ The Thread feed SHALL show the current Run plan of a top-level Run (client/agent
 #### Scenario: Screen reader
 - **WHEN** a screen reader reads the plan card
 - **THEN** it reads a list whose items are named like "Step 3 of 5, Draft the reply, running"
+
+#### Scenario: Plan tool calls
+- **WHEN** work details are shown for a Run that called `update_plan`
+- **THEN** each `update_plan` call is also shown as a tool card like any other; with work details hidden, no such card is shown
 
 ### Requirement: Button Feedback
 A control whose action gives no other visible result SHALL show that result on itself: Copy controls (a message's Copy, a code block's Copy) show a check mark and "Copied" for 1.5 seconds, or "Copy failed", and the result is also announced to screen readers. Windows toast notifications are not used for the results of the user's own clicks.

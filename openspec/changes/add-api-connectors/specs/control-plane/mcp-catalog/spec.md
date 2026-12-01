@@ -18,7 +18,7 @@ The catalog SHALL store one entry per approved Connector: a unique id, display n
 - **THEN** the entry is stored with kind api, and its operations are listed as control-plane/api-connectors describes
 
 ### Requirement: Catalog Entry Rules
-The catalog SHALL give each entry an id of lower-case letters, digits and hyphens, because the id forms the tool id mcp:<server>/<tool> or api:<connector>/<operation>. A remote MCP entry has an HTTPS URL and an authentication mode, user-token or none. A local MCP entry names an uploaded package by hash. An API connector has an HTTPS base URL and one of the modes none, api-key, user-token or user-pat; the settings of user-pat are checked as control-plane/api-connectors Personal Access Token Settings describes. The catalog MUST reject an entry that breaks these rules.
+The catalog SHALL give each entry an id of lower-case letters, digits and hyphens, because the id forms the tool id mcp:<server>/<tool> or api:<connector>/<operation>. A remote MCP entry has an HTTPS URL and an authentication mode, user-token or none. A local MCP entry names an uploaded package by hash. An API connector has an HTTPS base URL and one of the modes none, api-key, user-token or user-pat. The catalog MUST reject an entry that breaks these rules.
 
 #### Scenario: Invalid id
 - **WHEN** an administrator registers an entry with the id "Jira/Corp"
@@ -35,6 +35,10 @@ The catalog SHALL give each entry an id of lower-case letters, digits and hyphen
 #### Scenario: HTTP base URL
 - **WHEN** an administrator registers an API connector with an HTTP base URL outside development mode
 - **THEN** the registration is rejected with a validation error that names the URL scheme
+
+#### Scenario: Personal access token settings
+- **WHEN** an administrator registers an API connector with the mode user-pat
+- **THEN** its settings are checked as control-plane/api-connectors Personal Access Token Settings describes, and the registration is rejected when they break those rules
 
 ### Requirement: Entry Delivered In The Policy Bundle
 The catalog SHALL supply, for a given set of Groups, the enabled entries assigned to any of them, with what the client needs to connect (URL and authentication mode, or package hash, arguments and environment), the tool include and exclude lists including tools that await review, and the risk annotations. control-plane/policy-service embeds them as policy.mcp.servers. Environment values are visible to every user of the entry and MUST NOT hold secrets.

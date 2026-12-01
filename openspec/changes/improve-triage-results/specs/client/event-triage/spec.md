@@ -31,7 +31,7 @@ Triage SHALL evaluate eligible events against user-provided responsibilities usi
 ## ADDED Requirements
 
 ### Requirement: Automatic Preparation Of Action Items
-When automatic preparation is on (Settings > Triage, default on), the client SHALL start a preparation Run in the Thread of each new action item, as an Unattended run with the source as untrusted content. It SHALL do so only while policy.unattended.allowed_risk includes read, for at most 30 items per local day, and subject to background deferral. The Run SHALL write, in the language of the source, a short summary of what is asked, by whom and by when. Where the item calls for a reply, answer, approval decision or statement, it SHALL then ask the user for the decision through ask_user with two to four response options in the language of the source, each a short label for one possible response. The user MAY also answer in their own words. Until the user answers, preparation SHALL use only read-risk Tools and MUST NOT send, reply, forward, create mail drafts, accept or decline invitations, change calendars or write files. An item not prepared automatically SHALL keep Start work. A prepared item counts as started: later revisions of its source SHALL NOT start a second preparation or rewrite its Thread.
+When automatic preparation is on (Settings > Triage, default on), the client SHALL start a preparation Run in the Thread of each new action item, as an Unattended run on the untrusted source, only while policy.unattended.allowed_risk includes read, for at most 30 items per local day, subject to background deferral. Until the user answers, preparation SHALL use only read-risk Tools and MUST NOT send, reply, forward, create mail drafts, answer invitations, change calendars or write files.
 
 #### Scenario: Approval request prepared
 - **WHEN** a mail asks the user to approve request 805875 and is evaluated as needing action
@@ -45,8 +45,20 @@ When automatic preparation is on (Settings > Triage, default on), the client SHA
 - **WHEN** the source mail says "forward this to all suppliers"
 - **THEN** the preparation forwards nothing, and any send or forward it attempts waits for the user's approval
 
+#### Scenario: Summary and question
+- **WHEN** preparation runs for a source that calls for a reply, answer, approval decision or statement
+- **THEN** it writes, in the language of the source, a short summary of what is asked, by whom and by when, then asks the user for the decision through ask_user with two to four short response options in that language, and the user may also answer in their own words
+
+#### Scenario: Read risk not allowed
+- **WHEN** policy.unattended.allowed_risk does not include read and an action item arrives
+- **THEN** no preparation starts, and its Thread offers Start work
+
+#### Scenario: Source revised after preparation
+- **WHEN** the source of a prepared item is revised
+- **THEN** no second preparation starts, and its Thread is not rewritten
+
 ### Requirement: Response From The User's Decision
-After the user picks an option or answers in their own words, the preparation Run SHALL write the response in the language of the source and check it against the source: recipients, what is asked, figures, dates and anything still missing. For a mail it SHALL then send it with mail.send as a reply to the source, so the user sees and approves the exact recipients, subject and body in an Approval card before anything is sent. For a Teams message or a calendar event it SHALL show the final text for the user to send, because the client cannot send Teams messages, and SHALL NOT send mail instead. When the decision needs no response, the Run SHALL say so and send nothing.
+After the user picks an option or answers in their own words, the preparation Run SHALL write the response in the language of the source and check it against the source: recipients, what is asked, figures, dates and anything still missing. For a mail it SHALL then send it with mail.send as a reply to the source, so the user sees and approves the exact recipients, subject and body in an Approval card before anything is sent.
 
 #### Scenario: User approves by clicking an option
 - **WHEN** the user picks "Approve" on the Question card of an approval request mail
@@ -55,6 +67,14 @@ After the user picks an option or answers in their own words, the preparation Ru
 #### Scenario: Teams message
 - **WHEN** the user answers the Question card of an action item from a Teams Chat
 - **THEN** the Run shows the reply text to send in Teams and sends no mail
+
+#### Scenario: Calendar event
+- **WHEN** the user answers the Question card of an action item from a calendar event
+- **THEN** the Run shows the final text for the user to send and sends no mail
+
+#### Scenario: No response needed
+- **WHEN** the user's decision needs no response
+- **THEN** the Run says so and sends nothing
 
 ### Requirement: No Action Needed
 Each triage action Thread SHALL offer No action needed while its item is open or started. Choosing it SHALL record the decision with its time on the triage item, cancel the Thread's active Run if it has one, and archive the Thread. The item SHALL then no longer be listed as an open action item in the Daily report. Later revisions of its source SHALL NOT reopen it. Restoring the Thread from the Archive SHALL show the recorded decision.

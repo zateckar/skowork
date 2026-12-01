@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Data Location In User Profile
-The client SHALL store all persistent user data under a single data root inside the user's profile. The default is the local application data folder, and policy.storage.root can override it on next start. A root change SHALL preserve the existing profile, including credentials and pending removals, and SHALL NOT replace an unrelated destination. The client MUST NOT follow a link or reparse point outside the user profile. An interrupted or failed transition MUST leave a usable prior profile and be recoverable on the next start. A completed transition MUST NOT leave a separate recoverable content copy outside the active root; Forget Data applies throughout recovery. Data MUST NOT be written to machine-wide locations, other than optional read-only shared ML models.
+The client SHALL store all persistent user data under a single data root inside the user's profile. The default is the local application data folder, and policy.storage.root can override it on next start. A root change SHALL preserve the existing profile, including credentials and pending removals, and SHALL NOT replace an unrelated destination. Data MUST NOT be written to machine-wide locations, other than optional read-only shared ML models.
 
 #### Scenario: Default data root
 - **WHEN** no storage policy is set
@@ -25,6 +25,18 @@ The client SHALL store all persistent user data under a single data root inside 
 #### Scenario: Forget after root transition
 - **WHEN** the user forgets data after the new root is active
 - **THEN** a later transition recovery cannot restore that data from the previous root or an abandoned staging copy
+
+#### Scenario: Link outside the profile
+- **WHEN** a folder in the data root or the destination is a link or reparse point to a location outside the user profile
+- **THEN** the client does not follow it
+
+#### Scenario: Completed transition
+- **WHEN** a root transition completes
+- **THEN** no separate recoverable copy of the content remains outside the active root, and Forget Data applies throughout recovery
+
+#### Scenario: Failed transition
+- **WHEN** a root transition fails
+- **THEN** the prior profile stays usable, and the next start recovers from the failed transition
 
 ### Requirement: Forget Data
 The client SHALL let the user permanently delete selected data: a Thread, a Source, an indexed item, or everything. Deletion MUST cascade to derived indexes, embeddings, knowledge facts, summaries and caches. Shared content follows the withdrawal rules of client/knowledge-graph and control-plane/team-knowledge. Pending remote cleanup retains only the minimal encrypted withdrawal records defined by Pending Shared Data Removal, never the forgotten content.

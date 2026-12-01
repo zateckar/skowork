@@ -12,6 +12,7 @@
 - [x] 2.2 Implement OutlookGraph: the routes of design D2 over an OutlookSession interface, delta emulation with snapshots and 410 on an unknown generation, occurrence ids, transaction-id idempotency, and Graph-shaped JSON with labels. Verify with unit tests against a fake session, including a MailSync cycle, a delta with changes and removals, and an expired generation. Status: done 2026-11-21; `OutlookGraph.*` and `OutlookBackend.*`
 - [x] 2.3 Implement ComOutlookSession: the STA worker, GetActiveObject attach, retries on a busy Outlook, the Table-based listing, sender SMTP resolution, the msip_labels property, the Jet calendar restriction in the user's locale, free/busy, writes and send. Verify that it compiles and links; behaviour is verified in 1.1. Status: compiles and links under -Werror, 2026-11-21; never run against Outlook
 - [x] 2.4 Show the backend and the Outlook state in the Mail and calendar settings section, with the "Allow Skowork to start Outlook" setting. Verify with a shell test. Status: done 2026-11-21; `ShellSettings.OutlookTeamsAndDailyReportSections`
+- [ ] 2.5 Read only changed calendar items when the calendar fingerprint changes, and read the full window in 7-day calls (design D3, Changed calendar). Verify with an OutlookGraph test (one changed series, one deleted event, no other event read) and by timing a sync cycle against Outlook after a meeting update. Status 2026-11-26: `OutlookGraph.AChangedCalendarReadsOnlyTheChangedItems`; against Outlook, `local_apps_probe calendar` read 17 changed items in 0.02 to 0.86 s each, all matching the full view. Not yet observed in the running app over a working day
 
 ## 3. Teams chats (client/teams-chats)
 
@@ -33,7 +34,6 @@
 - [x] 5.2 Implement the Daily report service: settings, policy.daily_report.mode, schedule with the late start, digest assembly with caps, the read-only Unattended run in a system-origin Thread, and the notification. Verify with unit tests for the schedule and the digest. Status: done 2026-11-21; report_tests (the app's collection and the read-only hook are not covered by a test)
 - [x] 5.3 Add the Daily report settings section. Verify with a shell test. Status: done 2026-11-21; `ShellSettings.OutlookTeamsAndDailyReportSections`
 
-- [ ] 2.5 Read only changed calendar items when the calendar fingerprint changes, and read the full window in 7-day calls (design D3, Changed calendar). Verify with an OutlookGraph test (one changed series, one deleted event, no other event read) and by timing a sync cycle against Outlook after a meeting update. Status 2026-11-26: `OutlookGraph.AChangedCalendarReadsOnlyTheChangedItems`; against Outlook, `local_apps_probe calendar` read 17 changed items in 0.02 to 0.86 s each, all matching the full view. Not yet observed in the running app over a working day
 
 ## 6. Integration
 

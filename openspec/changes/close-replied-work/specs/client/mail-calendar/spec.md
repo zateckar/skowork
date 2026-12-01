@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Sent Mail Event
-The mail sync SHALL publish a "mail sent" event for each new, non-draft message that appears in Sent Items, except during the first sync of that folder (backfill) and for withheld messages. The event names the message; its conversation id and sent time are read from the local copy. It is published only to client/agenda and client/event-triage, which close work the user answered (close-replied-work); client/scheduler Triggers and client/knowledge-graph Sources do not receive it. Drafts and Outbox messages SHALL NOT produce it.
+The mail sync SHALL publish a "mail sent" event for each new, non-draft message that appears in Sent Items, except during the first sync of that folder (backfill) and for withheld messages. The event names the message; its conversation id and sent time are read from the local copy. It is published only to client/agenda and client/event-triage; client/scheduler Triggers and client/knowledge-graph Sources do not receive it. Drafts and Outbox messages SHALL NOT produce it.
 
 #### Scenario: Reply sent in Outlook
 - **WHEN** the user replies to a mail in Outlook and the next sync finds the reply in Sent Items

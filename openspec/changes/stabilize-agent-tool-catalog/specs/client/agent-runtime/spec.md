@@ -3,15 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Lazy Tool Loading
-The runtime SHALL offer a deterministic baseline Tool catalog on every model request, plus Tools loaded lazily in the Thread. The baseline contains the reserved runtime Tools, files.read, files.write and files.edit. While client/local-apps offers them, apps.create and apps.open are also baseline definitions. files.list, files.glob, files.grep, apps.list, apps.logs, apps.stop, apps.delete and all non-reserved Tools outside the baseline are discovered with `find_tools` and follow the baseline in first-load order.
-
-These baseline file and Local app definitions SHALL be available from the Run's first model request, without a discovery call. Existing availability and permission restrictions MUST continue to apply. When no longer offered or permitted, a Tool is not sent. A Tool now present in the baseline MUST NOT be emitted twice because an earlier Thread loaded it.
-
-`find_tools` SHALL return only available, permitted non-reserved Tools as discoverable, loadable matches. A denied or unavailable Tool MUST NOT be loaded or made callable. An explanation required by client/policy-enforcement MAY accompany the result, but is not a loadable match. A loaded Tool that policy no longer permits MUST be dropped from the next request.
-
-Promoting a Tool to the baseline MUST NOT narrow the Tool set a Child Run inherits when its delegate call omits an explicit `tools` list. That default set includes the parent's available, permitted non-reserved baseline Tools and its available, permitted Thread-loaded Tools. An explicit Child Run Tool set remains restrictive, and a Child Run MUST NOT obtain a Tool its parent could not provide.
-
-The combined baseline and lazily loaded definitions SHALL remain within the 4,000-estimated-token Tool-schema budget. Budget comparisons SHALL use the complete provider-effective Tool schemas, including policy-dependent additions such as a required rationale argument. When loading another Tool would exceed the budget, the runtime drops the earliest lazily loaded Tool first.
+The runtime SHALL offer a deterministic baseline Tool catalog on every model request, from the Run's first one, plus Tools loaded lazily in the Thread with `find_tools`, after the baseline in first-load order. The baseline contains the reserved runtime Tools, files.read, files.write and files.edit and, while client/local-apps offers them, apps.create and apps.open. Availability and permission restrictions MUST still apply.
 
 #### Scenario: Build an app without discovery detours
 - **WHEN** a user asks for a Local app while Local app Tools are offered
@@ -42,6 +34,26 @@ The combined baseline and lazily loaded definitions SHALL remain within the 4,00
 #### Scenario: Next Run keeps loaded tools
 - **WHEN** a Run in a Thread loaded calendar tools, and the user sends another message
 - **THEN** the new Run's first request contains the unchanged baseline followed by those Tools in their previous load order
+
+#### Scenario: Tools outside the baseline
+- **WHEN** the model needs files.list, files.glob, files.grep, apps.list, apps.logs, apps.stop, apps.delete or another non-reserved Tool outside the baseline
+- **THEN** it discovers and loads the Tool with `find_tools`
+
+#### Scenario: Child Run cannot exceed its parent
+- **WHEN** a parent delegates to a Child Run, with or without an explicit `tools` list
+- **THEN** the Child Run obtains no Tool its parent could not provide, and promoting a Tool to the baseline has not narrowed the default set
+
+#### Scenario: Tool-schema budget
+- **WHEN** the baseline and the lazily loaded Tools are sent together
+- **THEN** their definitions stay within the 4,000-estimated-token Tool-schema budget
+
+#### Scenario: Budget counts the effective schemas
+- **WHEN** policy adds a required rationale argument to the Tool schemas
+- **THEN** the budget comparison uses the complete provider-effective schemas, including that argument
+
+#### Scenario: Budget exceeded
+- **WHEN** loading another Tool would exceed the Tool-schema budget
+- **THEN** the runtime drops the earliest lazily loaded Tool first
 
 ### Requirement: Stable Prompt Prefix
 The runtime SHALL build each model request of a Thread so its provider-effective system message, Tool catalog and earlier canonical messages stay byte-stable while later canonical messages are appended. The only allowed changes to an earlier prefix are a compaction, a Tool-catalog revision, or a change of Skills, user or folders. A Tool-catalog revision includes adding, dropping, withdrawing or changing a Tool definition and is an explicit prefix-cache boundary. After such a revision, the new catalog and message history remain stable until the next allowed change.

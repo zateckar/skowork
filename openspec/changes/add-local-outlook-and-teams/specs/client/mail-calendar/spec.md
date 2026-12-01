@@ -18,7 +18,7 @@ The client SHALL reach the user's mailbox and calendar through exactly one backe
 - **THEN** mail and calendar tools, Sources and Triggers are unavailable, and the settings section says that classic Outlook was not found
 
 ### Requirement: Local Outlook Backend
-With the Local Outlook backend, the client SHALL access the mailbox and calendar of the user's default classic Outlook profile on the same device, through Outlook's object model, and SHALL provide every behaviour of this capability with it. That includes the mail and calendar tools and their risk classes, the send approval floor, sensitivity labels, exclusions, the sync window, sync, the event feed and offline behaviour. It SHALL NOT open a network connection of its own for mail or calendar. Because Outlook answers on its own window thread, a sync cycle SHALL NOT read items that have not changed since the last cycle. It SHALL NOT list a mail folder, or read the calendar again, while that folder's item count and newest modification are unchanged, and it SHALL list folder contents in batches rather than one call per item. When the calendar has changed, a sync cycle SHALL read again only the events of the calendar items (single events and recurring series) added or changed since the last cycle, and SHALL report the events of removed items as removed, rather than reading every event in the sync window. When it must read the whole sync window, it SHALL do so in calls of at most 7 days each, so that Outlook can repaint between calls. It SHALL try again an item that Outlook could not read only after that item changes.
+With the Local Outlook backend, the client SHALL access the mailbox and calendar of the user's default classic Outlook profile on the same device, through Outlook's object model, and SHALL provide every behaviour of this capability with it, from the tools and the send approval floor to sync and offline behaviour. It SHALL NOT open a network connection of its own for mail or calendar. Because Outlook answers on its own window thread, a sync cycle SHALL read only what changed since the last cycle.
 
 #### Scenario: Quiet sync cycle
 - **WHEN** a sync cycle runs and no message has arrived, changed or been removed in any synced folder since the last cycle
@@ -47,6 +47,14 @@ With the Local Outlook backend, the client SHALL access the mailbox and calendar
 #### Scenario: Recurring meeting
 - **WHEN** the calendar holds a weekly meeting
 - **THEN** each occurrence in the sync window is a separate event with its own start and end, linked to its series
+
+#### Scenario: Changed folder
+- **WHEN** a synced folder's item count or newest modification has changed since the last cycle
+- **THEN** the cycle lists that folder's contents in batches rather than one call per item
+
+#### Scenario: Whole sync window
+- **WHEN** a sync cycle must read the whole sync window of the calendar
+- **THEN** it reads it in calls of at most 7 days each, so that Outlook can repaint between calls
 
 ### Requirement: Outlook Availability
 The Local Outlook backend SHALL attach only to an Outlook that is already running for the signed-in user, unless the user allows Skowork to start Outlook (default off). While Outlook is not running, or does not answer within 60 seconds, mail and calendar calls SHALL behave as offline per Offline Mail Behaviour, and sync SHALL retry at its next interval.

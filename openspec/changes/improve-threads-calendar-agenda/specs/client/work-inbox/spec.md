@@ -36,7 +36,7 @@ A change to a Thread's list entry (title, badges, unread, archived, origin) SHAL
 - **THEN** the entry appears in the list without the user reloading it
 
 ### Requirement: Agenda View Layout
-The Agenda view (Agenda View) SHALL show each Agenda item as a separate card, with the groups as headings that show how many items they hold. A card SHALL show, in this order: the title; the due date, marked overdue or inferred where it applies; the action in one or two lines; the kinds of its sources and whether a preparation exists as badges; a quote from its source shortened to one line; and its actions. Prepare or Open preparation SHALL be the one primary button, Open source and Mark done SHALL be buttons beside it, and Dismiss, Edit date and Rename SHALL be in a menu of the card. Every card, button and menu item SHALL have a UI Automation name that includes the item's title.
+The Agenda view (Agenda View) SHALL show each Agenda item as a separate card, with the groups as headings that show how many items they hold. A card SHALL show, in this order: the title; the due date, marked overdue or inferred where it applies; the action in one or two lines; the kinds of its sources and whether a preparation exists as badges; a quote from its source shortened to one line; and its actions.
 
 #### Scenario: Overdue items
 - **WHEN** the Agenda holds three overdue items and one due today
@@ -45,6 +45,14 @@ The Agenda view (Agenda View) SHALL show each Agenda item as a separate card, wi
 #### Scenario: Less frequent actions
 - **WHEN** the user opens the menu of a card
 - **THEN** it offers Dismiss, Edit date and Rename for that item
+
+#### Scenario: Card actions
+- **WHEN** the user looks at a card
+- **THEN** Prepare or Open preparation is the one primary button, Open source and Mark done are buttons beside it, and Dismiss, Edit date and Rename are in the card's menu
+
+#### Scenario: Names for assistive technology
+- **WHEN** UI Automation reads a card
+- **THEN** the card, each of its buttons and each item of its menu have a name that includes the item's title
 
 ### Requirement: Settings Navigation
 The Settings page SHALL show its sections (Settings Structure) as a vertical list beside the content, grouped under the headings Personal, Sources, Assistant and Organization, and SHALL show only the chosen section's content. The chosen section SHALL be marked in the list and exposed as selected to UI Automation. Each section SHALL have its own route (#/settings/<section>), so that other places of the window open the section they refer to; #/settings opens the section chosen last, or General.
@@ -58,14 +66,7 @@ The Settings page SHALL show its sections (Settings Structure) as a vertical lis
 - **THEN** Settings opens on the Mail and calendar section
 
 ### Requirement: Plain Information
-The window SHALL show the user what they need for the task in front of them, in their language, and no more:
-- times SHALL be shown in local time in the window's language, never as raw timestamps or in UTC;
-- internal identifiers, protocol counters and token lifetimes SHALL NOT be shown in the Status, Settings or Thread views;
-- names of internal categories (such as storage categories) SHALL be shown as translated labels;
-- a valid Policy bundle SHALL NOT be mentioned in the status bar; an expired or missing one SHALL be;
-- an error banner SHALL offer the remedy that can work as its primary action, and SHALL NOT offer Retry where retrying cannot succeed (a Thread too long for the model);
-- a choice among several values of one action (such as pause durations) SHALL be one control with a menu, not one button per value;
-- removing data that cannot be restored (such as forgetting a captured meeting) SHALL ask for confirmation first.
+The window SHALL show the user what they need for the task in front of them, in their language, and no more: times in local time in the window's language, never as raw timestamps or in UTC; no internal identifiers, protocol counters or token lifetimes in the Status, Settings or Thread views; and names of internal categories (such as storage categories) as translated labels.
 
 #### Scenario: Last sync of the mailbox
 - **WHEN** the mailbox last synced today at 13:40 local time
@@ -74,3 +75,23 @@ The window SHALL show the user what they need for the task in front of them, in 
 #### Scenario: Thread too long
 - **WHEN** a Run fails because the Thread is too long for the model
 - **THEN** the banner offers Compact thread as its primary action and Fork from here, and no Retry
+
+#### Scenario: Valid Policy bundle
+- **WHEN** the Policy bundle is valid
+- **THEN** the status bar does not mention it
+
+#### Scenario: Expired Policy bundle
+- **WHEN** the Policy bundle has expired or is missing
+- **THEN** the status bar says so
+
+#### Scenario: Error banner remedy
+- **WHEN** an error banner is shown
+- **THEN** its primary action is the remedy that can work, and it offers no Retry where retrying cannot succeed
+
+#### Scenario: Several values of one action
+- **WHEN** an action has several values, such as pause durations
+- **THEN** it is one control with a menu, not one button per value
+
+#### Scenario: Data that cannot be restored
+- **WHEN** the user forgets a captured meeting or removes other data that cannot be restored
+- **THEN** Skowork asks for confirmation first
