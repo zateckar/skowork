@@ -45,7 +45,7 @@ public:
     model::ModelResult<model::ChatResponse> chat(const model::ChatRequest& r, const model::ChatSink&) override {
         ++requests;
         if (during) during();
-        if (fail) return model::ModelFailure{"TIMEOUT", "timed out", "", 0, "", 0, true, false};
+        if (fail) return model::ModelFailure{fail_code, "failed", "", 0, "", 0, true, false};
         last_user = r.messages.at(1).content;
         const auto data = parse_json(r.messages.at(1).content);
         json results = json::array();
@@ -81,6 +81,7 @@ public:
     size_t last_batch = 0;
     std::vector<size_t> batches;
     bool fail = false;
+    std::string fail_code = "TIMEOUT";
     std::function<void()> during;
 };
 
@@ -864,6 +865,23 @@ TEST(EventTriage, FailedBatchesAreCounted) {
     EXPECT_TRUE(h.classify());
     ASSERT_EQ(h.quality.size(), 1u);
     EXPECT_EQ(h.quality[0], "batch_failed_unavailable");
+}
+
+// fix-client-quit D2: a batch cancelled because Skowork quits is not a failure; it is classified at the next start.
+TEST(EventTriage, ABatchCancelledByQuitIsNotAFailure) {
+    Harness h;
+    h.enable();
+    ASSERT_TRUE(h.take({h.message("m1", "Budget Q4", "Please review the budget")}));
+    h.model.fail = true;
+    h.model.fail_code = "CANCELLED";
+    (void)h.classify();
+    EXPECT_EQ(jint(h.svc->status(), "pending"), 1);
+    EXPECT_TRUE(jstr(h.svc->status(), "last_error").empty());
+    EXPECT_TRUE(h.quality.empty());
+    // No backoff: the next request waits only the usual spacing.
+    h.model.fail = false;
+    ASSERT_TRUE(h.classify());
+    EXPECT_EQ(h.threads.size(), 1u);
 }
 
 // close-replied-work: the user answered the mail in Outlook; triage closes the work and does not raise it again.

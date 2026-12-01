@@ -5546,7 +5546,7 @@ TEST(RunRetry, OnlyAFailedLatestRunIsRetried) {
 
 TEST(RunRetry, AStartedCallWithoutAResultIsNotExecutedAgain) {
     Env env;
-    ToolDef t = make_tool(env, "notes.write", Risk::read);
+    ToolDef t = make_tool(env, "notes.write", Risk::write_local);
     t.core = true;
     env.add_tool(t);
     env.start();
@@ -5570,7 +5570,7 @@ TEST(RunRetry, AStartedCallWithoutAResultIsNotExecutedAgain) {
 
 TEST(RunRetry, ADecidedCallThatWasNeverDispatchedIsNotExecuted) {
     Env env;
-    ToolDef t = make_tool(env, "notes.write", Risk::read);
+    ToolDef t = make_tool(env, "notes.write", Risk::write_local);
     t.core = true;
     env.add_tool(t);
     env.start();
@@ -5592,7 +5592,7 @@ TEST(RunRetry, ADecidedCallThatWasNeverDispatchedIsNotExecuted) {
 
 TEST(RunRetry, ANewCallAfterAnUnknownOutcomeNeedsTheUser) {
     Env env;
-    ToolDef t = make_tool(env, "notes.write", Risk::read);
+    ToolDef t = make_tool(env, "notes.write", Risk::write_local);
     t.core = true;
     env.add_tool(t);
     env.start();

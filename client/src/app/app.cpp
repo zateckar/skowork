@@ -3699,27 +3699,47 @@ Result<json> App::app_mcp_call(const std::string& app_id, const std::string& too
 }
 
 void App::shutdown() {
+    log::info(kLog, "quitting");
+    // fix-client-quit D3: a step that holds up quitting for a second or more is logged by name.
+    auto mark = std::chrono::steady_clock::now();
+    const auto took = [&mark](const char* step) {
+        const auto now = std::chrono::steady_clock::now();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - mark).count();
+        mark = now;
+        if (ms >= 1000) log::warn(kLog, std::string("quitting: ") + step + " took " + std::to_string(ms) + " ms");
+    };
+    // fix-client-quit D1: model requests in flight end now; background work is not awaited. Work they were doing stays
+    // queued and is done after the next start.
+    if (model) model->close();
     // An export or replay reads the stores, the model and the stt worker: it stops (and its threads join) first.
     {
         const std::lock_guard lock(eval_mx);
         eval_svc.reset();
     }
+    took("evaluation");
     // Runs stop first; a Run that was running is recovered as failed at the next start (client/agent-runtime).
     if (agent) agent->shutdown();
+    took("runs");
     knowledge_live = nullptr;
     messaging_live = nullptr;
     agenda_live = nullptr;
     report_live = nullptr;
     // A report being written on the pool uses the inbox, which goes before the pool does.
     while (report_ticking.load()) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    took("report");
     teams_live = nullptr;
     triage_live = nullptr;
     if (teams_svc) teams_svc->stop();  // its sync thread uses the store, the mail account and the pool
+    took("teams");
     if (dictation_svc) (void)dictation_svc->cancel();  // the audio of a recording goes with it (Dictation Privacy)
     if (meeting_svc) meeting_svc->stop();
+    took("meetings");
     if (knowledge_svc) knowledge_svc->stop();
+    took("knowledge");
     if (mail_svc) mail_svc->stop();
+    took("mail");
     if (triage_svc) triage_svc->stop();
+    took("triage");
     calendar_offsets.reset();
     file_watcher.reset();
     {
@@ -3732,6 +3752,7 @@ void App::shutdown() {
     if (auto c = computer()) c->shutdown();
     if (app_server) app_server->stop();
     if (local_apps) local_apps->shutdown();
+    took("tools");
     inbox.reset();
     if (toasts) toasts->clear();  // toasts never outlive the host that handles their clicks (add-work-inbox D6)
     toasts.reset();
@@ -3740,8 +3761,10 @@ void App::shutdown() {
     if (ui) ui->close_for_shutdown();
     if (workers) workers->stop_all();
     if (pipe) pipe->stop();
+    took("connections and workers");
     ui_pool.shutdown();
     pool.shutdown();
+    took("queued work");
     {
         const std::lock_guard lock(mcp_mx);
         mcp_mgr.reset();
@@ -3777,6 +3800,7 @@ void App::shutdown() {
     launcher.reset();
     tray.reset();
     store.reset();
+    took("storage");
     if (wipe_on_exit && root) {
         log::info(kLog, "delete everything: wiping the data root");
         log::shutdown();

@@ -319,8 +319,37 @@ ModelResult<ChatResponse> ModelClient::chat_with_retries(const ChatRequest& requ
     return r;
 }
 
+ModelClient::InFlight::InFlight(ModelClient& c, std::shared_ptr<CancelToken>& t) : client(c) {
+    if (!t) t = std::make_shared<CancelToken>();
+    token = t;
+    bool closed = false;
+    {
+        const std::lock_guard lock(client.inflight_mx_);
+        closed = client.closed_;
+        if (!closed) client.inflight_.push_back(token);
+    }
+    if (closed) token->cancel();
+}
+
+ModelClient::InFlight::~InFlight() {
+    const std::lock_guard lock(client.inflight_mx_);
+    const auto it = std::find(client.inflight_.begin(), client.inflight_.end(), token);
+    if (it != client.inflight_.end()) client.inflight_.erase(it);
+}
+
+void ModelClient::close() {
+    std::vector<std::shared_ptr<CancelToken>> running;
+    {
+        const std::lock_guard lock(inflight_mx_);
+        closed_ = true;
+        running = inflight_;
+    }
+    for (const auto& t : running) t->cancel();
+}
+
 ModelResult<ChatResponse> ModelClient::chat(const ChatRequest& original, const ChatSink& sink) {
     ChatRequest request = original;
+    const InFlight in_flight(*this, request.cancel);
     if (auto f = prepare_images(request)) return *f;
     if (request.cancel && request.cancel->cancelled()) return cancelled_failure();
     auto first = chat_with_retries(request, sink);
@@ -395,7 +424,10 @@ ModelResult<ChatResponse> ModelClient::chat(const ChatRequest& original, const C
 
 // ---- Role discovery -----------------------------------------------------------------------------------------
 
-ModelResult<std::vector<RoleInfo>> ModelClient::refresh_roles(const RequestContext& ctx) {
+ModelResult<std::vector<RoleInfo>> ModelClient::refresh_roles(const RequestContext& caller_ctx) {
+    RequestContext ctx = caller_ctx;
+    const InFlight in_flight(*this, ctx.cancel);
+    if (ctx.cancel->cancelled()) return cancelled_failure();
     auto r = with_retries<std::vector<RoleInfo>>(ctx.cancel, nullptr, [&]() -> ModelResult<std::vector<RoleInfo>> {
         auto made = make_request("GET", "models", {}, "application/json", ctx.run_id, ctx.cancel);
         if (!made.ok()) return made.failure();
@@ -440,7 +472,10 @@ std::optional<RoleInfo> ModelClient::role_info(Role role) {
 
 // ---- Embeddings and rerank ----------------------------------------------------------------------------------
 
-ModelResult<EmbedResult> ModelClient::embed(const std::vector<std::string>& texts, const RequestContext& ctx) {
+ModelResult<EmbedResult> ModelClient::embed(const std::vector<std::string>& texts, const RequestContext& caller_ctx) {
+    RequestContext ctx = caller_ctx;
+    const InFlight in_flight(*this, ctx.cancel);
+    if (ctx.cancel->cancelled()) return cancelled_failure();
     EmbedResult out;
     if (texts.empty()) return out;
     const size_t batch = std::max<size_t>(1, cfg_.embed_batch_size);
@@ -492,7 +527,10 @@ ModelResult<EmbedResult> ModelClient::embed(const std::vector<std::string>& text
 }
 
 ModelResult<std::vector<double>> ModelClient::rerank(const std::string& query, const std::vector<std::string>& passages,
-                                                    const RequestContext& ctx) {
+                                                    const RequestContext& caller_ctx) {
+    RequestContext ctx = caller_ctx;
+    const InFlight in_flight(*this, ctx.cancel);
+    if (ctx.cancel->cancelled()) return cancelled_failure();
     if (passages.empty()) return std::vector<double>{};
     json docs = json::array();
     for (const auto& p : passages) docs.push_back(p);
@@ -531,7 +569,10 @@ ModelResult<std::vector<double>> ModelClient::rerank(const std::string& query, c
 // ---- Image generation ---------------------------------------------------------------------------------------
 
 ModelResult<std::vector<std::vector<std::uint8_t>>> ModelClient::generate_images(const ImageRequest& request,
-                                                                                 const RequestContext& ctx) {
+                                                                                 const RequestContext& caller_ctx) {
+    RequestContext ctx = caller_ctx;
+    const InFlight in_flight(*this, ctx.cancel);
+    if (ctx.cancel->cancelled()) return cancelled_failure();
     if (ctx.cancel && ctx.cancel->cancelled()) return cancelled_failure();
     const std::string body =
         json{{"model", "image"}, {"prompt", request.prompt}, {"n", request.count}, {"size", request.size}}.dump();

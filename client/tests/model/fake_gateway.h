@@ -64,6 +64,8 @@ public:
             }
         }
         if (s.on_start) s.on_start();
+        // Like HttpClient: a request whose token is cancelled while it is in flight ends with "cancelled".
+        if (req.cancel && req.cancel->cancelled()) return make_error("cancelled", "The request was cancelled.");
         if (s.error_after && s.chunks.empty() && s.body.empty() && s.status == 0) return *s.error_after;
         HttpResponse resp;
         resp.status = s.status;

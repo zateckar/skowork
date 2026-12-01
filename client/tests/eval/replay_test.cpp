@@ -33,11 +33,11 @@ public:
         return info;
     }
     model::ModelResult<model::ChatResponse> chat(const model::ChatRequest& r, const model::ChatSink&) override {
-        ++requests;
+        const int n = ++requests;
         last_system = r.messages.at(0).content;
         last_feature = r.feature;
         last_user = r.messages.at(1).content;
-        while (hold) std::this_thread::sleep_for(5ms);
+        while (hold || (hold_after >= 0 && n > hold_after)) std::this_thread::sleep_for(5ms);
         if (fail) return model::ModelFailure{"TIMEOUT", "timed out", "", 0, "", 0, true, false};
         const auto data = parse_json(r.messages.at(1).content);
         json results = json::array();
@@ -55,6 +55,7 @@ public:
     }
     std::atomic<int> requests{0};
     std::atomic<bool> hold{false}, fail{false};
+    std::atomic<int> hold_after{-1};  // requests after this many wait until it is -1 again
     std::string last_system, last_feature, last_user;
     std::atomic<bool> drop_one{false};
     std::atomic<bool> garbled{false};  // answers with an extra field, an invalid answer
@@ -178,15 +179,15 @@ TEST(Replay, BusyAndCancelKeepsWritten) {
     f.mail(60);
     ReplayModel model;
     eval::Replayer rep(env_with(model));
+    model.hold_after = 5;  // the sixth request waits, so the replay is still running when the second one starts
     auto id = rep.start(triage_request(f, {{"triage.batch_size", 1}}));
     ASSERT_TRUE(id);
-    for (int i = 0; i < 400 && model.requests.load() < 5; ++i) std::this_thread::sleep_for(5ms);
-    model.hold = true;
+    for (int i = 0; i < 400 && model.requests.load() < 6; ++i) std::this_thread::sleep_for(5ms);
     auto second = rep.start(triage_request(f));
     ASSERT_FALSE(second);
     EXPECT_EQ(second.error().code, "busy");
     rep.cancel();
-    model.hold = false;
+    model.hold_after = -1;
     rep.wait();
     const auto written = f.results(*id).size();
     EXPECT_GE(written, 4u);

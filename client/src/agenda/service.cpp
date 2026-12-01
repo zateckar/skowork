@@ -313,6 +313,7 @@ void Service::detect(const std::vector<Pending>& batch) {
     }
     req.messages = {std::move(system), std::move(user)};
     auto response = env_.model->chat(req, {});
+    if (!response && response.failure().code == model::code::cancelled) return;  // fix-client-quit D2: Skowork quits
     if (!response) return fail(response.failure().code.empty() ? "unavailable" : response.failure().code);
     if (response->finish_reason != "stop" || !response->tool_calls.empty()) return fail("invalid_response");
     auto candidates = parse_detection(response->text, items);

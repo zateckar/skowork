@@ -248,6 +248,7 @@ context: |
   58 harden-triage-batches            [Hardening]
   59 improve-triage-judgement         [Productivity]
   60 improve-item-preparation         [Productivity]
+  61 fix-client-quit                  [Hardening]
 
 rules:
   proposal:

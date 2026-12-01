@@ -99,11 +99,29 @@ public:
     // Downscales an image for a vision request (longest side and byte limits of the configuration).
     Result<ImagePart> prepare_image(const std::vector<std::uint8_t>& file_bytes) const;
 
+    // Quit (fix-client-quit D1): cancels every request in flight, with or without a caller token, and every retry
+    // wait; later requests fail at once with "cancelled" without being sent.
+    void close();
+
     [[nodiscard]] const ModelClientConfig& config() const { return cfg_; }
     // The number of HTTP requests sent (including retries), for tests.
     [[nodiscard]] int requests_sent() const { return requests_sent_; }
 
 private:
+    // A request in flight (fix-client-quit D1): gives it a token when the caller passed none, cancels it at once
+    // after close(), and lets close() cancel it while it runs.
+    struct InFlight {
+        InFlight(ModelClient& client, std::shared_ptr<CancelToken>& token);
+        ~InFlight();
+        InFlight(const InFlight&) = delete;
+        InFlight& operator=(const InFlight&) = delete;
+        ModelClient& client;
+        std::shared_ptr<CancelToken> token;
+    };
+    std::mutex inflight_mx_;
+    std::vector<std::shared_ptr<CancelToken>> inflight_;  // guarded by inflight_mx_
+    bool closed_ = false;                                 // guarded by inflight_mx_
+
     ModelResult<HttpResponse> send(HttpRequest request, const std::shared_ptr<CancelToken>& cancel, bool single_attempt = false);
     ModelResult<HttpRequest> make_request(const std::string& method, const std::string& path, std::string body,
                                           const std::string& accept, const std::string& run_id,

@@ -920,6 +920,49 @@ TEST(ModelImages, CancellingWhileGeneratingDropsTheImages) {
     EXPECT_FALSE(rig.client->generate_images({"a car", "1024x1024", 1}, ctx).ok());
     EXPECT_EQ(rig.gateway.request_count(), 1U);
 }
+// ---- Quit (fix-client-quit D1) ------------------------------------------------------------------------------------
+
+TEST(ModelClose, CancelsARequestInFlightThatHasNoCallerToken) {
+    Rig rig;
+    Scripted s = streamed(text_stream({"too late"}));
+    s.on_start = [&] { rig.client->close(); };  // the user quits while a background request is in flight
+    rig.gateway.push(s);
+    const auto r = rig.client->chat(simple_request(), {});
+    ASSERT_FALSE(r.ok());
+    EXPECT_EQ(r.failure().code, code::cancelled);
+    EXPECT_EQ(rig.gateway.request_count(), 1U) << "a cancelled request is not retried";
+}
+
+TEST(ModelClose, StopsARetryWaitThatHasNoCallerToken) {
+    Rig rig([&](ModelClientConfig& cfg) {
+        cfg.sleep = [&](std::chrono::milliseconds, const std::shared_ptr<CancelToken>& cancel) {
+            rig.client->close();  // the user quits while the client waits to retry
+            return !(cancel && cancel->cancelled());
+        };
+    });
+    rig.gateway.push(error_response(503, "MODEL_UNAVAILABLE"));
+    const auto r = rig.client->chat(simple_request(), {});
+    ASSERT_FALSE(r.ok());
+    EXPECT_EQ(r.failure().code, code::cancelled);
+    EXPECT_EQ(rig.gateway.request_count(), 1U);
+}
+
+TEST(ModelClose, SendsNothingAfterClose) {
+    Rig rig;
+    rig.gateway.push(streamed(text_stream({"ok"})));
+    rig.client->close();
+    const auto chat = rig.client->chat(simple_request(), {});
+    ASSERT_FALSE(chat.ok());
+    EXPECT_EQ(chat.failure().code, code::cancelled);
+    const auto embed = rig.client->embed({"a"});
+    ASSERT_FALSE(embed.ok());
+    EXPECT_EQ(embed.failure().code, code::cancelled);
+    const auto rerank = rig.client->rerank("q", {"a"});
+    ASSERT_FALSE(rerank.ok());
+    EXPECT_EQ(rerank.failure().code, code::cancelled);
+    EXPECT_EQ(rig.gateway.request_count(), 0U);
+}
+
 // ---- 2.6 Reasoning ------------------------------------------------------------------------------------------
 
 TEST(ModelReasoning, StreamedReasoningIsDeliveredSeparatelyAndNeverResent) {

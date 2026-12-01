@@ -126,6 +126,8 @@ Result<std::vector<Classification>> classify(model::IChatModel& model, const std
     if (!response) {
         // harden-triage-batches D3: the failure kind and HTTP status, never the provider's message.
         const model::ModelFailure& f = response.failure();
+        // fix-client-quit D2: Skowork is quitting; nothing failed.
+        if (f.code == model::code::cancelled) return make_error("cancelled", "Triage was stopped.");
         std::string kind = f.code.empty() ? "unknown" : f.code;
         if (f.http_status > 0) kind += ", HTTP " + std::to_string(f.http_status);
         return make_error("unavailable", "Triage is unavailable (" + kind + ").");

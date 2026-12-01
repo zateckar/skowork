@@ -31,6 +31,7 @@ const long long kNow = ms("2026-11-17T10:00:00Z");
 class FakeModel final : public model::IChatModel {
 public:
     bool fail = false;
+    std::string fail_code = "TIMEOUT";
     int requests = 0;
     std::string text;
     std::string merge_answer = R"({"same":null})";
@@ -47,7 +48,7 @@ public:
     model::ModelResult<model::ChatResponse> chat(const model::ChatRequest& r, const model::ChatSink&) override {
         ++requests;
         last = r;
-        if (fail) return model::ModelFailure{"TIMEOUT", "timeout", "", 0, "", 0, true, false};
+        if (fail) return model::ModelFailure{fail_code, "failed", "", 0, "", 0, true, false};
         model::ChatResponse resp;
         resp.finish_reason = "stop";
         resp.text = r.feature == "agenda.merge" ? merge_answer : text;
@@ -248,6 +249,18 @@ TEST(AgendaService, AFailedOrMalformedDetectionKeepsTheItemsForLater) {
     EXPECT_EQ(jint(r.svc->status(), "pending"), 1);
     EXPECT_EQ(jstr(r.svc->status(), "last_error"), "invalid_response");
     EXPECT_TRUE(r.svc->list()["items"].empty());
+}
+
+// fix-client-quit D2: a detection cancelled because Skowork quits is no failed attempt.
+TEST(AgendaService, ADetectionCancelledByQuitIsNotAFailure) {
+    Rig r;
+    r.enable();
+    r.svc->offer(mail("m1", kAsk));
+    r.model.fail = true;
+    r.model.fail_code = "CANCELLED";
+    r.svc->detect_now();
+    EXPECT_EQ(jint(r.svc->status(), "pending"), 1);
+    EXPECT_TRUE(jstr(r.svc->status(), "last_error").empty());
 }
 
 TEST(AgendaService, NoiseLowConfidenceAndPastDatesAreDropped) {

@@ -937,6 +937,8 @@ bool TriageService::step() {
     options.instructions = classification_instructions();
     options.now = time_text(now);  // improve-triage-judgement D1
     auto result = classify(*env_.model, s.responsibilities, events, options);
+    // fix-client-quit D2: cancelled because Skowork quits: the events stay pending and nothing is recorded.
+    if (!result && result.error().code == "cancelled") return false;
     const long long done = env_.clock->unix_millis();
     const std::lock_guard lock(env_.db->mutex());
     const bool invalid = !result && result.error().code == "invalid_response";
