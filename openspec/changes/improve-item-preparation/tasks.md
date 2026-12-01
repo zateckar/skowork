@@ -35,3 +35,8 @@
   Status: done 2026-12-01; win_tests 1155 passed (Pipe.* excluded, see improve-triage-judgement 5.1), all other executables pass.
 - [x] 6.2 Review on screen ten real items prepared with the change, as listed in design.md D7, with the user marking whether each direction was right; record the outcome and tokens per item in design.md D7.
   Status: done 2026-12-01 by Claude at the user's request (eleven items, two rounds, design.md D7); tokens per item not measured. Fixes from the review: OutlookGraph.PreviewNeverEndsInHalfACharacter and RuntimeRecovery.AFailedReadIsAFailureNotAnUnknownOutcome (both seen failing), and two instruction changes tested in EventTriage.PreparationUnderstandsFirstAndFitsTheKind. EventTriage.ReviewPreparationRunsLikeAnAutomaticOne covers the developer command (written with its code).
+
+## 7. Fixes after review
+
+- [x] 7.1 Automatic preparations of 0.2.0 (unattended, no preparation marker) are not the user's Runs; the set-aside once-pass runs again (D6).
+  Status: done 1.12.2026; RunOrigin.StartedByUserExcludesUnattendedAndPreparationRuns, EventTriage.SetAsideThreadsLeaveTheInboxOnceMoreAfterThePreparationMarkerFix, ExistingSetAsideThreadsLeaveTheInboxOnce; triage_tests 16 pass. On the user's data, a build with the fix moved the set-aside EwITA occurrences out of the Inbox: today's Inbox went from 45 to 21 Threads, unread from 179 to 47, and no Run was left running.

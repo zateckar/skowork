@@ -74,6 +74,12 @@ struct RunRecord {
     bool ledger = false;
 };
 
+// The user started the Run: a message or Start work, not an automatic preparation. 0.2.0 marked its preparations only
+// as unattended, later builds also with kPreparationOriginRef (improve-item-preparation 7.1).
+inline bool started_by_user(const RunRecord& r) {
+    return r.origin.kind == OriginKind::user_message && !r.unattended && r.origin.ref != kPreparationOriginRef;
+}
+
 struct StoredEvent {
     long long seq = 0;
     std::string at;

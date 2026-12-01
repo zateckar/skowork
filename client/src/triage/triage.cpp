@@ -645,12 +645,13 @@ bool TriageService::archive_set_aside_once() {
     std::vector<std::tuple<std::string, std::string, std::string>> rows;  // scope, item, Thread
     {
         const std::lock_guard lock(env_.db->mutex());
-        if (!get("setaside_archived").empty()) return false;
+        // ".2": the first pass ran with a hook that took 0.2.0's automatic preparations for the user's Runs (7.1).
+        if (!get("setaside_archived.2").empty()) return false;
         if (!env_.user_touched) return false;  // without the hook nothing can be told apart; try again later
         auto q = env_.db->prepare("SELECT scope, item_id, thread_id FROM triage_items "
                                   "WHERE thread_id<>'' AND suggestion IN ('open','started','withdrawn')");
         while (q.step()) rows.emplace_back(q.col_text(0), q.col_text(1), q.col_text(2));
-        if (Status st = put("setaside_archived", std::to_string(env_.clock->unix_millis())); !st) return false;
+        if (Status st = put("setaside_archived.2", std::to_string(env_.clock->unix_millis())); !st) return false;
     }
     const long long now = env_.clock->unix_millis();
     const Settings s = settings();

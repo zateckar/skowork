@@ -1562,12 +1562,39 @@ TEST(EventTriage, ExistingSetAsideThreadsLeaveTheInboxOnce) {
     h.archived.erase(t);
     h.unread.insert(t);
     // With D6, the next sweep archives it once.
-    ASSERT_TRUE(h.db.store->db().exec("DELETE FROM triage_state WHERE key='setaside_archived'"));
+    ASSERT_TRUE(h.db.store->db().exec("DELETE FROM triage_state WHERE key='setaside_archived.2'"));
     h.svc->sweep();
     EXPECT_TRUE(h.archived.contains(t));
     EXPECT_FALSE(h.unread.contains(t));
     h.archived.erase(t);
     h.svc->sweep();  // only once
+    EXPECT_FALSE(h.archived.contains(t));
+}
+
+// improve-item-preparation 7.1: 0.2.0 marked its automatic preparations only as unattended, so the first pass took
+// them for the user's Runs and left their Threads in the Inbox. The once-pass runs again (setaside_archived.2).
+TEST(EventTriage, SetAsideThreadsLeaveTheInboxOnceMoreAfterThePreparationMarkerFix) {
+    Harness h;
+    h.enable({{"calendar", true}});
+    constexpr long long day = 86'400'000LL;
+    ASSERT_TRUE(h.take({h.event("ev", 2 * day)}));
+    ASSERT_TRUE(h.classify());
+    const std::string t = h.thread_of("ev");
+    ASSERT_FALSE(t.empty());
+    (void)h.event("ev", 60 * day);
+    h.touched.insert(t);  // the old hook: a 0.2.0 preparation counted as the user's
+    h.svc->sweep();
+    EXPECT_FALSE(h.archived.contains(t));
+    // That build knew only the first pass's key.
+    ASSERT_TRUE(h.db.store->db().exec("DELETE FROM triage_state WHERE key='setaside_archived.2'"));
+    ASSERT_TRUE(h.db.store->db().exec("INSERT OR REPLACE INTO triage_state(key, value) VALUES('setaside_archived', '1')"));
+    h.touched.erase(t);  // the fixed hook: unattended Runs are not the user's
+    h.unread.insert(t);
+    h.svc->sweep();
+    EXPECT_TRUE(h.archived.contains(t));
+    EXPECT_FALSE(h.unread.contains(t));
+    h.archived.erase(t);
+    h.svc->sweep();  // still only once
     EXPECT_FALSE(h.archived.contains(t));
 }
 

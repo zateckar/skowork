@@ -43,3 +43,7 @@ A suggestion Thread whose item triage set aside, in which the user has not writt
 #### Scenario: Later occurrences of a series
 - **WHEN** triage sets aside 40 later occurrences of a weekly meeting whose Threads the user never opened
 - **THEN** none of them is in the Inbox or counted as unread, and each returns to the Inbox in the week of its occurrence
+
+#### Scenario: Automatic preparation is not the user's work
+- **WHEN** a set-aside Thread holds only an automatic preparation Run, also one started by an earlier version
+- **THEN** the Thread leaves the Inbox like a Thread without Runs

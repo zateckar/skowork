@@ -62,6 +62,8 @@ A suggestion Thread whose item triage set aside (lapsed or out of view, improve-
 
 Alternative considered: delete them. Rejected: the Thread may hold a preparation the user wants to look at later.
 
+A Run counts as the user's only when the user sent it: a message or Start work, not unattended and not marked as a preparation (`runtime::started_by_user`). Found on 1.12.2026: the organiser updated a weekly series. The installed 0.2.0, which has no calendar window, took in every occurrence up to 2027 and started a preparation Run for each. A build of this change then set them aside but left about 40 Threads in the Inbox. 0.2.0 had marked its preparation Runs only as unattended, without `kPreparationOriginRef`, so the hook took them for the user's Runs. The once-pass for existing Threads runs once more under a new key (`setaside_archived.2`), so Threads deferred under the old hook leave the Inbox too.
+
 ### D7. Judged as the user sees it
 Before the change is archived, ten real items prepared with it (three recurring meetings, two one-off meetings, three requests, two informational items) are reviewed on screen, and for each the user marks whether the direction was right. This review is the acceptance; an evaluation replay step for preparation is a follow-up.
 

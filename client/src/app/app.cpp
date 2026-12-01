@@ -2461,7 +2461,7 @@ void App::start_triage() {
         auto& run_store = agent->runtime().store();
         for (const auto& r : agent->runtime().runs(id)) {
             // A Run the user started (a message, Start work) or a question the user answered.
-            if (r.origin.kind == runtime::OriginKind::user_message && r.origin.ref != runtime::kPreparationOriginRef) return true;
+            if (runtime::started_by_user(r)) return true;
             for (const auto& a : run_store.actions_of_run(r.id))
                 if (!a.open() && jstr(a.resolution, "kind") == "answer") return true;
         }

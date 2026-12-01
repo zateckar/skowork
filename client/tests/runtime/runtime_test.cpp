@@ -16,6 +16,21 @@
 
 // ==== 3.1 Run lifecycle states, event log and recovery ==============================================================
 
+// improve-item-preparation 7.1: a Run is the user's when the user sent it: not unattended and not a preparation.
+TEST(RunOrigin, StartedByUserExcludesUnattendedAndPreparationRuns) {
+    RunRecord r;
+    r.origin.kind = OriginKind::user_message;
+    EXPECT_TRUE(started_by_user(r));
+    r.unattended = true;  // an automatic preparation of 0.2.0: no marker, but unattended
+    EXPECT_FALSE(started_by_user(r));
+    r.unattended = false;
+    r.origin.ref = kPreparationOriginRef;
+    EXPECT_FALSE(started_by_user(r));
+    r.origin.ref.clear();
+    r.origin.kind = OriginKind::trigger_occurrence;
+    EXPECT_FALSE(started_by_user(r));
+}
+
 TEST(RuntimeGeneratedSurface, ContractIsAdvertisedOnlyWhenTheClientEnablesSurfaces) {
     RuntimeConfig cfg;
     cfg.generated_surfaces = true;
