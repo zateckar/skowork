@@ -1078,7 +1078,7 @@ std::unique_ptr<Node> FeedView::build(const FeedItem& it, Slot& slot) {
         }
         slot.markdown = msg->emplace<ui::MarkdownView>(u, shell_.t("feed.agent"), id_of("md-", it.key));
         if (it.streaming) slot.markdown->set_streaming_markdown(it.text);
-        else slot.markdown->set_markdown(it.text);
+        else slot.markdown->set_markdown(ui::generated_surface_readable(it.text));  // never a surface's JSON (fix-surface-fallback)
         if (!it.sources.empty()) add_citations(*msg, it.sources, it.key, "msg-sources-", "msg-source-");
         return msg;
     }

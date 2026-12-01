@@ -32,4 +32,8 @@ std::vector<GeneratedSurfaceBlock> discover_generated_surfaces(std::string_view 
 std::string generated_surface_text(std::string_view markdown);
 // The same for the search index: a valid block becomes every text it shows (summary, title, labels, values, content).
 std::string generated_surface_search_text(std::string_view markdown);
+// The message for the feed when its surfaces cannot be shown (client/work-inbox Generated Surface Fallback): every
+// closed skowork-ui fence whose body is a JSON object becomes readable Markdown (labels as headings, items as lists,
+// tables, chart points, drafts as quotes); other text and other fences stay as they are.
+std::string generated_surface_readable(std::string_view markdown);
 }  // namespace wb::ui

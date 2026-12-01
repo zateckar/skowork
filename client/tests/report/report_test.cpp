@@ -100,6 +100,8 @@ TEST(DailyReportCore, WrittenInTheWindowsLanguageWithAgendaLinks) {
     EXPECT_EQ(instructions("cs").find("mostly uses"), std::string::npos);
     EXPECT_NE(instructions().find("#/agenda/<its id>"), std::string::npos);
     EXPECT_NE(instructions().find("d.m.yyyy"), std::string::npos);
+    // fix-surface-fallback: the report is one answer.
+    EXPECT_NE(instructions().find("Write nothing before the report"), std::string::npos);
 }
 
 TEST(DailyReport, WritesOncePerWorkingDayAndRemembersItsThreads) {

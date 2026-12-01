@@ -210,6 +210,38 @@ TEST(GeneratedSurface, DailyReportTemplatePutsReasonsInTheDetail) {
     EXPECT_NE(instructions.find("due?: only a date"), std::string::npos);
 }
 
+// fix-surface-fallback: a finished block that cannot be shown as a surface (here a task field an older client does not
+// know) reads as text: component labels as headings, tasks as a list with due date and detail, a table, no JSON.
+TEST(GeneratedSurface, ReadableFallbackForABlockThatCannotBeShown) {
+    const std::string message = "Five items are overdue.\n\n```skowork-ui\n"
+        R"({"version":1,"id":"r","template":"daily_report","summary":"S","components":[)"
+        R"({"type":"timeline","id":"today","label":"Today","items":[{"time":"All day","title":"Dovolená"}]},)"
+        R"({"type":"markdown","id":"w","label":"Worth knowing","content":"- **Budget:** moved [1]"},)"
+        R"({"type":"tasks","id":"act","label":"To act on","items":[{"title":"Approve the stage","due":"24.11.2026","state":"overdue","link":"#/agenda/ag_1","detail":"Asked by Jan","future":"x"}]},)"
+        R"({"type":"table","id":"t","label":"Effort","columns":["Project","Hours"],"rows":[["Atlas","12"]]},)"
+        R"({"type":"bar","id":"b","label":"Chart","unit":"h","points":[{"label":"Atlas","value":12}]},)"
+        R"({"type":"draft","id":"d","label":"Reply","to":["Jan"],"subject":"Re: X","body":"Hi Jan,\n\nok."}]})"
+        "\n```\nDone.";
+    EXPECT_FALSE(parse_generated_surface(message.substr(message.find('{'), message.rfind('}') - message.find('{') + 1)));
+    const std::string text = wb::ui::generated_surface_readable(message);
+    EXPECT_EQ(text.find("skowork-ui"), std::string::npos);
+    EXPECT_EQ(text.find("\"version\""), std::string::npos);
+    EXPECT_NE(text.find("Five items are overdue."), std::string::npos);
+    EXPECT_NE(text.find("Done."), std::string::npos);
+    EXPECT_NE(text.find("**Today**"), std::string::npos);
+    EXPECT_NE(text.find("- All day Dovolená"), std::string::npos);
+    EXPECT_NE(text.find("- **Budget:** moved [1]"), std::string::npos);
+    EXPECT_NE(text.find("**To act on**"), std::string::npos);
+    EXPECT_NE(text.find("- [Approve the stage](#/agenda/ag_1) · 24.11.2026 · Asked by Jan"), std::string::npos);
+    EXPECT_NE(text.find("| Project | Hours |"), std::string::npos);
+    EXPECT_NE(text.find("| Atlas | 12 |"), std::string::npos);
+    EXPECT_NE(text.find("- Atlas: 12 h"), std::string::npos);
+    EXPECT_NE(text.find("> Hi Jan,"), std::string::npos);
+    // A block that is not JSON at all and an unfinished one stay as they are.
+    EXPECT_EQ(wb::ui::generated_surface_readable("```skowork-ui\nnot json\n```\n"), "```skowork-ui\nnot json\n```\n");
+    EXPECT_EQ(wb::ui::generated_surface_readable("```skowork-ui\n{\"version\":1"), "```skowork-ui\n{\"version\":1");
+}
+
 TEST(GeneratedSurface, TextOfAMessageShowsSummariesNotJson) {
     using wb::ui::generated_surface_text;
     EXPECT_EQ(generated_surface_text("Plain **text**."), "Plain **text**.");

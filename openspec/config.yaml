@@ -250,6 +250,7 @@ context: |
   60 improve-item-preparation         [Productivity]
   61 fix-client-quit                  [Hardening]
   62 improve-chat-content             [Productivity]
+  63 fix-surface-fallback             [Hardening]
 
 rules:
   proposal:
