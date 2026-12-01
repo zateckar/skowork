@@ -14,7 +14,7 @@ All are display components: they do not count as controls and never submit anyth
 | `facts` | `items` [{`label`, `value`, `citations`?}] | 1–20 items; label ≤ 80, value ≤ 512 bytes |
 | `callout` | `tone` (info, success, warning, danger), `content` | content as `markdown`, ≤ 2048 bytes |
 | `timeline` | `items` [{`time`, `title`, `detail`?, `tag`?, `citations`?}] | 1–50 items; `time` is display text ("09:30", "Mon 14:00") |
-| `tasks` | `items` [{`title`, `owner`?, `due`?, `state`?, `link`?, `citations`?}] | 1–50 items; `state` is open, done or overdue; `link` only an in-window route (`#/…`) |
+| `tasks` | `items` [{`title`, `detail`?, `owner`?, `due`?, `state`?, `link`?, `citations`?}] | 1–50 items; `state` is open, done or overdue; `link` only an in-window route (`#/…`) |
 | `draft` | `body`, optional `to`, `cc` (arrays of display strings, ≤ 20), `subject` | body ≤ 16384 bytes, plain text |
 
 `label` is the visible heading of the component, as for tables and charts. `draft` shows recipients and subject above the body, a Copy button that copies the body to the clipboard locally, and nothing that sends. Sending stays where it is today (the Agenda's Send draft and triage's approved `mail.send`).
@@ -26,7 +26,8 @@ All are display components: they do not count as controls and never submit anyth
 
 The root may carry `template` (one of `daily_report`, `meeting_summary`, `briefing`, `action_prep`, `meeting_prep`) and `title` (≤ 200 bytes). A template only changes the header: an icon and the template's name in the user's UI language, then the title. It does not constrain the components, so the model can drop an empty section or add a table. The per-kind structure lives in the producer's instructions:
 
-- `daily_report`: `timeline` Today (meetings; busy entries say only "Busy"), `markdown` per topic under Worth knowing with Citations, `tasks` To act on (Agenda items with due dates), `tasks` For your information and Action required with links to their Threads, each only when present.
+- `daily_report`: `timeline` Today (meetings; busy entries say only "Busy"), `markdown` per topic under Worth knowing with Citations, `tasks` To act on (Agenda items with due dates), `tasks` For your information and Action required with links to their Threads, each only when present. A triage item's reason is the task's `detail`.
+- **Fixed 2026-12-01:** the first real reports asked for "each entry and its reason" while tasks had no field for a reason. The model wrote "19. 10. 2026 · <reason>" into `due`, which is limited to 80 bytes, so the whole block failed validation and the Thread showed its JSON. Tasks now take an optional `detail` (≤ 4096 bytes, shown under the title like a timeline detail), the instructions say that `due` is only a date, and the daily_report example shows a For your information entry with a detail. The limit on `due` stays: a badge is not the place for a sentence.
 - `meeting_summary`: `facts` (date, time, participants where known), `markdown` summary, `markdown` decisions as a list, `tasks` follow-ups with owner and due date.
 - `briefing` (Agenda preparation): `facts` (asked by, when, due, related references), `callout` for the state when it matters (already answered: success; missing information or overdue: warning), `markdown` brief with Citations, `draft` when the item calls for one, `markdown` or `tasks` for what the user must still supply.
 - `action_prep` (triage preparation): `facts` and a `markdown` summary before the Question card; the reply step is unchanged.

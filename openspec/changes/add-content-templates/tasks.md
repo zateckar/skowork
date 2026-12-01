@@ -27,3 +27,8 @@
 
 - [x] 4.1 Client tests, string check, `openspec validate --all --strict`; render each template in the app and review it.
   Status: done 2026-11-27; ui_tests 114, agenda_tests 19, report_tests 5, triage_tests 10 pass; ui_strings_check passes; win_tests 1122 pass and 3 fail outside this change (EvalJobs.CancelAllStopsARunningJob fails every time, WithdrawalOutbox.SeparateProcessesPreserveEveryRemoval and ShellDictation.DictateInsertsAtTheCaretEscapeDiscardsAndAvailability are intermittent). Each template's example was rendered off-screen in the light and dark themes by the element test and reviewed; it was not checked in the running app with real model output. openspec validate not run: no npm.
+
+## 5. Fixes
+
+- [x] 5.1 Tasks take an optional `detail`; the Daily report puts a triage item's reason there and only a date in `due` (D2, D3 fix of 2026-12-01). Verify with validator, view and template tests, and by writing a Daily report on real data.
+  Status: done 2026-12-01; GeneratedSurface.AcceptsDisplayComponentsAndATemplate, RejectsInvalidDisplayComponents, DailyReportTemplatePutsReasonsInTheDetail, UiGeneratedContent.DisplayComponentsAreNamedAndActLocally; ui_tests 126 and report_tests 5 pass. A Daily report written on real data with the fix rendered as the template (timeline and two task lists); that day's digest had no For your information entries, so the detail line was seen only in tests.

@@ -952,7 +952,7 @@ const char* kDisplaySurface = R"({"version":1,"id":"brief","template":"briefing"
   {"type":"callout","id":"state","label":"Status","tone":"success","content":"You replied on 26 Nov at 14:02."},
   {"type":"markdown","id":"md","label":"Brief","content":"See [the Thread](#/threads/t1).","citations":["1"]},
   {"type":"timeline","id":"today","label":"Today","items":[{"time":"09:30","title":"Steering","detail":"Room 4","tag":"Teams"}]},
-  {"type":"tasks","id":"todo","label":"Follow-ups","items":[{"title":"Check the balance","owner":"Klara","due":"2 Dec","state":"overdue","link":"#/agenda"},{"title":"Send slides","state":"done"}]},
+  {"type":"tasks","id":"todo","label":"Follow-ups","items":[{"title":"Check the balance","owner":"Klara","due":"2 Dec","state":"overdue","link":"#/agenda"},{"title":"Send slides","detail":"Deck for Friday","state":"done"}]},
   {"type":"draft","id":"draft","label":"Draft","to":["Lucie"],"cc":["Jan"],"subject":"Re: Invoice","body":"Hi Lucie,\n\nconfirmed.\n\nJan"}]})";
 }  // namespace
 
@@ -989,7 +989,7 @@ TEST(UiGeneratedContent, DisplayComponentsAreNamedAndActLocally) {
     EXPECT_EQ(find_node(*view, "state")->name, u"Done: Status");
     EXPECT_EQ(find_node(*view, "today-item-0")->name, u"09:30 Steering, Teams. Room 4");
     EXPECT_EQ(find_node(*view, "todo-item-0")->name, u"Check the balance, Overdue, Owner: Klara, Due 2 Dec");
-    EXPECT_EQ(find_node(*view, "todo-item-1")->name, u"Send slides, Done");
+    EXPECT_EQ(find_node(*view, "todo-item-1")->name, u"Send slides, Done. Deck for Friday");
     // The task link opens in the window, never in the browser.
     auto* open = dynamic_cast<Button*>(find_node(*view, "todo-item-0-open"));
     ASSERT_NE(open, nullptr);

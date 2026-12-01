@@ -122,6 +122,9 @@ TEST(GeneratedSurface, AcceptsDisplayComponentsAndATemplate) {
         EXPECT_TRUE(parse_generated_surface(R"({"version":1,"id":"s","template":")" + std::string(kind) +
                                             R"(","summary":"S","components":[]})")) << kind;
     EXPECT_TRUE(parse_generated_surface(R"({"version":1,"id":"s","title":"Only a title","summary":"S","components":[]})"));
+    // A task may say why it matters (the Daily report's triage reasons).
+    EXPECT_TRUE(parse_generated_surface(with(
+        R"({"type":"tasks","id":"t","label":"T","items":[{"title":"x","detail":"Why it matters","due":"19. 10. 2026","link":"#/threads/t1"}]})")));
 }
 
 TEST(GeneratedSurface, RejectsInvalidDisplayComponents) {
@@ -144,6 +147,8 @@ TEST(GeneratedSurface, RejectsInvalidDisplayComponents) {
         with(R"({"type":"tasks","id":"t","label":"T","items":[{"title":"x","link":"https://example.com"}]})"),
         with(R"({"type":"tasks","id":"t","label":"T","items":[{"title":"x","link":"#/a b"}]})"),
         with(R"({"type":"tasks","id":"t","label":"T","items":[{"owner":"x"}]})"),
+        with(R"({"type":"tasks","id":"t","label":"T","items":[{"title":"x","detail":""}]})"),
+        with(R"({"type":"tasks","id":"t","label":"T","items":[{"title":"x","detail":")" + std::string(4097, 'x') + R"("}]})"),
         with(R"({"type":"draft","id":"d","label":"D","to":["a"]})"),
         with(R"({"type":"draft","id":"d","label":"D","body":"x","to":"a"})"),
         with(R"({"type":"draft","id":"d","label":"D","body":"x","send":true})"),
@@ -173,6 +178,21 @@ TEST(GeneratedSurface, ContentTemplateExamplesValidateWithoutControls) {
     }
     EXPECT_TRUE(wb::ui::content_template_instructions("weekly").empty());
     EXPECT_TRUE(wb::ui::content_template_example("weekly").empty());
+}
+
+// The Daily report asks for each triage item's reason: it goes into the task's detail, never into its due date
+// (a reason in `due` broke the first real reports, 2026-12-01).
+TEST(GeneratedSurface, DailyReportTemplatePutsReasonsInTheDetail) {
+    const auto surface = parse_generated_surface(wb::ui::content_template_example("daily_report"));
+    ASSERT_TRUE(surface.has_value());
+    bool detail = false;
+    for (const auto& c : (*surface)["components"])
+        if (wb::jstr(c, "type") == "tasks")
+            for (const auto& i : c["items"]) detail = detail || i.contains("detail");
+    EXPECT_TRUE(detail);
+    const auto instructions = wb::ui::content_template_instructions("daily_report");
+    EXPECT_NE(instructions.find("reason as detail"), std::string::npos);
+    EXPECT_NE(instructions.find("due?: only a date"), std::string::npos);
 }
 
 TEST(GeneratedSurface, TextOfAMessageShowsSummariesNotJson) {

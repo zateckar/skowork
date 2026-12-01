@@ -169,7 +169,8 @@ std::string instructions() {
            "first. Leave out newsletters, automated notifications and chatter. Cite every source.\n"
            "- To act on: the Agenda items from the data (overdue first, then by due date). Do not invent new tasks; if a "
            "message seems to need action but has no Agenda item, mention it under Worth knowing.\n"
-           "- For your information: when the data has for_your_information, one entry each with its reason.\n"
+           "- For your information: when the data has for_your_information, one entry each with its reason as the "
+           "task's detail (never in its due date) and a link to its thread.\n"
            "- Action required: when the data has action_required, one entry each with a link to its thread.\n"
            "Leave out a section that has nothing.\n" +
            ui::content_template_instructions("daily_report") +

@@ -129,16 +129,18 @@ void tasks(Ui& ui, Node& parent, const json& c, const GeneratedCitationResolver&
         const auto& item = items[i];
         auto* row = row_of(*list, box->automation_id(), i);
         const auto state = jstr(item, "state", "open");
-        const auto title = field(item, "title"), owner = field(item, "owner"), due = field(item, "due");
+        const auto title = field(item, "title"), owner = field(item, "owner"), due = field(item, "due"), detail = field(item, "detail");
         row->name = title + u", " + ui.strings.get("generated.task." + state);
         if (!owner.empty()) row->name += u", " + ui.strings.get("generated.task.owner", {{"owner", owner}});
         if (!due.empty()) row->name += u", " + ui.strings.get("generated.task.due", {{"due", due}});
+        if (!detail.empty()) row->name += u". " + detail;
         const bool done = state == "done", overdue = state == "overdue";
         glyph(*row, ui, done ? kCompleted : overdue ? icon::warning : kRing,
               done ? Paint::success : overdue ? Paint::warning : Paint::text_secondary);
         auto* text = row->emplace<Box>();
         text->gap = 1;
         text->emplace<Label>(ui, title, TextStyle::body, done ? Paint::text_secondary : Paint::text, true);
+        if (!detail.empty()) text->emplace<Label>(ui, detail, TextStyle::caption, Paint::text_secondary, true);
         if (!owner.empty()) text->emplace<Label>(ui, owner, TextStyle::caption, Paint::text_secondary, true);
         citations_of(ui, *text, item, resolver, row->automation_id());
         if (!due.empty())

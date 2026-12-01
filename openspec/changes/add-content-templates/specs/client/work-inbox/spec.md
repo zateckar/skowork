@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Generated Thread Surfaces
-The Thread feed SHALL render supported, complete generated surfaces embedded in assistant messages, alongside their text, using native components. Surfaces SHALL support composable sections, cards, read-only text, rich text with links and Citations, key facts, status callouts, timelines, task lists with owner, due date, state and in-window link, message drafts with a local Copy action, tables, bar and line charts, and directed relationship diagrams.
+The Thread feed SHALL render supported, complete generated surfaces embedded in assistant messages, alongside their text, using native components. Surfaces SHALL support composable sections, cards, read-only text, rich text with links and Citations, key facts, status callouts, timelines, task lists with owner, due date, state, detail and in-window link, message drafts with a local Copy action, tables, bar and line charts, and directed relationship diagrams.
 
 #### Scenario: Visual comparison
 - **WHEN** an assistant message contains a complete supported surface with a table and a bar chart
