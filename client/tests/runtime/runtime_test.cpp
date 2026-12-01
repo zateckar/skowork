@@ -6588,3 +6588,47 @@ TEST(RuntimeApiConnectors, WriteAsksRejectedAndDeniedCallsAreNotSentAndResultsAr
     EXPECT_EQ(cp.requests().size(), 1u);
     mgr.shutdown();
 }
+
+// improve-item-preparation D3: an automatic preparation Run (origin ref "triage_prep") gets only reading tools, and no
+// App, browser or file tools, until the user has answered its question; then the Run's usual tools return.
+TEST(RuntimePreparation, OnlyReadingToolsUntilTheUserAnswers) {
+    Env env;
+    ToolDef search = make_tool(env, "mail.search", Risk::read, "Search mail");
+    search.core = true;
+    env.add_tool(search);
+    ToolDef app = make_tool(env, "apps.create", Risk::write_local, "Create an App");
+    app.core = true;
+    env.add_tool(app);
+    ToolDef snap = make_tool(env, "browser.snapshot", Risk::read, "Read the browser page");
+    snap.core = true;
+    env.add_tool(snap);
+    env.policy->denied.clear();
+    env.start();
+    env.model.push_calls({{"a1", "apps.create", {{"name", "pack"}}}});
+    env.model.push_calls({{"q1", "ask_user", {{"question", "How should I help?"}, {"choices", {"Topics", "Full pack"}}}}});
+    const auto thread = env.thread();
+    StartOptions o;
+    o.origin.ref = "triage_prep";
+    auto run = env.rt->start_run(thread, "Prepare this meeting", o);
+    ASSERT_TRUE(run);
+    ASSERT_TRUE(env.wait(*run, RunState::interrupted));
+    EXPECT_EQ(env.calls.count("apps.create"), 0);  // refused without running
+    auto reqs = env.model.requests();
+    ASSERT_GE(reqs.size(), 2u);
+    EXPECT_TRUE(tool_ids(reqs[0]).count("mail.search"));
+    EXPECT_FALSE(tool_ids(reqs[0]).count("apps.create"));
+    EXPECT_FALSE(tool_ids(reqs[0]).count("browser.snapshot"));
+    const auto actions = env.rt->pending_actions(thread);
+    ASSERT_EQ(actions.size(), 1u);
+    env.model.push_text("Here are the topics.");
+    ASSERT_TRUE(env.rt->answer_question(actions.front().id, "Full pack"));
+    ASSERT_TRUE(env.wait(*run, RunState::succeeded));
+    reqs = env.model.requests();
+    EXPECT_TRUE(tool_ids(reqs.back()).count("apps.create"));  // the user answered: the usual tools return
+
+    // Any other Run, attended or unattended, keeps its tools.
+    env.model.push_text("ok");
+    const auto other = env.run(thread, "Make me an app");
+    ASSERT_TRUE(env.wait(other, RunState::succeeded));
+    EXPECT_TRUE(tool_ids(env.model.requests().back()).count("apps.create"));
+}

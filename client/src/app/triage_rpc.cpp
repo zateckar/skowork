@@ -47,6 +47,17 @@ void register_triage_rpc(RpcRegistry& rpc, std::function<triage::TriageService*(
         if (!t) return t.error();
         return done((*t)->no_action(jstr(p, "thread_id")));
     });
+    // improve-item-preparation D5: stop or resume automatic preparation of a recurring series.
+    rpc.add("triage.stop_series", RpcExposure::ui, [get, done](const json& p) -> Result<json> {
+        auto t = get();
+        if (!t) return t.error();
+        return done((*t)->stop_series(jstr(p, "thread_id")));
+    });
+    rpc.add("triage.resume_series", RpcExposure::ui, [get, done](const json& p) -> Result<json> {
+        auto t = get();
+        if (!t) return t.error();
+        return done((*t)->resume_series(jstr(p, "series")));
+    });
     rpc.add("triage.start", RpcExposure::ui, [get](const json& p) -> Result<json> {
         auto t = get();
         if (!t) return t.error();

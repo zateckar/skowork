@@ -73,6 +73,12 @@ struct TriageEnv {
     // No action needed (improve-triage-results D7): cancel the Thread's active Run, if any, and archive the Thread.
     std::function<void(const std::string& thread_id)> cancel_runs;
     std::function<Status(const std::string& thread_id)> archive_thread;
+    // improve-item-preparation D6: move a Thread into or out of the archive, mark it read, and whether the user wrote in
+    // it or started work in it. D5: the user's latest answer to a question in a Thread (empty when none).
+    std::function<Status(const std::string& thread_id, bool archived)> set_archived;
+    std::function<Status(const std::string& thread_id)> mark_read;
+    std::function<bool(const std::string& thread_id)> user_touched;
+    std::function<std::string(const std::string& thread_id)> last_answer;
     // The user replied to this Teams message (close-replied-work D5; TeamsService::user_replied); unset: never.
     std::function<bool(const std::string& conversation_id, const std::string& message_id)> teams_replied;
     // The user's mail addresses, lower case, to say how a mail addressed them (improve-triage-judgement D1).
@@ -113,7 +119,8 @@ std::string calendar_event_text(const std::string& subject, const mail::Person& 
                                 const std::string& location, bool cancelled, const std::string& body, size_t limit);
 
 // The instruction of an automatic preparation Run for an item of this scope (improve-triage-results D2, D6).
-std::string prepare_preamble(const std::string& scope, const std::string& item_id);
+// context: what the client knows that the Run cannot read itself (improve-item-preparation D1), one fact per line.
+std::string prepare_preamble(const std::string& scope, const std::string& item_id, const std::string& context = {});
 
 class TriageService {
 public:
@@ -163,6 +170,10 @@ public:
     // The user posted in this Teams conversation (close-replied-work D5): open or started Teams action items of it that
     // the user has now answered (TriageEnv::teams_replied) close the same way. Returns how many items closed.
     int user_replied_teams(const std::string& conversation);
+    // improve-item-preparation D5: stop or resume automatic preparation for a recurring series (its occurrences are still
+    // triaged). stop_series takes the Thread of an occurrence; fails "not_series" for anything else.
+    Status stop_series(const std::string& thread_id);
+    Status resume_series(const std::string& series_id);
     // The user deleted a suggestion Thread: the item counts as dismissed for its current revision and loses the link.
     Status thread_deleted(const std::string& thread_id);
 
@@ -183,6 +194,11 @@ public:
 
     // The revision of an item: a hash of what triage classifies (empty when the item is not in the local copy).
     std::string revision(const std::string& scope, const std::string& item_id);
+    // improve-item-preparation D6: archive and mark read a set-aside Thread the user never touched.
+    void leave_inbox(const std::string& thread_id);
+    bool archive_set_aside_once();
+    // The series, earlier occurrences and the user's role, for the preparation Run (improve-item-preparation D1).
+    std::string preparation_context(const std::string& scope, const std::string& item_id);
     // When the item was received or sent; a calendar event's end. 0 when unknown (improve-triage-judgement D3, D5).
     long long source_time(const std::string& scope, const std::string& item_id);
 

@@ -709,6 +709,7 @@ private:
     // Whether the tool exists for this Run at all: a subagent has only its fixed set and cannot delegate further.
     bool available(const ToolDef& def) const {
         if (!tool_offered(def)) return false;  // withdrawn right now (for example browser tools without Chrome)
+        if (preparation_limited() && !preparation_tool(def)) return false;
         if (def.attended_only && (is_child_ || rec_.unattended)) return false;
         if (def.id == kUseSkill) return !is_child_ && static_cast<bool>(rt_.cfg_.resolve_skill);
         if (def.id == kUpdatePlan) return !is_child_;  // only a top-level Run's plan is shown
@@ -719,6 +720,24 @@ private:
     }
 
     bool permitted(const ToolDef& def, Risk dr) const { return any_call_permitted(rt_.hooks_.policy(), def, dr); }
+
+    // improve-item-preparation D3: an automatic preparation Run is limited until the user has answered one of its
+    // questions; the limit is enforced here, not only asked for in its instructions.
+    bool preparation_limited() const {
+        if (rec_.origin.kind != OriginKind::user_message || rec_.origin.ref != kPreparationOriginRef || preparation_answered_) return false;
+        for (const auto& a : store_.actions_of_run(id_))
+            if (a.kind == "question" && !a.open() && jstr(a.resolution, "kind") == "answer") {
+                preparation_answered_ = true;
+                return false;
+            }
+        return true;
+    }
+    bool preparation_tool(const ToolDef& def) const {
+        if (def.id == kFindTools || def.id == kAskUser || def.id == kReadAttachment || def.id == kUpdatePlan) return true;
+        for (const char* prefix : {"apps.", "browser.", "computer."})  // build or drive something; reading files is fine
+            if (def.id.rfind(prefix, 0) == 0) return false;
+        return declared_risk(def) == Risk::read;
+    }
 
     // Why policy withholds the tool (Withheld Tool Explanation), or nullopt.
     std::optional<std::string> withheld(const ToolDef& def) const {
@@ -2134,6 +2153,7 @@ private:
     long long base_active_ms_ = 0;
     bool finished_ = false;
     bool stop_after_batch_ = false;  // the user chose Stop for a call whose outcome is unknown
+    mutable bool preparation_answered_ = false;  // improve-item-preparation D3
 };
 
 // =====================================================================================================================

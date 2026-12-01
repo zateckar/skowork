@@ -136,7 +136,23 @@ struct Harness {
             archived.insert(id);
             return Status{};
         };
+        e.set_archived = [this](const std::string& id, bool on) {
+            if (on) archived.insert(id);
+            else archived.erase(id);
+            return Status{};
+        };
+        e.mark_read = [this](const std::string& id) {
+            unread.erase(id);
+            return Status{};
+        };
+        e.user_touched = [this](const std::string& id) { return touched.count(id) > 0; };
+        e.last_answer = [this](const std::string& id) {
+            const auto it = answers.find(id);
+            return it == answers.end() ? std::string{} : it->second;
+        };
         e.start_run = [this](const std::string& id, const std::string& text, const runtime::StartOptions& o) -> Result<std::string> {
+            last_preamble = o.preamble;
+            last_origin_ref = o.origin.ref;
             if (fail_start) return make_error("busy", "a Run is active");
             starts.push_back({id, text, o});
             return std::string("run-") + std::to_string(starts.size());
@@ -212,6 +228,9 @@ struct Harness {
     std::vector<Person> to, cc;  // the recipients of the next messages
     long long age_ms = 0;        // how long ago the next messages arrived
     int ref_writes = 0;          // origin references rewritten
+    std::string last_preamble, last_origin_ref;  // of the last preparation Run started
+    std::set<std::string> touched;                 // Threads the user wrote in or started work in
+    std::map<std::string, std::string> answers;    // Thread -> the user's last answer to a question there
     std::map<std::string, triage::TriageChat> chats;  // "<conversation>|<message>"
     std::set<std::string> teams_answered;              // Teams messages the user replied to (TeamsService::user_replied)
     std::map<std::string, std::string> threads;
@@ -700,7 +719,7 @@ TEST(EventTriage, ThePreparationOfATeamsItemNeverSendsMail) {
     EXPECT_EQ(triage::prepare_preamble("calendar", "e1").find("mail.send"), std::string::npos);
     // add-content-templates 3.1: the summary is an action_prep Content template; the question step is unchanged.
     EXPECT_NE(p.find("\"template\":\"action_prep\""), std::string::npos);
-    EXPECT_LT(p.find("ask_user once"), p.find("\"template\":\"action_prep\""));
+    EXPECT_LT(p.find("call ask_user once"), p.find("\"template\":\"action_prep\""));
 }
 
 TEST(EventTriage, NoActionNeededIsRecordedCancelsTheRunAndArchives) {
@@ -1315,4 +1334,218 @@ TEST(EventTriage, DecisionsKeepTheSourceTime) {
     ASSERT_TRUE(h.svc->dismiss(t));
     EXPECT_EQ(jstr(h.refs[t], "action"), "none");
     EXPECT_EQ(jstr(h.refs[t], "source_at"), at);
+}
+
+// improve-item-preparation D1, D2, D4: preparation understands first, helps in the way that fits the kind of item, and
+// asks when the purpose is unclear; meetings use meeting_prep, messages action_prep.
+TEST(EventTriage, PreparationUnderstandsFirstAndFitsTheKind) {
+    const std::string cal = triage::prepare_preamble("calendar", "e1");
+    const std::string mail = triage::prepare_preamble("mail", "m1");
+    for (const auto& p : {cal, mail}) {
+        EXPECT_NE(p.find("Understand it first"), std::string::npos);
+        EXPECT_NE(p.find("standing agenda"), std::string::npos);  // the recurring-meeting pattern
+        EXPECT_NE(p.find("Do not plan or redesign the meeting"), std::string::npos);
+        EXPECT_NE(p.find("what this is"), std::string::npos);
+        EXPECT_NE(p.find("two or three possible directions"), std::string::npos);
+        EXPECT_NE(p.find("never build it unasked"), std::string::npos);
+        EXPECT_LT(p.find("Understand it first"), p.find("call ask_user once"));
+    }
+    EXPECT_NE(cal.find("\"template\":\"meeting_prep\""), std::string::npos);
+    EXPECT_EQ(cal.find("\"template\":\"action_prep\""), std::string::npos);
+    EXPECT_NE(mail.find("\"template\":\"action_prep\""), std::string::npos);
+    EXPECT_NE(mail.find("mail.send"), std::string::npos);  // the request flow of a mail is unchanged
+}
+
+// improve-item-preparation D1 (task 1.2): the client passes what the Run cannot read itself: the series, earlier
+// occurrences and the user's role; and starts the Run as an automatic preparation (D3).
+TEST(EventTriage, PreparationGetsTheSeriesContextAndTheUsersRole) {
+    Harness h;
+    h.enable({{"calendar", true}, {"auto_prepare", true}});
+    constexpr long long day = 86'400'000LL;
+    // Three earlier occurrences of the series, one next week, and a one-off meeting.
+    for (int i = 1; i <= 3; ++i) {
+        StoredEvent past;
+        past.id = "s.past" + std::to_string(i);
+        past.change_key = "p";
+        past.subject = "Skoda IdP DevOps Team";
+        past.series_master_id = "S";
+        past.start_at = h.clock.unix_millis() - i * 7 * day;
+        past.end_at = past.start_at + 3'600'000;
+        h.mail->upsert_event(past);
+    }
+    StoredEvent next;
+    next.id = "s.next";
+    next.change_key = "n";
+    next.subject = "Skoda IdP DevOps Team";
+    next.series_master_id = "S";
+    next.start_at = h.clock.unix_millis() + 2 * day;
+    next.end_at = next.start_at + 3'600'000;
+    next.organizer = {"Vojtech Rusz", "vojtech.rusz@firma-test.example"};
+    next.attendees = json::array({{{"name", "Jan Novák"}, {"address", "jan.novak@firma-test.example"}, {"type", "required"}}});
+    h.mail->upsert_event(next);
+    ASSERT_TRUE(h.take({PageChange{"calendar", "s.next", false, true, "", ""}}));
+    ASSERT_TRUE(h.classify());
+    EXPECT_EQ(h.last_origin_ref, runtime::kPreparationOriginRef);
+    EXPECT_NE(h.last_preamble.find("an occurrence of a recurring series"), std::string::npos) << h.last_preamble;
+    EXPECT_NE(h.last_preamble.find("Earlier occurrences in the calendar: 3"), std::string::npos) << h.last_preamble;
+    EXPECT_NE(h.last_preamble.find("The user's role: required attendee"), std::string::npos) << h.last_preamble;
+
+    StoredEvent one;
+    one.id = "one";
+    one.change_key = "o";
+    one.subject = "Architecture review";
+    one.start_at = h.clock.unix_millis() + 3 * day;
+    one.end_at = one.start_at + 3'600'000;
+    one.is_organizer = true;
+    h.mail->upsert_event(one);
+    ASSERT_TRUE(h.take({PageChange{"calendar", "one", false, true, "", ""}}));
+    ASSERT_TRUE(h.classify());
+    EXPECT_NE(h.last_preamble.find("a single meeting, not part of a series"), std::string::npos) << h.last_preamble;
+    EXPECT_NE(h.last_preamble.find("The user's role: organizer"), std::string::npos) << h.last_preamble;
+
+    h.cc = {{"Jan Novák", "jan.novak@firma-test.example"}};
+    h.to = {{"Eva", "eva@firma-test.example"}};
+    ASSERT_TRUE(h.take({h.message("m-cc", "Plan", "Please review the plan")}));
+    ASSERT_TRUE(h.classify());
+    EXPECT_NE(h.last_preamble.find("The user's role: in Cc"), std::string::npos) << h.last_preamble;
+}
+
+namespace {
+// A weekly series occurrence `in_ms` from now (improve-item-preparation tests).
+PageChange occurrence(Harness& h, const std::string& id, long long in_ms) {
+    StoredEvent e;
+    e.id = id;
+    e.change_key = id + std::to_string(in_ms);
+    e.subject = "API Portal - status meeting";
+    e.series_master_id = "S";
+    e.start_at = h.clock.unix_millis() + in_ms;
+    e.end_at = e.start_at + 3'600'000;
+    h.mail->upsert_event(e);
+    return PageChange{"calendar", id, false, true, "", ""};
+}
+}  // namespace
+
+// improve-item-preparation D5: the next occurrence's preparation hears what the user chose last time; a series can be
+// stopped from its suggestion and resumed in the settings.
+TEST(EventTriage, SeriesPreferencesCarryOverAndASeriesCanBeStopped) {
+    Harness h;
+    h.enable({{"calendar", true}, {"auto_prepare", true}});
+    constexpr long long day = 86'400'000LL;
+    ASSERT_TRUE(h.take({occurrence(h, "s.1", 2 * day)}));
+    ASSERT_TRUE(h.classify());
+    const std::string t1 = h.thread_of("s.1");
+    ASSERT_FALSE(t1.empty());
+    ASSERT_EQ(h.starts.size(), 1u);
+    const json card = h.svc->suggestion(t1);
+    EXPECT_EQ(jstr(card["series"], "id"), "S");
+    EXPECT_EQ(jstr(card["series"], "subject"), "API Portal - status meeting");
+    EXPECT_FALSE(jbool(card["series"], "stopped"));
+    h.answers[t1] = "Collect topics only";
+    // The first occurrence is over; the next one comes into view and hears last time's answer.
+    h.clock.advance(std::chrono::hours(24 * 3));
+    ASSERT_TRUE(h.take({occurrence(h, "s.2", 4 * day)}));
+    ASSERT_TRUE(h.classify());
+    ASSERT_EQ(h.starts.size(), 2u);
+    EXPECT_NE(h.last_preamble.find("Last time the user chose: Collect topics only"), std::string::npos) << h.last_preamble;
+    // Stopped: the following occurrence is triaged but not prepared.
+    const std::string t2 = h.thread_of("s.2");
+    ASSERT_TRUE(h.svc->stop_series(t2));
+    EXPECT_TRUE(jbool(h.svc->suggestion(t2)["series"], "stopped"));
+    const json stopped = h.svc->status()["stopped_series"];
+    ASSERT_EQ(stopped.size(), 1u);
+    EXPECT_EQ(jstr(stopped[0], "id"), "S");
+    EXPECT_EQ(jstr(stopped[0], "subject"), "API Portal - status meeting");
+    h.clock.advance(std::chrono::hours(24 * 5));
+    ASSERT_TRUE(h.take({occurrence(h, "s.3", 2 * day)}));
+    ASSERT_TRUE(h.classify());
+    EXPECT_FALSE(h.thread_of("s.3").empty());
+    EXPECT_EQ(h.starts.size(), 2u);
+    // Resumed: the next one is prepared again.
+    ASSERT_TRUE(h.svc->resume_series("S"));
+    EXPECT_TRUE(h.svc->status()["stopped_series"].empty());
+    h.clock.advance(std::chrono::hours(24 * 3));
+    ASSERT_TRUE(h.take({occurrence(h, "s.4", 2 * day)}));
+    ASSERT_TRUE(h.classify());
+    EXPECT_EQ(h.starts.size(), 3u);
+    // A single meeting has no series to stop.
+    StoredEvent one;
+    one.id = "one";
+    one.change_key = "o";
+    one.subject = "Architecture review";
+    one.start_at = h.clock.unix_millis() + day;
+    one.end_at = one.start_at + 3'600'000;
+    h.mail->upsert_event(one);
+    ASSERT_TRUE(h.take({PageChange{"calendar", "one", false, true, "", ""}}));
+    ASSERT_TRUE(h.classify());
+    EXPECT_FALSE(h.svc->suggestion(h.thread_of("one")).contains("series"));
+}
+
+// improve-item-preparation D6: a set-aside suggestion Thread the user never touched leaves the Inbox, read, and comes
+// back unread when its item is evaluated again; a touched one stays.
+TEST(EventTriage, SetAsideThreadsTheUserNeverTouchedLeaveTheInbox) {
+    Harness h;
+    h.enable({{"calendar", true}});
+    constexpr long long day = 86'400'000LL;
+    StoredEvent a, b;
+    for (auto* e : {&a, &b}) {
+        e->change_key = "1";
+        e->subject = e == &a ? "Untouched meeting" : "Touched meeting";
+        e->id = e == &a ? "a" : "b";
+        e->start_at = h.clock.unix_millis() + 2 * day;
+        e->end_at = e->start_at + 3'600'000;
+        h.mail->upsert_event(*e);
+    }
+    ASSERT_TRUE(h.take({PageChange{"calendar", "a", false, true, "", ""}, PageChange{"calendar", "b", false, true, "", ""}}));
+    ASSERT_TRUE(h.classify());
+    const std::string ta = h.thread_of("a"), tb = h.thread_of("b");
+    ASSERT_FALSE(ta.empty());
+    ASSERT_FALSE(tb.empty());
+    h.unread.insert(ta);
+    h.unread.insert(tb);
+    h.touched.insert(tb);
+    // Both meetings move to March.
+    for (auto* e : {&a, &b}) {
+        e->change_key = "2";
+        e->start_at = h.clock.unix_millis() + 100 * day;
+        e->end_at = e->start_at + 3'600'000;
+        h.mail->upsert_event(*e);
+    }
+    h.svc->sweep();
+    EXPECT_TRUE(h.archived.contains(ta));
+    EXPECT_FALSE(h.unread.contains(ta));
+    EXPECT_FALSE(h.archived.contains(tb));
+    // Back to next week: the untouched Thread returns.
+    a.change_key = "3";
+    a.start_at = h.clock.unix_millis() + 2 * day;
+    a.end_at = a.start_at + 3'600'000;
+    h.mail->upsert_event(a);
+    h.svc->sweep();
+    EXPECT_FALSE(h.archived.contains(ta));
+    ASSERT_TRUE(h.classify());
+    EXPECT_TRUE(h.unread.contains(ta));
+}
+
+// improve-item-preparation D6, migration: set-aside Threads from before the change leave the Inbox once.
+TEST(EventTriage, ExistingSetAsideThreadsLeaveTheInboxOnce) {
+    Harness h;
+    h.enable({{"calendar", true}});
+    constexpr long long day = 86'400'000LL;
+    ASSERT_TRUE(h.take({h.event("ev", 2 * day)}));
+    ASSERT_TRUE(h.classify());
+    const std::string t = h.thread_of("ev");
+    ASSERT_FALSE(t.empty());
+    h.unread.insert(t);
+    // Deferred by a build without D6, which left the Thread in the Inbox and unread.
+    (void)h.event("ev", 60 * day);
+    h.svc->sweep();
+    h.archived.erase(t);
+    h.unread.insert(t);
+    // With D6, the next sweep archives it once.
+    ASSERT_TRUE(h.db.store->db().exec("DELETE FROM triage_state WHERE key='setaside_archived'"));
+    h.svc->sweep();
+    EXPECT_TRUE(h.archived.contains(t));
+    EXPECT_FALSE(h.unread.contains(t));
+    h.archived.erase(t);
+    h.svc->sweep();  // only once
+    EXPECT_FALSE(h.archived.contains(t));
 }

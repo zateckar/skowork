@@ -17,6 +17,8 @@ The first step of every preparation is read-only and answers, from evidence:
 - **Stated purpose**: the invitation's agenda or the mail's request, quoted briefly.
 - **History**: Threads, meeting summaries and transcripts of earlier occurrences of the same series, and mail and Chats about the same subject since the last occurrence.
 
+Finding of task 1.2: a preparation Run can read calendar events (`calendar.list`, `calendar.get`), search mail and Teams (`mail.search`, `mail.read`, `teams.search`, `teams.read`) and knowledge (`knowledge.search`, `knowledge.timeline`, which hold facts from meetings). No Tool reads earlier preparation Threads or meeting summaries. The client therefore passes the series context with the item: whether it is an occurrence of a series, the number of earlier occurrences in the stored calendar, the user's role, and the series preference of D5.
+
 The prepared summary opens with "What this is": one or two lines with the kind, the role and the purpose, and one line "How I will help" naming the pattern (D2). The summary uses meeting_prep for a calendar event and action_prep otherwise (add-content-templates).
 
 Alternatives considered:
@@ -39,7 +41,7 @@ Alternative considered: free-form "prepare what is useful". Rejected: it is what
 ### D3. Small until asked
 An automatic preparation produces at most about one screen: the summary and, where the pattern calls for it, one list or one question. Until the user has answered, its Run gets only read-risk Tools, and the client also removes from its Tool catalog the Tools that create Apps or pages, open a browser, or write files, whatever their risk class. Bigger help (a pre-read pack, a workshop plan) is offered as an ask_user choice.
 
-Task 1.1 first finds out which Tools the example Run used to build and open its pack, because the existing rule ("only read-risk Tools") did not stop it.
+Finding of task 1.1: the pack was built and opened with `apps.create` and `apps.open`, both declared `write_local`. "Only read-risk Tools until the user answers" existed only as a sentence in the instructions; the Run was limited by policy.unattended.allowed_risk alone, which on this instance allows write_local. So the runtime now enforces the limit for a Run started as an automatic preparation (its origin carries a preparation marker, so the limit survives a restart): until a question of the Run has an answer, only Tools declared `read` are available, minus Tools that create Apps, drive the browser or control the computer (`apps.*`, `browser.*`, `computer.*`); `find_tools`, `ask_user`, `read_attachment` and `update_plan` stay. Reading files stays allowed.
 
 Alternatives considered:
 - Instructions only: they already said "never write files" and did not hold.
@@ -49,9 +51,11 @@ Alternatives considered:
 When D1 does not establish the purpose (for example a meeting with no agenda, no history and a vague title), the first output is "What this is" and one ask_user question with two or three directions, each in a few words, instead of a guessed result.
 
 ### D5. Series preferences
-A recurring series is identified by its series id, or by organiser and normalised subject when there is none. Triage keeps, per series, the pattern used last time and the user's answer (from the User Decision Log, client/evaluation), and the next occurrence's preparation starts from them. After "Mark as no action needed" on an occurrence, the card asks once "Stop preparing <series>?". Yes stores `stopped` for the series: its later occurrences are still triaged but not prepared. Settings > Triage lists stopped series and lets the user resume one.
+A recurring series is identified by its series id, or by organiser and normalised subject when there is none. Triage keeps, per series, the pattern used last time and the user's answer (from the User Decision Log, client/evaluation), and the next occurrence's preparation starts from them. The suggestion card of a series occurrence has a "Stop preparing this series" button next to "Mark as no action needed". It stores `stopped` for the series: its later occurrences are still triaged but not prepared. Settings > Triage lists stopped series and lets the user resume one. The answer the user gave to the previous occurrence's preparation question is passed to the next occurrence's preparation as context ("Last time the user chose: ...").
 
-Alternative considered: stop automatically after one No action needed. Rejected: one occurrence can be skipped for a reason that does not apply to the next.
+Alternatives considered:
+- Stop automatically after one No action needed: one occurrence can be skipped for a reason that does not apply to the next.
+- Ask "Stop preparing this series?" after No action needed: that action archives the Thread, so the question would sit in a Thread the user has just left.
 
 ### D6. Set-aside Threads leave the Inbox
 A suggestion Thread whose item triage set aside (lapsed or out of view, improve-triage-judgement D7, D9), in which the user has not written and which has no Run the user started, is archived and marked read. When triage evaluates the item again in the same Thread (D9 of improve-triage-judgement), the Thread returns from the archive, unread. Threads the user wrote in or started stay where they are, without "Needs your action".

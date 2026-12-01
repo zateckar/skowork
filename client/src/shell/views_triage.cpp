@@ -129,6 +129,21 @@ void PagePane::build_triage(Node& c) {
         })->enabled = busy_.empty();
 
         // Status.
+        // improve-item-preparation D5: series the user stopped preparing, each with Resume.
+        if (const json* stopped = jobj(s, "stopped_series"); stopped && stopped->is_array() && !stopped->empty()) {
+            c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.triage.stopped_series"), TextStyle::body_strong)->role = ui::Role::heading;
+            text(c, shell_.t("settings.triage.stopped_series_body"), Paint::text_secondary);
+            for (const auto& series : *stopped) {
+                const std::string id = jstr(series, "id");
+                text(c, u16(jstr(series, "subject")), Paint::text, "triage-stopped-" + id);
+                button(c, "triage-resume-" + id, shell_.t("settings.triage.resume"), [this, id] {
+                    act("triage", "triage.resume_series", {{"series", id}}, [this](const json&) {
+                        shell_.announce(shell_.t("settings.triage.series_resumed"));
+                        load_triage();
+                    });
+                })->enabled = busy_.empty();
+            }
+        }
         c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.triage.status"), TextStyle::body_strong)->role = ui::Role::heading;
         if (jstr(s, "baseline") == "pending") text(c, shell_.t("settings.triage.baseline"), Paint::text_secondary, "triage-baseline");
         if (jbool(s, "paused")) text(c, shell_.t("settings.triage.paused"), Paint::text_secondary, "triage-paused");
@@ -229,7 +244,9 @@ void ThreadPane::rebuild_suggestion() {
         suggestion_->emplace<ui::Label>(shell_.ui(), shell_.t("thread.suggestion.title"), TextStyle::body_strong)->role = ui::Role::heading;
         suggestion_->emplace<ui::Label>(
             shell_.ui(),
-            shell_.t(scope == "calendar" ? "thread.suggestion.event" : scope == "teams" ? "thread.suggestion.teams" : "thread.suggestion.message",
+            shell_.t(scope == "calendar" ? (jstr(*src, "from").empty() ? "thread.suggestion.event_no_organizer" : "thread.suggestion.event")
+                     : scope == "teams"    ? "thread.suggestion.teams"
+                                           : "thread.suggestion.message",
                      {{"subject", u16(jstr(*src, "subject"))}, {"from", u16(jstr(*src, "from"))}, {"at", shell_.moment_of(jstr(*src, "at"))}}),
             TextStyle::body, Paint::text, true, "thread-suggestion-source");
     }
@@ -239,6 +256,7 @@ void ThreadPane::rebuild_suggestion() {
     auto* actions = suggestion_->emplace<Node>("thread-suggestion-actions");
     actions->axis = ui::Axis::row;
     actions->gap = 8;
+    actions->wraps = true;  // four controls do not fit a narrow card: they flow onto a second line, never off the edge
     const std::string thread = suggestion_thread_;
     const auto run = [this, thread](const char* method, const char* said) {
         suggestion_busy_ = true;
@@ -272,6 +290,18 @@ void ThreadPane::rebuild_suggestion() {
         none->width = ui::Sizing::fit;
         none->enabled = !suggestion_busy_;
         none->on_click = [run] { run("triage.no_action", "thread.suggestion.no_action_done"); };
+    }
+    // improve-item-preparation D5: a recurring series can stop being prepared; on its own line, so the row never overflows.
+    if (const json* series = jobj(s, "series"); series && (status == "open" || status == "started")) {
+        if (jbool(*series, "stopped")) {
+            suggestion_->emplace<ui::Label>(shell_.ui(), shell_.t("thread.suggestion.series_stopped"), TextStyle::caption, Paint::text_secondary,
+                                            true, "thread-suggestion-series-stopped");
+        } else {
+            auto* stop = suggestion_->emplace<ui::Button>(shell_.ui(), "thread-suggestion-stop-series", shell_.t("thread.suggestion.stop_series"));
+            stop->width = ui::Sizing::fit;
+            stop->enabled = !suggestion_busy_;
+            stop->on_click = [run] { run("triage.stop_series", "thread.suggestion.series_stopped"); };
+        }
     }
     if (const std::string link = jstr(*src, "link"); !link.empty()) {
         auto* open = actions->emplace<ui::Button>(shell_.ui(), "thread-suggestion-open", shell_.t("thread.suggestion.open_source"),

@@ -8970,3 +8970,79 @@ TEST(ShellAgenda, ReplyFormSendsTheEditedDraft) {
     EXPECT_NE(jstr(sent, "body").find("the budget follows tomorrow"), std::string::npos);
     ASSERT_TRUE(w.until([&] { return !w.exists("agenda-draft-form"); }));
 }
+
+// improve-item-preparation 4.2: a series occurrence's card offers Stop preparing this series; Settings > Triage lists the
+// stopped series with Resume. UI-only RPC against a real TriageService.
+TEST(ShellTriage, StopAndResumePreparingASeries) {
+    Fixture f;
+    mail::MailStore mail(*f.in.env.db);
+    ASSERT_TRUE(mail.set_folders({{"f-inbox", "Inbox", "inbox"}}));
+    struct Model : model::IChatModel {
+        std::optional<model::RoleInfo> role_info(model::Role role) override {
+            if (role != model::Role::small) return std::nullopt;
+            model::RoleInfo info;
+            info.role = role;
+            info.kind = "chat";
+            return info;
+        }
+        model::ModelResult<model::ChatResponse> chat(const model::ChatRequest& r, const model::ChatSink&) override {
+            json results = json::array();
+            const json data = parse_json(r.messages.at(1).content).value_or(json::object());
+            for (const auto& e : data.value("events", json::array()))
+                results.push_back({{"key", jstr(e, "key")}, {"outcome", "relevant"}, {"reason", "Your team meeting"}, {"action", "required"}, {"category", "meeting"}});
+            model::ChatResponse out;
+            out.finish_reason = "stop";
+            out.text = json{{"results", results}}.dump();
+            return out;
+        }
+    } model;
+    std::atomic<ShellThread*> window{nullptr};
+    std::string thread;
+    triage::TriageEnv te;
+    te.db = f.in.env.db.get();
+    te.clock = &f.in.env.clock;
+    te.mail = &mail;
+    te.model = &model;
+    te.create_thread = [&f, &thread](const std::string& title, const json& ref) -> Result<std::string> {
+        auto t = f.in.env.rt->create_thread(title);
+        if (!t) return t.error();
+        if (Status s = f.in.svc->store().set_origin(*t, "system", ref); !s) return s.error();
+        thread = *t;
+        return *t;
+    };
+    te.changed = [&window] {
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("triage.changed", json::object()); });
+    };
+    triage::TriageService svc(std::move(te));
+    register_triage_rpc(f.rpc, [&svc] { return &svc; });
+    ASSERT_TRUE(svc.configure({{"enabled", true}, {"calendar", true}, {"auto_prepare", false}}));
+    svc.cycle_completed();
+    mail::StoredEvent e;
+    e.id = "s.1";
+    e.change_key = "1";
+    e.subject = "API Portal - status meeting";
+    e.series_master_id = "S";
+    e.start_at = f.in.env.clock.unix_millis() + 86'400'000LL;
+    e.end_at = e.start_at + 3'600'000;
+    mail.upsert_event(e);
+    ASSERT_TRUE(f.in.env.db->transaction([&] { return svc.take_in({mail::PageChange{"calendar", "s.1", false, true, "", ""}}); }));
+    f.in.env.clock.advance(61s);
+    ASSERT_TRUE(svc.step());
+    ASSERT_FALSE(thread.empty());
+
+    ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
+    f.attach(w);
+    window = &w;
+    w.run([&] { w.main().open(shell::thread_hash(thread)); });
+    ASSERT_TRUE(w.until([&] { return w.exists("thread-suggestion-stop-series"); }));
+    ASSERT_TRUE(w.invoke("thread-suggestion-stop-series"));
+    ASSERT_TRUE(w.until([&] { return w.exists("thread-suggestion-series-stopped"); }));
+    EXPECT_FALSE(w.exists("thread-suggestion-stop-series"));
+    w.run([&] { w.main().open("#/settings/triage"); });
+    ASSERT_TRUE(w.until([&] { return w.exists("triage-resume-S"); }));
+    EXPECT_NE(label_text(w, "triage-stopped-S").find(u"API Portal"), std::u16string::npos);
+    ASSERT_TRUE(w.invoke("triage-resume-S"));
+    ASSERT_TRUE(w.until([&] { return !w.exists("triage-resume-S"); }));
+    EXPECT_TRUE(svc.status()["stopped_series"].empty());
+    window = nullptr;
+}

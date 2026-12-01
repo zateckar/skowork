@@ -2446,6 +2446,30 @@ void App::start_triage() {
             (void)agent->runtime().cancel(run->id, "no action needed");
     };
     te.archive_thread = [this, announced](const std::string& id) { return announced(id, inbox->store().set_archived(id, true)); };
+    // improve-item-preparation D5, D6.
+    te.set_archived = [this, announced](const std::string& id, bool on) { return announced(id, inbox->store().set_archived(id, on)); };
+    te.mark_read = [this, announced](const std::string& id) { return announced(id, inbox->store().set_unread(id, false)); };
+    te.user_touched = [this](const std::string& id) {
+        auto& run_store = agent->runtime().store();
+        for (const auto& r : agent->runtime().runs(id)) {
+            // A Run the user started (a message, Start work) or a question the user answered.
+            if (r.origin.kind == runtime::OriginKind::user_message && r.origin.ref != runtime::kPreparationOriginRef) return true;
+            for (const auto& a : run_store.actions_of_run(r.id))
+                if (!a.open() && jstr(a.resolution, "kind") == "answer") return true;
+        }
+        return false;
+    };
+    te.last_answer = [this](const std::string& id) {
+        auto& run_store = agent->runtime().store();
+        std::string best_at, answer;
+        for (const auto& r : agent->runtime().runs(id))
+            for (const auto& a : run_store.actions_of_run(r.id))
+                if (a.kind == "question" && !a.open() && jstr(a.resolution, "kind") == "answer" && a.resolved_at > best_at) {
+                    best_at = a.resolved_at;
+                    answer = jstr(a.resolution, "answer");
+                }
+        return answer;
+    };
     te.teams_replied = [this](const std::string& conversation_id, const std::string& message_id) {
         auto* t = teams_live.load();
         return t && t->enabled() && t->user_replied(conversation_id, message_id);

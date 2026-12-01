@@ -31,10 +31,10 @@ When the evidence does not establish an item's purpose, an automatic preparation
 - **THEN** the Thread shows what is known and a question with possible directions, and nothing else is produced
 
 ### Requirement: Series Preparation Preferences
-For a recurring series, preparation SHALL start from the help the user chose for its previous occurrence. After the user marks an occurrence as needing no action, the client SHALL ask once whether to stop preparing that series; when the user agrees, later occurrences SHALL still be triaged but not prepared, until the user resumes the series in the triage settings.
+For a recurring series, preparation SHALL be told the answer the user gave to the previous occurrence's preparation. The suggestion of a series occurrence SHALL offer to stop preparing that series; once stopped, later occurrences SHALL still be triaged but not prepared, until the user resumes the series in the triage settings.
 
 #### Scenario: Stopping a series
-- **WHEN** the user marks this week's "API Portal - status meeting" as needing no action and answers yes to stopping it
+- **WHEN** the user chooses Stop preparing this series on this week's "API Portal - status meeting"
 - **THEN** next week's occurrence gets a suggestion without a preparation Run, and the triage settings list the series with a way to resume it
 
 ### Requirement: Set-Aside Threads Leave The Inbox

@@ -39,6 +39,9 @@ std::optional<Risk> parse_risk(std::string_view s);
 // ---- Run origin -----------------------------------------------------------------------------------------------
 
 enum class OriginKind { user_message, trigger_occurrence, remote_task };
+// The origin ref of an automatic preparation Run (client/event-triage): until the user answers its question it gets
+// only reading tools and no App, browser or file tools (improve-item-preparation D3).
+inline constexpr const char* kPreparationOriginRef = "triage_prep";
 
 const char* to_string(OriginKind k);
 std::optional<OriginKind> parse_origin(std::string_view s);
