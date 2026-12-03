@@ -233,13 +233,11 @@ void AppServer::accept_loop(std::uintptr_t l) {
 void AppServer::serve(std::uintptr_t raw) {
     const SOCKET c = as_socket(raw);
     const auto finish = [&] {
-        {
-            const std::lock_guard lock(mx_);
-            std::erase(open_, raw);
-            ::closesocket(c);
-            --connections_;
-        }
-        idle_.notify_all();
+        const std::lock_guard lock(mx_);
+        std::erase(open_, raw);
+        ::closesocket(c);
+        --connections_;
+        idle_.notify_all();  // under the lock: once it is released stop() may return and the destructor free idle_
     };
     DWORD timeout = kHeadTimeoutMs;
     ::setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof timeout);

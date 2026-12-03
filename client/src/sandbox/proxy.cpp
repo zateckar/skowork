@@ -295,16 +295,14 @@ void EgressProxy::serve(std::uintptr_t client_raw) {
         open_sockets_.push_back(static_cast<std::uintptr_t>(s));
     };
     const auto finish = [&] {
-        {
-            const std::lock_guard lock(mx_);
-            for (SOCKET s : {client, upstream}) {
-                if (s == INVALID_SOCKET) continue;
-                std::erase(open_sockets_, static_cast<std::uintptr_t>(s));
-                ::closesocket(s);
-            }
-            --connections_;
+        const std::lock_guard lock(mx_);
+        for (SOCKET s : {client, upstream}) {
+            if (s == INVALID_SOCKET) continue;
+            std::erase(open_sockets_, static_cast<std::uintptr_t>(s));
+            ::closesocket(s);
         }
-        idle_.notify_all();
+        --connections_;
+        idle_.notify_all();  // under the lock: once it is released stop() may return and the destructor free idle_
     };
 
     DWORD timeout = kHeadTimeoutMs;
