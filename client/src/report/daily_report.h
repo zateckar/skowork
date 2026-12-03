@@ -18,7 +18,7 @@ namespace wb::report {
 struct Env {
     std::function<std::optional<std::string>(const std::string& key)> get;  // durable settings (AppStore)
     std::function<Status(const std::string& key, const std::string& value)> set;
-    std::function<std::optional<json>(const std::string& key)> policy;
+    PolicyLookup policy;
     std::function<long long()> now;                     // unix ms
     std::function<std::string()> language;              // the window's language: the report is written in it
     std::function<LocalTime(long long ms)> local;       // the local calendar time of a moment

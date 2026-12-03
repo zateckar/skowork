@@ -196,19 +196,12 @@ bool TeamsService::available() {
 bool TeamsService::enabled() { return available() && state("enabled") == "1"; }
 
 std::vector<std::string> TeamsService::excluded_conversations() {
-    std::vector<std::string> out;
-    if (auto j = parse_json(state("excluded", "[]")); j && j->is_array())
-        for (const auto& x : *j)
-            if (x.is_string()) out.push_back(x.get<std::string>());
-    return out;
+    return json_strings(parse_json(state("excluded", "[]")).value_or(json()));
 }
 
 std::vector<std::string> TeamsService::excluded_types() {
-    std::vector<std::string> out;
-    if (const auto v = env_.policy ? env_.policy("teams.excluded_types") : std::nullopt; v && v->is_array())
-        for (const auto& x : *v)
-            if (x.is_string()) out.push_back(x.get<std::string>());
-    return out;
+    const auto v = env_.policy ? env_.policy("teams.excluded_types") : std::nullopt;
+    return v ? json_strings(*v) : std::vector<std::string>{};
 }
 
 std::filesystem::path TeamsService::chosen_profile() {
@@ -443,13 +436,7 @@ Result<TeamsReport> TeamsService::sync_now() {
         const std::string type = type_of(conv);
         return std::find(types.begin(), types.end(), type) != types.end();
     };
-    const auto listed = [](const std::string& json_list) {
-        std::vector<std::string> out;
-        if (auto j = parse_json(json_list); j && j->is_array())
-            for (const auto& x : *j)
-                if (x.is_string()) out.push_back(x.get<std::string>());
-        return out;
-    };
+    const auto listed = [](const std::string& json_list) { return json_strings(parse_json(json_list).value_or(json())); };
 
     TeamsReport r;
     std::vector<TeamsEvent> events;

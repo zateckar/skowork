@@ -26,15 +26,6 @@ json strings_json(const std::vector<std::string>& v) {
     return a;
 }
 
-std::vector<std::string> strings_of(const std::string& text) {
-    std::vector<std::string> out;
-    const auto j = parse_json(text);
-    if (j && j->is_array())
-        for (const auto& x : *j)
-            if (x.is_string()) out.push_back(x.get<std::string>());
-    return out;
-}
-
 // Search terms as FTS5 prefix queries: letters and digits only, each term quoted.
 std::string fts_query(const std::string& q) {
     std::string out, term;
@@ -73,7 +64,7 @@ StoredMessage read_message(const Statement& s) {
     m.has_attachments = s.col_int(12) != 0;
     m.is_read = s.col_int(13) != 0;
     m.is_draft = s.col_int(14) != 0;
-    m.categories = strings_of(s.col_text(15));
+    m.categories = json_strings(parse_json(s.col_text(15)).value_or(json()));
     m.label = s.col_text(16);
     m.withheld = s.col_int(17) != 0;
     m.web_link = s.col_text(18);
@@ -104,7 +95,7 @@ StoredEvent read_event(const Statement& s) {
     e.show_as = s.col_text(15);
     e.sensitivity = s.col_text(16);
     e.masked = s.col_int(17) != 0;
-    e.categories = strings_of(s.col_text(18));
+    e.categories = json_strings(parse_json(s.col_text(18)).value_or(json()));
     e.label = s.col_text(19);
     e.withheld = s.col_int(20) != 0;
     e.web_link = s.col_text(21);

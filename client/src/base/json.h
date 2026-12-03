@@ -5,13 +5,18 @@
 #include <nlohmann/json.hpp>
 
 #include <climits>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace wb {
 
 using json = nlohmann::json;
+
+// Reads one policy key's value; nullopt when the key is not set (the policy engine owns the values).
+using PolicyLookup = std::function<std::optional<json>(const std::string& key)>;
 
 // Parses text; returns nullopt for malformed input (no exceptions for untrusted data).
 inline std::optional<json> parse_json(std::string_view text) {
@@ -58,6 +63,35 @@ inline const json* jobj(const json& j, const char* key) {
     if (!j.is_object()) return nullptr;
     const auto it = j.find(key);
     return it != j.end() && (it->is_object() || it->is_array()) ? &*it : nullptr;
+}
+
+// A JSON number as a double; fallback for a missing key or any other value.
+inline double jnum(const json& j, const char* key, double fallback = 0) {
+    if (!j.is_object()) return fallback;
+    const auto it = j.find(key);
+    return it != j.end() && it->is_number() ? it->get<double>() : fallback;
+}
+
+// The array under key, or nullptr when it is missing or not an array.
+inline const json* jarr(const json& j, const char* key) {
+    if (!j.is_object()) return nullptr;
+    const auto it = j.find(key);
+    return it != j.end() && it->is_array() ? &*it : nullptr;
+}
+
+// The string elements of an array, in order; other elements are skipped, and anything but an array gives none.
+inline std::vector<std::string> json_strings(const json& v) {
+    std::vector<std::string> out;
+    if (v.is_array())
+        for (const auto& x : v)
+            if (x.is_string()) out.push_back(x.get<std::string>());
+    return out;
+}
+
+// The string elements of the array under key (see json_strings).
+inline std::vector<std::string> jstrings(const json& j, const char* key) {
+    const json* a = jarr(j, key);
+    return a ? json_strings(*a) : std::vector<std::string>{};
 }
 
 }  // namespace wb

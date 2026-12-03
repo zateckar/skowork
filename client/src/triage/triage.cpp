@@ -31,14 +31,6 @@ std::string person(const mail::Person& p) {
     return p.address.empty() ? p.name : p.name + " <" + p.address + ">";
 }
 
-std::vector<std::string> strings_from(const std::string& text) {
-    std::vector<std::string> out;
-    if (const auto j = parse_json(text); j && j->is_array())
-        for (const auto& x : *j)
-            if (x.is_string()) out.push_back(x.get<std::string>());
-    return out;
-}
-
 constexpr const char* kNeutralTitle = "Withdrawn suggestion";
 
 }  // namespace
@@ -175,7 +167,7 @@ TriageService::Settings TriageService::settings() {
     s.enabled = get("enabled") == "1";
     s.calendar = get("calendar") == "1";
     s.teams = get("teams") == "1";
-    s.folders = strings_from(get("folders", "[\"inbox\"]"));
+    s.folders = json_strings(parse_json(get("folders", "[\"inbox\"]")).value_or(json()));
     s.responsibilities = get("responsibilities");
     s.auto_prepare = get("auto_prepare", "1") == "1";
     return s;

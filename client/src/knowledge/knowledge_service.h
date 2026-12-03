@@ -29,7 +29,7 @@
 
 namespace wb::knowledge {
 
-using PolicyLookup = std::function<std::optional<json>(const std::string& key)>;
+using wb::PolicyLookup;  // base/json.h
 
 // The knowledge policy (client/knowledge-graph; control-plane keys knowledge.*), read on every use.
 struct KnowledgeConfig {

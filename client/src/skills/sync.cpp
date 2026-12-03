@@ -24,14 +24,6 @@ bool is_digest(const std::string& d) {
     return d.size() == 64 && std::all_of(d.begin(), d.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
 
-std::vector<std::string> strings_of(const json* a) {
-    std::vector<std::string> out;
-    if (a && a->is_array())
-        for (const auto& x : *a)
-            if (x.is_string()) out.push_back(x.get<std::string>());
-    return out;
-}
-
 std::vector<std::string> installed_versions(const fs::path& name_dir) {
     std::vector<std::string> out;
     std::error_code ec;
@@ -309,7 +301,7 @@ Result<json> SkillSync::sync() {
             if (it->is_directory(ec)) names.push_back(it->path());
         for (const auto& nd : names) {
             const json rec = read_json_file(nd / utf8_path(pinned_of(nd)) / "install.json");
-            if (tier_allowed(tier, strings_of(rec.is_object() ? jobj(rec, "groups") : nullptr))) continue;
+            if (tier_allowed(tier, jstrings(rec, "groups"))) continue;
             fs::remove_all(nd, ec);
             report["removed"].push_back({{"tier", to_string(tier)}, {"name", path_utf8(nd.filename())}, {"reason", "not allowed by policy"}});
             changed = true;
@@ -320,7 +312,7 @@ Result<json> SkillSync::sync() {
     if (const json* skills = jobj(*list, "skills"); skills && skills->is_array())
         for (const auto& s : *skills) {
             Listed l{jstr(s, "name"), jstr(s, "version"), jstr(s, "scope"), jstr(s, "digest"), jstr(s, "signature"), jstr(s, "author"),
-                     strings_of(jobj(s, "groups"))};
+                     jstrings(s, "groups")};
             const auto tier = parse_tier(l.scope);
             const auto refused = [&](const std::string& why) {
                 report["refused"].push_back({{"name", l.name}, {"version", l.version}, {"scope", l.scope}, {"reason", why}});
@@ -415,7 +407,7 @@ Status SkillSync::update(Tier tier, const std::string& name) {
         target = jstr(*o, "version");
         if (!fs::is_directory(name_dir / utf8_path(target), ec)) {
             Listed l{name, target, to_string(tier), jstr(*o, "digest"), jstr(*o, "signature"), jstr(*o, "author"),
-                     strings_of(jobj(*o, "groups"))};
+                     jstrings(*o, "groups")};
             if (!is_digest(l.digest)) return make_error("invalid", "the offered update is malformed");
             if (Status s = install(l); !s) return s;
         }

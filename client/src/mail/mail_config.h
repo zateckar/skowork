@@ -57,7 +57,7 @@ struct MailConfig {
     [[nodiscard]] std::string scope_parameter() const;
 };
 
-using PolicyLookup = std::function<std::optional<json>(const std::string& key)>;
+using wb::PolicyLookup;  // base/json.h
 
 // Reads policy.mail.* (defaults as specified when a key is missing). `tool_permitted` says whether policy allows a tool at
 // all (scope selection). `dev_build`: SKOWORK_DEV_ENDPOINTS builds, which also accept loopback http hosts and mock auth.

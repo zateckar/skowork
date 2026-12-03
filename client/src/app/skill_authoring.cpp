@@ -19,9 +19,8 @@ skills::SkillSource source_of(const json& p) { return {jstr(p, "frontmatter"), j
 
 std::vector<std::string> strings_of(const json& p, const char* key) {
     std::vector<std::string> out;
-    if (const json* a = jobj(p, key); a && a->is_array())
-        for (const auto& x : *a)
-            if (x.is_string() && !trim(x.get<std::string>()).empty()) out.push_back(trim(x.get<std::string>()));
+    for (const auto& x : jstrings(p, key))
+        if (auto t = trim(x); !t.empty()) out.push_back(std::move(t));
     return out;
 }
 
