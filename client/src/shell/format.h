@@ -22,14 +22,18 @@ struct ScheduleWords {
 };
 ScheduleWords describe_schedule(std::string_view cron);
 
-// Binary sizes with Windows-style labels: 1536 -> "1.5 KB". `decimal` is the language's decimal separator.
-std::string format_bytes(double bytes, char decimal = '.');
-// Remaining time as a short phrase: "45 s", "12 min", "1 h 5 min"; rounds up to whole minutes above a minute.
-std::string format_duration(double seconds);
+// Binary sizes with the units of the window's language (common.size.*): 1536 -> "1.5 KB" ("1,5 kB" in Czech); one
+// decimal below 100 of a unit, none for bytes. `decimal` is the language's decimal separator.
+std::u16string format_bytes(double bytes, const ui::Strings& s, char decimal = '.');
+// Remaining time as a short phrase: "45 s", "12 min", "1 h 5 min"; rounds up to whole minutes above a minute. The units
+// are the bundle's common.duration.*.
+std::u16string format_duration(double seconds, const ui::Strings& s);
 // Elapsed time of a Run: "12 s", "3 min 5 s", "1 h 2 min".
-std::string format_elapsed(long long ms);
+std::u16string format_elapsed(long long ms, const ui::Strings& s);
 // How long a tool call took: one decimal under 10 s ("1.4 s"), else as format_elapsed. `decimal` is the separator.
-std::string format_call_time(long long ms, char decimal = '.');
+std::u16string format_call_time(long long ms, const ui::Strings& s, char decimal = '.');
+// A number of minutes with the short unit: "15 min".
+std::u16string format_minutes(long long minutes, const ui::Strings& s);
 // Whole percentages of `capacity` for the given parts and the free rest, which add up to 100 (largest remainder). A
 // total above the capacity leaves no free share. Empty when the capacity is not positive.
 std::vector<int> whole_shares(const std::vector<long long>& parts, long long capacity);

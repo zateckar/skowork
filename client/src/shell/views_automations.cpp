@@ -44,12 +44,12 @@ std::u16string conditions_text(Shell& s, const json& t) {
 }
 
 // The technical form of a schedule, for the tooltip.
-std::u16string conditions_detail(const json& t) {
+std::u16string conditions_detail(Shell& s, const json& t) {
     const json c = t.contains("conditions") ? t["conditions"] : json::object();
     if (jstr(t, "kind") != "schedule") return {};
     const std::string zone = jstr(c, "time_zone");
-    const std::string what = c.contains("interval_minutes") ? std::to_string(jint(c, "interval_minutes")) + " min" : jstr(c, "cron");
-    return u16(what + (zone.empty() ? std::string() : " (" + zone + ")"));
+    const std::u16string what = c.contains("interval_minutes") ? format_minutes(jint(c, "interval_minutes"), s.ui().strings) : u16(jstr(c, "cron"));
+    return what + (zone.empty() ? std::u16string() : u16(" (" + zone + ")"));
 }
 
 // A time the scheduler sends as epoch ms (`at_key`), in the window's format; the scheduler's text otherwise (D1).
@@ -130,7 +130,7 @@ void PagePane::build_automations(Node& c) {
                 item->emplace<ui::Label>(shell_.ui(), s, TextStyle::caption, Paint::text_secondary, true, cid);
             };
             caption(conditions_text(shell_, t), "automation-conditions-" + id);
-            if (Node* last_caption = item->children().back().get(); !conditions_detail(t).empty()) last_caption->help = conditions_detail(t);
+            if (Node* last_caption = item->children().back().get(); !conditions_detail(shell_, t).empty()) last_caption->help = conditions_detail(shell_, t);
             if (!disabled.empty())
                 caption(shell_.t("settings.automations.disabled", {{"reason", u16(disabled)}}), "automation-disabled-" + id);
             else if (active && !jstr(t, "next_fire_text").empty())

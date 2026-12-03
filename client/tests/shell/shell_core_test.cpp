@@ -772,20 +772,32 @@ TEST(ShellFormat, PercentSnippetsAndAboutText) {
 }
 
 TEST(ShellFormat, SizesDurationsAndRelativeTimes) {
-    EXPECT_EQ(format_bytes(1536), "1.5 KB");
-    EXPECT_EQ(format_bytes(1536, ','), "1,5 KB");
-    EXPECT_EQ(format_bytes(512), "512 B");
-    EXPECT_EQ(format_bytes(200.0 * 1024 * 1024), "200 MB");
-    EXPECT_EQ(format_duration(45), "45 s");
-    EXPECT_EQ(format_duration(61), "2 min");
-    EXPECT_EQ(format_duration(3900), "1 h 5 min");
-    EXPECT_EQ(format_elapsed(185000), "3 min 5 s");
-    EXPECT_EQ(format_elapsed(3720000), "1 h 2 min");
-    EXPECT_EQ(format_call_time(1440), "1.4 s");
-    EXPECT_EQ(format_call_time(1440, ','), "1,4 s");
-    EXPECT_EQ(format_call_time(30), "0.0 s");
-    EXPECT_EQ(format_call_time(9940), "9.9 s");
-    EXPECT_EQ(format_call_time(12000), "12 s");
+    {
+        const ui::Strings en = ui::load_bundle("en"), cs = ui::load_bundle("cs"), de = ui::load_bundle("de");
+        EXPECT_EQ(format_bytes(1536, en), u"1.5 KB");
+        EXPECT_EQ(format_bytes(1536, de, ','), u"1,5 KB");
+        EXPECT_EQ(format_bytes(1536, cs, ','), u"1,5 kB");  // the Czech unit symbol
+        EXPECT_EQ(format_bytes(512, en), u"512 B");
+        EXPECT_EQ(format_bytes(200.0 * 1024 * 1024, en), u"200 MB");
+        EXPECT_EQ(format_bytes(3.0 * 1024 * 1024 * 1024, cs, ','), u"3,0 GB");
+        EXPECT_EQ(format_duration(45, en), u"45 s");
+        EXPECT_EQ(format_duration(61, en), u"2 min");
+        EXPECT_EQ(format_duration(3900, en), u"1 h 5 min");
+        EXPECT_EQ(format_elapsed(185000, en), u"3 min 5 s");
+        EXPECT_EQ(format_elapsed(3720000, en), u"1 h 2 min");
+        EXPECT_EQ(format_call_time(1440, en), u"1.4 s");
+        EXPECT_EQ(format_call_time(1440, en, ','), u"1,4 s");
+        EXPECT_EQ(format_call_time(30, en), u"0.0 s");
+        EXPECT_EQ(format_call_time(9940, en), u"9.9 s");
+        EXPECT_EQ(format_call_time(12000, en), u"12 s");
+        EXPECT_EQ(format_minutes(15, en), u"15 min");
+        // The short units read the same in every language.
+        for (const ui::Strings* s : {&cs, &de}) {
+            EXPECT_EQ(format_duration(3900, *s), u"1 h 5 min");
+            EXPECT_EQ(format_elapsed(185000, *s), u"3 min 5 s");
+            EXPECT_EQ(format_call_time(1440, *s, ','), u"1,4 s");
+        }
+    }
     // Context shares add up to 100 with the free rest (Status Bar context breakdown).
     EXPECT_EQ(whole_shares({40, 120, 460}, 1000), (std::vector<int>{4, 12, 46, 38}));
     EXPECT_EQ(whole_shares({1, 1, 1}, 3), (std::vector<int>{34, 33, 33, 0}));

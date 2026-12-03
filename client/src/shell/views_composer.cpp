@@ -324,7 +324,7 @@ void ComposerView::rebuild_attachments() {
         const std::u16string name16 = ui::to_utf16(a.name);
         auto* chip = attachments_->emplace<ui::Box>("attachment-" + a.id, Paint::surface, 12, Paint::border);
         chip->role = ui::Role::list_item;
-        chip->name = name16 + u", " + ui::to_utf16(format_bytes(static_cast<double>(a.size), shell_.decimal()));
+        chip->name = name16 + u", " + format_bytes(static_cast<double>(a.size), shell_.ui().strings, shell_.decimal());
         chip->axis = ui::Axis::row;
         chip->width = Sizing::fit;
         chip->gap = 6;

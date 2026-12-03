@@ -1053,9 +1053,9 @@ std::unique_ptr<Node> FeedView::build(const FeedItem& it, Slot& slot) {
         // "Thinking · 8 s" while it streams, "Thought for 8 s" once stored with its duration (Streaming Thread Feed).
         std::u16string title = shell_.t(it.streaming ? "feed.thinking" : "feed.reasoning");
         if (it.streaming && it.elapsed_ms >= 1000)
-            title = shell_.t("feed.thinking_for", {{"time", ui::to_utf16(format_elapsed(it.elapsed_ms))}});
+            title = shell_.t("feed.thinking_for", {{"time", format_elapsed(it.elapsed_ms, shell_.ui().strings)}});
         else if (!it.streaming && it.duration_ms >= 1000)
-            title = shell_.t("feed.thought_for", {{"time", ui::to_utf16(format_elapsed(it.duration_ms))}});
+            title = shell_.t("feed.thought_for", {{"time", format_elapsed(it.duration_ms, shell_.ui().strings)}});
         auto card = std::make_unique<ui::Card>(u, id_of("reasoning-", it.key), title, true, expanded_.contains(key));
         card->background = Paint::none;
         card->on_expand = [this, key](bool on) {
@@ -1091,7 +1091,7 @@ std::unique_ptr<Node> FeedView::build(const FeedItem& it, Slot& slot) {
                                               id_of("tool-edited-", it.key));
         // How long the call took, or has been running (Streaming Thread Feed).
         const long long took = it.result ? it.duration_ms : it.elapsed_ms;
-        const std::u16string time = took >= 0 ? ui::to_utf16(format_call_time(took, shell_.decimal())) : std::u16string();
+        const std::u16string time = took >= 0 ? format_call_time(took, shell_.ui().strings, shell_.decimal()) : std::u16string();
         if (!time.empty()) {
             auto* tl = card->header().emplace<ui::Label>(u, time, TextStyle::caption, Paint::text_secondary, false, id_of("tool-time-", it.key));
             tl->role = ui::Role::none;

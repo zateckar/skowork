@@ -495,7 +495,7 @@ void RailPane::rebuild() {
                     state += u" · " + shell_.t("feed.working_tools", {{"count", ui::to_utf16(std::to_string(re.active_tools))}});
                 else if (re.model_active)
                     state += u" · " + shell_.t("feed.working_model");
-                const std::u16string elapsed = ui::to_utf16(format_elapsed(re.duration_ms));
+                const std::u16string elapsed = format_elapsed(re.duration_ms, shell_.ui().strings);
                 entry->header().emplace<ui::Label>(shell_.ui(), state + u" · " + elapsed, TextStyle::caption, Paint::text_secondary,
                                                    false, eid + "-state");
                 // The header's name is what a screen reader reads for the collapsed entry.

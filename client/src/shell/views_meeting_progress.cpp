@@ -64,7 +64,7 @@ void ThreadPane::rebuild_meeting_facts() {
         facts = shell_.t(std::string("calendar.weekday.") + std::to_string(s.tm_wday)) + u" " + ui::to_utf16(day) + u", " + hhmm(s);
         if (end > start) {
             facts += u"–" + hhmm(local_tm(end));
-            facts += u" (" + ui::to_utf16(format_elapsed(((end - start) / 60'000) * 60'000)) + u")";
+            facts += u" (" + format_elapsed(((end - start) / 60'000) * 60'000, shell_.ui().strings) + u")";
         }
     }
     std::vector<std::string> names;

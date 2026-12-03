@@ -8,6 +8,7 @@
 // readers opened from one another.
 #include "base/strings.h"
 #include "platform/win.h"
+#include "shell/format.h"
 #include "shell/shell.h"
 #include "shell/widgets.h"
 #include "ui/text16.h"
@@ -270,11 +271,7 @@ ui::Button* KnowledgeView::button(Node& parent, const std::string& id, const std
 }
 
 std::u16string KnowledgeView::size_text(long long n) {
-    if (n < 1024) return shell_.t("knowledge.bytes", {{"n", u16(std::to_string(n))}});
-    if (n < 1024 * 1024) return shell_.t("knowledge.kb", {{"n", u16(std::to_string((n + 512) / 1024))}});
-    const long long tenths = (n * 10 + 512 * 1024) / (1024 * 1024);
-    std::u16string v = u16(std::to_string(tenths / 10)) + std::u16string(1, static_cast<char16_t>(shell_.decimal())) + u16(std::to_string(tenths % 10));
-    return shell_.t("knowledge.mb", {{"n", v}});
+    return format_bytes(static_cast<double>(n), shell_.ui().strings, shell_.decimal());
 }
 
 // ---- data ----------------------------------------------------------------------------------------------------------

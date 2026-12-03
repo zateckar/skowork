@@ -129,7 +129,7 @@ void PagePane::build_apps() {
             const std::string used = jstr(a, "last_used");
             const std::u16string when = used.empty() ? shell_.t("apps.never")
                                                      : format_relative(used, shell_.now(), shell_.ui().strings, [this](long long ms) { return shell_.day(ms); });
-            text(*item, shell_.t("apps.meta", {{"size", u16(format_bytes(static_cast<double>(jint(a, "size")), decimal))}, {"when", when}}),
+            text(*item, shell_.t("apps.meta", {{"size", format_bytes(static_cast<double>(jint(a, "size")), shell_.ui().strings, decimal)}, {"when", when}}),
                  Paint::text_secondary, "app-meta-" + id);
             if (const std::string p = jstr(a, "problem"); !p.empty()) text(*item, u16(p), Paint::warning, "app-problem-" + id);
             auto* actions = item->emplace<Node>();

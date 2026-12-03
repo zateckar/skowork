@@ -483,7 +483,7 @@ void PagePane::build_status() {
     const bool paused = until > now_s;
     text(*b,
          paused ? shell_.t("status.background.paused",
-                           {{"until", shell_.clock(until)}, {"remaining", u16(format_duration(static_cast<double>(until - now_s)))}})
+                           {{"until", shell_.clock(until)}, {"remaining", format_duration(static_cast<double>(until - now_s), shell_.ui().strings)}})
                 : shell_.t("status.background.running"),
          paused ? Paint::warning : Paint::text, "status-background-state");
     auto* pause = b->emplace<Node>("status-pause");
@@ -542,13 +542,13 @@ void PagePane::build_status() {
         const double total = static_cast<double>(jint(usage_, "total")), max = static_cast<double>(jint(usage_, "max"));
         const char d = shell_.decimal();
         const double used = max > 0 ? total / max : 0;
-        const std::u16string line = max > 0 ? shell_.t("status.storage.used", {{"used", u16(format_bytes(total, d))}, {"max", u16(format_bytes(max, d))}}) +
+        const std::u16string line = max > 0 ? shell_.t("status.storage.used", {{"used", format_bytes(total, shell_.ui().strings, d)}, {"max", format_bytes(max, shell_.ui().strings, d)}}) +
                                                   u" (" + u16(format_percent(used, d)) + u")"
-                                            : u16(format_bytes(total, d));
+                                            : format_bytes(total, shell_.ui().strings, d);
         text(*sc, line, Paint::text, "status-storage-used");
         if (max > 0) {
             auto* bar = sc->emplace<UsageBar>(usage_segments(usage_["categories"], max), used >= 0.9);
-            bar->name = shell_.t("status.storage.bar_label", {{"used", u16(format_bytes(total, d))}, {"max", u16(format_bytes(max, d))},
+            bar->name = shell_.t("status.storage.bar_label", {{"used", format_bytes(total, shell_.ui().strings, d)}, {"max", format_bytes(max, shell_.ui().strings, d)},
                                                              {"pct", u16(format_percent(used, d))}});
         }
         if (used >= 0.9) text(*sc, shell_.t("status.storage.nearly_full"), Paint::warning, "status-storage-nearly-full");
@@ -562,7 +562,7 @@ void PagePane::build_status() {
             for (const UsageSegment& g : segs) {
                 const std::string key = "status.storage.category." + g.name;
                 row(*list, "status-storage-" + g.name, shell_.ui().strings.has(key) ? shell_.t(key) : u16(g.name),
-                    u16(format_bytes(static_cast<double>(g.bytes), d)));
+                    format_bytes(static_cast<double>(g.bytes), shell_.ui().strings, d));
             }
             for (const auto& item : list->children()) item->role = ui::Role::list_item;
         }
@@ -1403,7 +1403,7 @@ void PagePane::build_telemetry() {
             const char d = shell_.decimal();
             std::u16string detail = shell_.t("telemetry.crashes.detail", {{"code", u16(jstr(sum, "exception_code"))},
                                                                           {"module", u16(jstr(sum, "module"))},
-                                                                          {"size", u16(format_bytes(static_cast<double>(jint(cr, "size")), d))}});
+                                                                          {"size", format_bytes(static_cast<double>(jint(cr, "size")), shell_.ui().strings, d)}});
             item->emplace<ui::Label>(shell_.ui(), detail, TextStyle::caption, Paint::text_secondary, true, "telemetry-crash-detail-" + id)->role = ui::Role::none;
             std::string modules;
             if (sum.contains("modules") && sum["modules"].is_array())
