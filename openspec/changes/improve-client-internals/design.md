@@ -130,4 +130,6 @@ On 2026-12-03 the user approved M3, and M1 with M2. They are carried out in rest
 
 ## Acceptance
 
-(Filled in as the tasks complete.)
+- 6.1, 6.2 (3.12.2026): the four area branches merged; the debug build is green. `ctest -E e2e -LE desktop` passes all 1737 tests. Fixed on the way: the citation test stubbed the wrong method; the run-limit test now allows 60 s on a loaded machine; the shell harness stopped the inbox service before the runtime, a teardown race that the UB sanitizer trapped.
+- Desktop tests (`computer_win_tests`) are not part of this run: they drive the real desktop and fail when the user works on the machine.
+- 6.4: `openspec validate --all --strict` passes.

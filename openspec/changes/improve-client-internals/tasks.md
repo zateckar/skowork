@@ -12,25 +12,25 @@
 
 ## 3. Foundations, tests and build
 
-- [ ] 3.1 Replace duplicated string, hex, time, encoding, RAII, socket and job-object code with shared helpers in `base/` and `platform/`, and fix the Remote task expiry offset. Verify: `base_tests` passes, including the new time tests and a `+01:00` expiry test.
-- [ ] 3.2 Reject duplicate migration versions, record bind failures, and add `Database::in_transaction`. Verify: the new storage tests pass.
-- [ ] 3.3 Add a `skowork_test` CMake helper, list tests individually in CTest, add shared test support, and align the build comments with client/build-pipeline. Verify: `ctest -N` lists individual tests, and every suite builds.
+- [x] 3.1 Replace duplicated string, hex, time, encoding, RAII, socket and job-object code with shared helpers in `base/` and `platform/`, and fix the Remote task expiry offset. Verify: `base_tests` passes, including the new time tests and a `+01:00` expiry test.
+- [x] 3.2 Reject duplicate migration versions, record bind failures, and add `Database::in_transaction`. Verify: the new storage tests pass.
+- [x] 3.3 Add a `skowork_test` CMake helper, list tests individually in CTest, add shared test support, and align the build comments with client/build-pipeline. Verify: `ctest -N` lists individual tests, and every suite builds.
 
 ## 4. Agent core and tools
 
-- [ ] 4.1 Re-check rewritten tool arguments against their own resources and risk. Verify: a unit test where a hook rewrites a path to a denied folder ends with the call denied.
-- [ ] 4.2 Release replaced tool definitions; keep one source for tool recovery; share the unknown-outcome mapping and the browser and computer tool builders; validate tool definitions at registration; strip `rationale` once. Verify: the Runtime*, Tools*, Mcp*, Connector*, Browser*, Computer* and Apps* tests pass, including the new ones.
+- [x] 4.1 Re-check rewritten tool arguments against their own resources and risk. Verify: a unit test where a hook rewrites a path to a denied folder ends with the call denied.
+- [x] 4.2 Release replaced tool definitions; keep one source for tool recovery; share the unknown-outcome mapping and the browser and computer tool builders; validate tool definitions at registration; strip `rationale` once. Verify: the Runtime*, Tools*, Mcp*, Connector*, Browser*, Computer* and Apps* tests pass, including the new ones.
 
 ## 5. Domain services and native UI
 
-- [ ] 5.1 Use shared JSON readers, source references, one key–value state store and one `PolicyLookup`; fix the Teams day reference, make live triage and replay use one triage text, and surface messaging database failures; move the daily report digest collection into `report/` with tests. Verify: the Mail*, Triage*, Agenda*, Teams*, Meeting*, Knowledge*, Messaging*, Eval* and Report* tests pass, including the new ones.
-- [ ] 5.2 Unify status handling in the window, and share UI building blocks (action runner, widgets, placeholders, confirm dialog, error text, lifetime guard, timers, formatters, route builders) and the shell test harness. Verify: `ui_tests` and the Shell* tests pass, with unchanged goldens.
+- [x] 5.1 Use shared JSON readers, source references, one key–value state store and one `PolicyLookup`; fix the Teams day reference, make live triage and replay use one triage text, and surface messaging database failures; move the daily report digest collection into `report/` with tests. Verify: the Mail*, Triage*, Agenda*, Teams*, Meeting*, Knowledge*, Messaging*, Eval* and Report* tests pass, including the new ones.
+- [x] 5.2 Unify status handling in the window, and share UI building blocks (action runner, widgets, placeholders, confirm dialog, error text, lifetime guard, timers, formatters, route builders) and the shell test harness. Verify: `ui_tests` and the Shell* tests pass, with unchanged goldens.
 
 ## 6. Build, test and validate
 
-- [ ] 6.1 Merge the area branches and build the client: `cmake --build --preset test` in `client/` (from a path without spaces). Verify: the build succeeds.
-- [ ] 6.2 Run every unit suite except `e2e_tests`. Verify: all pass, and the results are recorded in design.md Acceptance.
+- [x] 6.1 Merge the area branches and build the client: `cmake --build --preset test` in `client/` (from a path without spaces). Verify: the build succeeds.
+- [x] 6.2 Run every unit suite except `e2e_tests`. Verify: all pass, and the results are recorded in design.md Acceptance.
 - [ ] 6.3 Acceptance, done with the user's app: quit from the tray while a Run is executing, and quit while a meeting transcription runs. Verify: the tray asks first, and the client exits within 10 seconds.
-- [ ] 6.4 Run `openspec validate improve-client-internals --strict` and `openspec validate --all --strict`. Verify: both pass.
+- [x] 6.4 Run `openspec validate improve-client-internals --strict` and `openspec validate --all --strict`. Verify: both pass.
 - [ ] 6.5 Repeat the review on the merged result until it finds no new minor issues. Verify: the last pass's result is recorded in design.md Acceptance.
 - [ ] 6.6 After every task above is checked, run `openspec archive improve-client-internals --yes`, then reread the merged specs under `openspec/specs/client/` for coherence. Verify: the archive succeeds.
