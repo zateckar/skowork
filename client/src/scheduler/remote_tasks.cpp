@@ -2,6 +2,7 @@
 
 #include "base/encoding.h"
 #include "base/strings.h"
+#include "base/time.h"
 #include "platform/log.h"
 
 #include <algorithm>
@@ -105,22 +106,8 @@ void RemoteTasks::on_remote_task(long long push_id, const json& payload) {
         return;
     }
     const long long now = env_.clock->unix_millis();
-    long long expires = 0;
-    {
-        // expires_at is an ISO timestamp; the push's own expiry bounds it anyway.
-        const std::string at = jstr(payload, "expires_at");
-        std::tm tm{};
-        int y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0;
-        if (std::sscanf(at.c_str(), "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &s) == 6) {
-            tm.tm_year = y - 1900;
-            tm.tm_mon = mo - 1;
-            tm.tm_mday = d;
-            tm.tm_hour = h;
-            tm.tm_min = mi;
-            tm.tm_sec = s;
-            expires = static_cast<long long>(_mkgmtime(&tm)) * 1000;
-        }
-    }
+    // expires_at is an ISO timestamp, with its UTC offset honoured; the push's own expiry bounds it anyway.
+    const long long expires = parse_iso8601_ms(jstr(payload, "expires_at")).value_or(0);
     bool inserted = false;
     {
         const std::lock_guard lock(mx_);
