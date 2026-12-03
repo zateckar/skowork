@@ -4802,6 +4802,71 @@ TEST(KnowledgeTeams, ConversationDaysAreIndexedAndRemovedWithTheirConversation) 
     kg.idle();
     EXPECT_FALSE(kg.svc->store().item("teams", day));
 }
+
+// A fact decision on a Teams conversation day names the conversation ("teams:<conversation>", the reference the item
+// cites), never the day as if it were a message ("teams:<conversation>/<YYYY-MM-DD>" matched nothing).
+TEST(KnowledgeTeams, FactDecisionsOnAConversationDayNameTheConversation) {
+    MailDb tdb;
+    eval::DecisionLog log(tdb.store->db());
+    const long long now = unix_millis_now();
+    teams::Extraction cache;
+    cache.user_mri = "8:orgid:me";
+    cache.profiles = {{"8:orgid:petra", "Petra Malá", "petra@example.com"}};
+    cache.conversations = {{"19:falcon@thread.v2", "group", "Project Falcon", now}};
+    teams::TeamsMessage m;
+    m.id = "1";
+    m.conversation_id = "19:falcon@thread.v2";
+    m.sender_mri = "8:orgid:petra";
+    m.sender_name = "Petra Malá";
+    m.text = "Jana Nováková leads Phoenix from Monday.";
+    m.at_ms = now - 60'000;
+    m.version = "1";
+    cache.messages.push_back(m);
+    teams::TeamsEnv te;
+    te.db = &tdb.store->db();
+    te.clock = &system_clock();
+    te.background = false;
+    te.read = [&](const std::filesystem::path&) -> Result<teams::Extraction> { return cache; };
+    teams::TeamsService ts(std::move(te));
+    ASSERT_TRUE(ts.configure({{"enabled", true}}));
+    ASSERT_TRUE(ts.sync_now());
+
+    Kg kg({{"knowledge.directory_enrichment", "off"}});
+    kg.svc.reset();
+    {
+        MigrationOutcome o;
+        auto db = open_kg_database(kg.file, *kg.key, o);
+        ASSERT_TRUE(db);
+        KnowledgeEnv e;
+        e.clock = &system_clock();
+        e.decisions = &log;
+        e.policy = [](const std::string& k) -> std::optional<json> {
+            if (k == "knowledge.directory_enrichment") return json("off");
+            return std::nullopt;
+        };
+        e.index = [](const std::string& method, const json& p) { return index_request(method, p); };
+        e.embed = [&kg](const std::vector<std::string>& t, const model::RequestContext& c) { return kg.gw.embed(t, c); };
+        e.chat = [&kg](const model::ChatRequest& r) { return kg.gw.chat(r); };
+        e.mail_item = [&ts](const std::string& kind, const std::string& id) -> std::optional<json> {
+            return kind == "teams" ? ts.knowledge_item(id) : std::nullopt;
+        };
+        e.mail_ids = [&ts](const std::string& kind) { return kind == "teams" ? ts.knowledge_ids() : std::vector<std::string>{}; };
+        e.background = false;
+        kg.svc = std::make_unique<KnowledgeService>(std::move(e), std::make_unique<KgStore>(std::move(*db)));
+    }
+    kg.svc->sweep_now();
+    kg.idle();
+    auto& store = kg.svc->store();
+    const auto people = store.find_entities("Jana Nováková", 1);
+    ASSERT_EQ(people.size(), 1u);
+    const auto rel = store.relations_of(people[0].id, 10);
+    ASSERT_EQ(rel.size(), 1u);
+    ASSERT_TRUE(kg.svc->set_fact_importance(rel[0].id, "high"));
+    const auto entries = log.for_item(teams_ref("19:falcon@thread.v2"));
+    ASSERT_EQ(entries.size(), 1u);
+    EXPECT_EQ(entries[0].kind, "importance");
+    EXPECT_EQ(log.between(0, now + 86'400'000).size(), 1u);
+}
 // ==== add-knowledge-sharing ===============================================================================================
 
 // control-plane/team-knowledge in process, with the contract of control-plane/test/team-knowledge.test.ts: publication

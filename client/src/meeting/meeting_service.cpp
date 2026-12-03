@@ -894,7 +894,7 @@ Status MeetingService::transcribe_again(const std::string& meeting_id, const std
         if (m->audio_deleted || m->audio_dir.empty()) return make_error("no_audio", "The audio of this meeting is no longer kept.");
         if (m->state != "done" && m->state != "failed" && m->state != "unsupported")
             return make_error("busy", "The meeting is still being recorded or transcribed.");
-        log_decision("transcribe_again", eval::item_ref_meeting(meeting_id), eval::item_ref_meeting(meeting_id),
+        log_decision("transcribe_again", meeting_ref(meeting_id), meeting_ref(meeting_id),
                      {{"language", m->language}}, {{"language", l}});
         m->language = l;
         m->segments = json::array();
@@ -1106,7 +1106,7 @@ Status MeetingService::rename_speaker(const std::string& meeting_id, const std::
         m->speakers[speaker] = n;
         m->speaker_meta[speaker] = SpeakerMeta{"user", now()};
         (void)store_->put(*m);
-        log_decision("speaker_rename", eval::item_ref_meeting(meeting_id), eval::item_ref_meeting(meeting_id) + "/" + speaker,
+        log_decision("speaker_rename", meeting_ref(meeting_id), meeting_ref(meeting_id) + "/" + speaker,
                      {{"name", before}}, {{"name", n}});
         // The knowledge item is re-indexed with the new name, which re-links its mentions.
         if (env_.knowledge && (m->state == "done" || m->state == "summarizing"))
@@ -1173,7 +1173,7 @@ Status MeetingService::forget(const std::string& meeting_id) {
         if (capture_ && capture_->meeting_id == meeting_id) finish_capture(true, "forgotten");
         delete_audio(*m);
         (void)store_->remove(meeting_id);
-        if (env_.decisions) (void)env_.decisions->forget_item(eval::item_ref_meeting(meeting_id));
+        if (env_.decisions) (void)env_.decisions->forget_item(meeting_ref(meeting_id));
     }
     if (env_.knowledge_removed) env_.knowledge_removed(meeting_id);
     notify();

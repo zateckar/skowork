@@ -1,6 +1,7 @@
 #include "triage/triage.h"
 
 #include "base/encoding.h"
+#include "base/source_ref.h"
 #include "base/strings.h"
 #include "mail/mail_sync.h"
 #include "platform/crypto.h"
@@ -162,9 +163,9 @@ TriageService::Settings TriageService::settings() {
 // ---- eligibility and source content ----------------------------------------------------------------------------------
 
 std::optional<TriageChat> TriageService::chat(const std::string& item_id) {
-    const size_t bar = item_id.rfind('|');
-    if (bar == std::string::npos || !env_.teams) return std::nullopt;
-    return env_.teams(item_id.substr(0, bar), item_id.substr(bar + 1));
+    const auto id = split_teams_item_id(item_id);
+    if (!id || !env_.teams) return std::nullopt;
+    return env_.teams(id->conversation, id->part);
 }
 
 bool TriageService::exists(const std::string& scope, const std::string& item_id) {
@@ -481,7 +482,7 @@ Status TriageService::take_in(const std::vector<mail::PageChange>& changes) {
 Status TriageService::take_in_teams(const std::string& kind, const std::string& conversation_id, const std::string& message_id) {
     mail::PageChange c;
     c.scope = "teams";
-    c.id = conversation_id + "|" + message_id;
+    c.id = teams_item_id(conversation_id, message_id);
     c.removed = kind == "teams.deleted";
     c.fresh = true;  // the Teams service publishes no events for its backfill (Teams Backfill Without Events)
     const std::lock_guard lock(env_.db->mutex());
@@ -981,7 +982,7 @@ bool TriageService::step() {
                 if (next == "open" && suggestion != "open" && r.scope == "mail")
                     if (const auto m = env_.mail->message(r.id); m && env_.mail->user_replied(m->conversation_id, m->received_at)) next = "replied";
                 if (next == "open" && suggestion != "open" && r.scope == "teams" && env_.teams_replied)
-                    if (const size_t bar = r.id.rfind('|'); bar != std::string::npos && env_.teams_replied(r.id.substr(0, bar), r.id.substr(bar + 1)))
+                    if (const auto id = split_teams_item_id(r.id); id && env_.teams_replied(id->conversation, id->part))
                         next = "replied";
             } else if (info) {
                 // For information: no Thread; kept for the Daily report (D3). An earlier open Thread is withdrawn.
@@ -1418,10 +1419,10 @@ void TriageService::log_decision(const std::string& thread_id, const std::string
     d.step = "triage";
     d.kind = kind;
     if (scope == "teams") {
-        const auto bar = item.find('|');
-        d.item_ref = eval::item_ref_teams(item.substr(0, bar), bar == std::string::npos ? std::string{} : item.substr(bar + 1));
+        const auto id = split_teams_item_id(item);
+        d.item_ref = id ? teams_ref(id->conversation, id->part) : teams_ref(item);
     } else {
-        d.item_ref = scope == "calendar" ? eval::item_ref_calendar(item) : eval::item_ref_mail(item);
+        d.item_ref = scope == "calendar" ? calendar_ref(item) : mail_ref(item);
     }
     d.result_ref = "triage:" + scope + "/" + item;
     d.before = {{"outcome", q.col_text(4)}, {"action", q.col_text(2)}, {"category", q.col_text(3)}, {"suggestion", before_suggestion}};

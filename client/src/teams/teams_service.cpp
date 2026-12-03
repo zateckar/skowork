@@ -690,13 +690,13 @@ std::string TeamsService::day_id(const std::string& conversation_id, long long a
     localtime_s(&local, &t);
     char buf[16];
     std::snprintf(buf, sizeof buf, "%04d-%02d-%02d", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
-    return conversation_id + "|" + buf;
+    return teams_item_id(conversation_id, buf);
 }
 
 std::optional<json> TeamsService::knowledge_item(const std::string& id) {
-    const size_t bar = id.rfind('|');
-    if (bar == std::string::npos || id.size() - bar - 1 != 10) return std::nullopt;
-    const std::string conv = id.substr(0, bar), date = id.substr(bar + 1);
+    const auto parts = split_teams_item_id(id);
+    if (!parts || parts->part.size() != 10) return std::nullopt;
+    const std::string conv = parts->conversation, date = parts->part;
     std::tm tm{};
     if (std::sscanf(date.c_str(), "%4d-%2d-%2d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) != 3) return std::nullopt;
     tm.tm_year -= 1900;
