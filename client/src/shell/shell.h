@@ -62,7 +62,7 @@ public:
         return ui().strings.count(key, n, std::move(params));
     }
     long long now() const;
-    char decimal() const { return language_ == "cs" || language_ == "de" ? ',' : '.'; }  // the language's separator
+    char decimal();  // the decimal separator of the window's language, from the same source as number()
 
     // --- navigation
     void navigate(const std::string& hash);  // unknown routes go to the Inbox

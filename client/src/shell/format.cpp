@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "shell/model.h"
+#include "ui/text16.h"
 
 namespace wb::shell {
 
@@ -92,6 +93,58 @@ std::u16string format_relative(const std::string& iso, long long now_ms, const u
         return days <= 1 ? s.get("time.yesterday") : s.count("time.days_ago", days);
     }
     return date ? date(*at) : std::u16string{};
+}
+
+std::u16string format_hh_mm(const LocalTime& t) {
+    char buf[8];
+    std::snprintf(buf, sizeof buf, "%02u:%02u", static_cast<unsigned>(t.hour) % 24, static_cast<unsigned>(t.minute) % 60);
+    return ui::to_utf16(buf);
+}
+
+std::u16string format_d_m_y(const LocalTime& t) {
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "%u.%u.%u", static_cast<unsigned>(t.day) % 32, static_cast<unsigned>(t.month) % 13,
+                  static_cast<unsigned>(t.year) % 10000);
+    return ui::to_utf16(buf);
+}
+
+std::u16string format_clock(long long unix_ms, const ToLocalTime& local) {
+    const auto t = local(unix_ms);
+    return t ? format_hh_mm(*t) : u"\u2014";
+}
+
+std::u16string format_day(long long unix_ms, const ToLocalTime& local) {
+    const auto t = local(unix_ms);
+    return t ? format_d_m_y(*t) : std::u16string();
+}
+
+std::u16string format_moment(long long unix_ms, long long now_ms, const ToLocalTime& local) {
+    const auto t = local(unix_ms);
+    if (!t) return {};
+    const auto now = local(now_ms);
+    if (now && now->year == t->year && now->month == t->month && now->day == t->day) return format_hh_mm(*t);
+    return format_d_m_y(*t) + u" " + format_hh_mm(*t);
+}
+
+std::u16string format_date_of(const std::string& iso, const ToLocalTime& local) {
+    if (iso.size() == 10 && iso[4] == '-' && iso[7] == '-') {
+        LocalTime t;
+        try {
+            t.year = std::stoi(iso.substr(0, 4));
+            t.month = std::stoi(iso.substr(5, 2));
+            t.day = std::stoi(iso.substr(8, 2));
+        } catch (...) {
+            return ui::to_utf16(iso);
+        }
+        return format_d_m_y(t);
+    }
+    if (const auto ms = iso_millis(iso)) return format_day(*ms, local);
+    return ui::to_utf16(iso);
+}
+
+std::u16string format_moment_of(const std::string& iso, long long now_ms, const ToLocalTime& local) {
+    if (const auto ms = iso_millis(iso)) return format_moment(*ms, now_ms, local);
+    return ui::to_utf16(iso);
 }
 
 std::string format_percent(double fraction, char decimal) {

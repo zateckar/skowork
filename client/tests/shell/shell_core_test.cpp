@@ -808,6 +808,53 @@ TEST(ShellFormat, SizesDurationsAndRelativeTimes) {
     EXPECT_EQ(format_relative("bad", now, en, date), u"");
 }
 
+namespace {
+
+// The local time of a moment in UTC (the tests' time zone), or of UTC+2 for `offset_min` 120.
+ToLocalTime fixed_zone(int offset_min) {
+    return [offset_min](long long ms) -> std::optional<LocalTime> {
+        if (ms <= 0) return std::nullopt;
+        const long long local = ms / 1000 + offset_min * 60LL;
+        long long z = local / 86400 + 719468;
+        const long long era = z / 146097, doe = z - era * 146097;
+        const long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        const long long mp = (5 * doy + 2) / 153, d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9;
+        const long long secs = local % 86400;
+        return LocalTime{static_cast<int>(yoe + era * 400 + (m <= 2)), static_cast<int>(m), static_cast<int>(d),
+                         static_cast<int>(secs / 3600), static_cast<int>(secs / 60 % 60)};
+    };
+}
+
+}  // namespace
+
+// client/work-inbox Local Dates And Numbers: 24-hour time and day.month.year in every language.
+TEST(Formatting, DatesAndTimesAre24HourAndDayMonthYearInEveryLanguage) {
+    const ToLocalTime utc = fixed_zone(0), cest = fixed_zone(120);
+    const long long now = *iso_millis("2026-11-27T15:00:00Z");
+    const long long afternoon = *iso_millis("2026-11-27T13:05:00Z"), morning = *iso_millis("2026-03-04T07:09:00Z");
+    EXPECT_EQ(format_clock(afternoon, utc), u"13:05");
+    EXPECT_EQ(format_clock(morning, utc), u"07:09");
+    EXPECT_EQ(format_clock(afternoon, cest), u"15:05");
+    EXPECT_EQ(format_clock(0, utc), u"\u2014");
+    EXPECT_EQ(format_day(morning, utc), u"4.3.2026");
+    EXPECT_EQ(format_day(*iso_millis("2026-12-31T23:30:00Z"), cest), u"1.1.2027");
+    EXPECT_EQ(format_day(0, utc), u"");
+    EXPECT_EQ(format_moment(afternoon, now, utc), u"13:05");             // today: the time
+    EXPECT_EQ(format_moment(morning, now, utc), u"4.3.2026 07:09");      // another day: the date and time
+    EXPECT_EQ(format_moment(*iso_millis("2026-11-26T23:30:00Z"), now, cest), u"01:30");  // today in local time
+    EXPECT_EQ(format_moment_of("2026-03-04T07:09:00Z", now, utc), u"4.3.2026 07:09");
+    EXPECT_EQ(format_moment_of("next week", now, utc), u"next week");
+    EXPECT_EQ(format_date_of("2026-11-26", cest), u"26.11.2026");  // a calendar date: no time zone applies
+    EXPECT_EQ(format_date_of("2026-12-31T23:30:00Z", cest), u"1.1.2027");
+    EXPECT_EQ(format_date_of("soon", utc), u"soon");
+    // The same text in Czech, German and English: an old list entry shows its date.
+    for (const char* lang : {"cs", "de", "en"}) {
+        const ui::Strings s = ui::load_bundle(lang);
+        EXPECT_EQ(format_relative("2026-03-04T07:09:00Z", now, s, [&](long long ms) { return format_day(ms, utc); }), u"4.3.2026")
+            << lang;
+    }
+}
+
 // fix-cited-source-links: what a citation's reference names.
 TEST(SourceRefs, MailCalendarTeamsThreadWebAndFiles) {
     using K = wb::SourceRef::Kind;
