@@ -7,6 +7,7 @@
 #include "base/url.h"
 #include "mail/graph_parse.h"
 #include "mail/mail_service.h"
+#include "platform/crypto.h"
 #include "tools/text.h"
 
 #include <algorithm>
@@ -548,7 +549,7 @@ public:
         return ToolOutput::success(out.dump());
     }
 
-    static std::string random_hex_id() { return std::to_string(unix_millis_now()); }
+    static std::string random_hex_id() { return hex_u64(random_u64()); }
 
     ToolOutput respond(ToolContext& ctx, const json& a) {
         auto c = conn();
