@@ -1,6 +1,7 @@
 // The Skill catalogue on disk (client/skills Skill Load Tiers, Skill MCP Requirements; add-skills task 2.2): every tier,
 // precedence and shadowing, locked org Skills, invalid copies, pinned registry versions and requires_mcp.
 #include "skills/catalog.h"
+#include "support/temp_dir.h"
 
 #include <gtest/gtest.h>
 
@@ -13,17 +14,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-struct TempDir {
-    fs::path path;
-    TempDir() {
-        std::random_device rd;
-        path = fs::temp_directory_path() / ("skowork-skills-" + std::to_string(rd()));
-        fs::create_directories(path);
-    }
-    ~TempDir() {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-    }
+struct TempDir : test::TempDir {
+    TempDir() : test::TempDir("skowork-skills-") {}
 };
 
 void write(const fs::path& file, const std::string& text) {

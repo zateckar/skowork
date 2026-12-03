@@ -12,6 +12,7 @@
 #include "storage/keystore.h"
 #include "storage/quota.h"
 #include "storage/withdrawal_outbox.h"
+#include "support/files.h"
 
 #include <gtest/gtest.h>
 #include <sqlite3mc_amalgamation.h>
@@ -40,13 +41,6 @@ std::vector<Migration> pre_evidence_kg_migrations() {
     return out;
 }
 
-std::string slurp(const std::filesystem::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
-
 void write_file(const std::filesystem::path& p, size_t n) {
     std::filesystem::create_directories(p.parent_path());
     std::ofstream f(p, std::ios::binary);
@@ -70,7 +64,7 @@ TEST(DataRoot, OwnerOnlyAclAndBinding) {
     std::string detail;
     EXPECT_TRUE(is_private_directory(r->root().wstring(), detail)) << detail;
     EXPECT_TRUE(std::filesystem::exists(r->file("binding.json")));
-    EXPECT_NE(slurp(r->file("binding.json")).find(narrow(current_user_sid())), std::string::npos);
+    EXPECT_NE(test::read_file(r->file("binding.json")).find(narrow(current_user_sid())), std::string::npos);
     // Reopening as the same user works.
     EXPECT_TRUE(DataRoot::open(t.path));
 }
@@ -83,7 +77,7 @@ TEST(WithdrawalOutbox, EncryptsIdentitiesAndRefusesToOverwriteCorruption) {
     const WithdrawalIdentity identity{"https://identity.example/realm", "https://server.example", "subject-private-123", "item", "k-private-456", 0};
     WithdrawalState state{true, {identity}};
     ASSERT_TRUE(box.save(state));
-    const auto raw = slurp(root->file("withdrawals.dpapi"));
+    const auto raw = test::read_file(root->file("withdrawals.dpapi"));
     EXPECT_EQ(raw.find(identity.subject), std::string::npos);
     EXPECT_EQ(raw.find(identity.remote_id), std::string::npos);
     const auto loaded = box.load();
@@ -96,14 +90,14 @@ TEST(WithdrawalOutbox, EncryptsIdentitiesAndRefusesToOverwriteCorruption) {
     auto invalid = *loaded;
     invalid.entries[0].remote_id = "../other";
     EXPECT_FALSE(box.save(invalid));
-    EXPECT_EQ(slurp(root->file("withdrawals.dpapi")), raw);
+    EXPECT_EQ(test::read_file(root->file("withdrawals.dpapi")), raw);
     {
         std::ofstream out(root->file("withdrawals.dpapi"), std::ios::binary | std::ios::trunc);
         out << "corrupted";
     }
     EXPECT_FALSE(box.load());
     EXPECT_FALSE(box.save(state));
-    EXPECT_EQ(slurp(root->file("withdrawals.dpapi")), "corrupted");
+    EXPECT_EQ(test::read_file(root->file("withdrawals.dpapi")), "corrupted");
 }
 
 TEST(WithdrawalOutbox, ConcurrentWritersPreserveEveryRemoval) {
@@ -243,12 +237,12 @@ TEST(WithdrawalOutbox, FailedReplacementPreservesPendingRemovals) {
     auto next = box.load();
     ASSERT_TRUE(next);
     next->entries.push_back({"issuer", "endpoint", "subject", "item", "k-second", 0});
-    const auto previous = slurp(file);
+    const auto previous = test::read_file(file);
     // Keep a reader open without delete sharing so Windows refuses the replacement.
     unique_file held(::CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
     ASSERT_TRUE(held);
     EXPECT_FALSE(box.save(*next));
-    EXPECT_EQ(slurp(file), previous);
+    EXPECT_EQ(test::read_file(file), previous);
     held.reset();
     const auto unchanged = box.load();
     ASSERT_TRUE(unchanged);
@@ -410,8 +404,8 @@ TEST(Database, EncryptedAtRestAndKeyBound) {
         ASSERT_TRUE((*db)->exec("CREATE TABLE t(v TEXT); INSERT INTO t VALUES('plaintext-marker-123');"));
         ASSERT_TRUE((*db)->exec("PRAGMA wal_checkpoint(TRUNCATE);"));
     }
-    EXPECT_EQ(slurp(root->file("t.db")).find("plaintext-marker-123"), std::string::npos);
-    EXPECT_EQ(slurp(root->file("t.db")).find("SQLite format 3"), std::string::npos);
+    EXPECT_EQ(test::read_file(root->file("t.db")).find("plaintext-marker-123"), std::string::npos);
+    EXPECT_EQ(test::read_file(root->file("t.db")).find("SQLite format 3"), std::string::npos);
 
     db_key wrong = *key;
     wrong[0] ^= 0xFF;
@@ -425,7 +419,7 @@ TEST(Database, EncryptedAtRestAndKeyBound) {
     auto same = reloaded.get("t.db");
     ASSERT_TRUE(same);
     EXPECT_EQ(*same, *key);
-    EXPECT_EQ(slurp(root->keys()).find(std::string(key->begin(), key->end())), std::string::npos);
+    EXPECT_EQ(test::read_file(root->keys()).find(std::string(key->begin(), key->end())), std::string::npos);
 }
 
 // Downgrade gate (improve-proactive-durable-work 1.4): the key moves to kAppDbKey in one keys.bin write; a reader of
@@ -552,6 +546,73 @@ TEST(Database, FailedMigrationRestoresBackupAndOpensReadOnly) {
     EXPECT_FALSE((*db)->exec("INSERT INTO a VALUES(7)"));  // read-only
 }
 
+TEST(Database, MigrationsWithDuplicateOrNonPositiveVersionsAreRefused) {
+    TempRoot t;
+    auto root = DataRoot::open(t.path);
+    ASSERT_TRUE(root);
+    KeyStore keys(root->keys());
+    ASSERT_TRUE(keys.load());
+    auto key = keys.get_or_create("dup.db");
+    ASSERT_TRUE(key);
+    const std::vector<std::vector<Migration>> bad = {{{1, "CREATE TABLE a(x);"}, {1, "CREATE TABLE b(x);"}},
+                                                     {{0, "CREATE TABLE a(x);"}},
+                                                     {{-2, "CREATE TABLE a(x);"}, {1, "CREATE TABLE b(x);"}}};
+    for (const auto& list : bad) {
+        MigrationOutcome o;
+        const auto plain = open_and_migrate(root->file("dup.db"), *key, list, o);
+        ASSERT_FALSE(plain);
+        EXPECT_EQ(plain.error().code, "invalid_migrations");
+        const auto consistent = open_and_migrate_consistently(root->file("dup.db"), *key, list, o);
+        ASSERT_FALSE(consistent);
+        EXPECT_EQ(consistent.error().code, "invalid_migrations");
+    }
+    EXPECT_FALSE(std::filesystem::exists(root->file("dup.db")));  // refused before the database is created
+}
+
+TEST(Database, BindFailuresAreRecordedAndStopTheStatement) {
+    TempRoot t;
+    auto root = DataRoot::open(t.path);
+    ASSERT_TRUE(root);
+    KeyStore keys(root->keys());
+    ASSERT_TRUE(keys.load());
+    auto key = keys.get_or_create("bind.db");
+    ASSERT_TRUE(key);
+    MigrationOutcome o;
+    auto db = open_and_migrate(root->file("bind.db"), *key, std::vector<Migration>{{1, "CREATE TABLE a(x INTEGER);"}}, o);
+    ASSERT_TRUE(db) << db.error().message;
+    auto ins = (*db)->prepare("INSERT INTO a VALUES(?)");
+    ins.bind(1, 7).bind(2, 8);  // there is no parameter 2
+    const Status st = ins.run();
+    ASSERT_FALSE(st);
+    EXPECT_NE(st.error().message.find("parameter 2"), std::string::npos) << st.error().message;
+    auto count = (*db)->prepare("SELECT COUNT(*) FROM a");
+    ASSERT_TRUE(count.step());
+    EXPECT_EQ(count.col_int(0), 0);  // the statement did not run
+    ins.reset();
+    EXPECT_TRUE(ins.bind(1, 9).run());  // reset clears the recorded failure
+}
+
+TEST(Database, InTransactionFollowsBeginAndSavepoints) {
+    TempRoot t;
+    auto root = DataRoot::open(t.path);
+    ASSERT_TRUE(root);
+    KeyStore keys(root->keys());
+    ASSERT_TRUE(keys.load());
+    auto key = keys.get_or_create("tx.db");
+    ASSERT_TRUE(key);
+    auto db = Database::open(root->file("tx.db"), *key);
+    ASSERT_TRUE(db);
+    EXPECT_FALSE((*db)->in_transaction());
+    EXPECT_TRUE((*db)->transaction([&]() -> Status {
+        EXPECT_TRUE((*db)->in_transaction());
+        return (*db)->transaction([&]() -> Status {
+            EXPECT_TRUE((*db)->in_transaction());
+            return {};
+        });
+    }));
+    EXPECT_FALSE((*db)->in_transaction());
+}
+
 TEST(Database, MigrationRefusesBlockedCheckpointWithoutOverwritingBackup) {
     TempRoot t;
     auto root = DataRoot::open(t.path);
@@ -580,7 +641,7 @@ TEST(Database, MigrationRefusesBlockedCheckpointWithoutOverwritingBackup) {
     const auto migration = open_and_migrate(root->file("busy.db"), *key, v2, attempted);
     ASSERT_FALSE(migration);
     EXPECT_EQ(migration.error().code, "backup");
-    EXPECT_EQ(slurp(backup), "prior backup marker");
+    EXPECT_EQ(test::read_file(backup), "prior backup marker");
     ASSERT_TRUE((*reader)->exec("ROLLBACK;"));
     EXPECT_EQ((*writer)->user_version(), 1);
     auto rows = (*writer)->prepare("SELECT count(*),sum(x) FROM a");
@@ -622,7 +683,7 @@ TEST(Database, PrototypeEncryptedSnapshotWhileWriterReservationIsHeld) {
     ASSERT_TRUE(rows.step());
     EXPECT_EQ(rows.col_int(0), 2);
     EXPECT_EQ(rows.col_int(1), 141);
-    EXPECT_EQ(slurp(root->file("snapshot.db")).find("SQLite format 3"), std::string::npos);
+    EXPECT_EQ(test::read_file(root->file("snapshot.db")).find("SQLite format 3"), std::string::npos);
     db_key wrong = *key;
     wrong[0] ^= 0xff;
     EXPECT_FALSE(Database::open(root->file("snapshot.db"), wrong));
@@ -677,7 +738,7 @@ TEST(Database, ConsistentKnowledgeMigrationSnapshotsAndRollsBackAllVersions) {
     ASSERT_TRUE(backed.step());
     EXPECT_EQ(backed.col_int(0), 2);
     EXPECT_EQ(backed.col_int(1), 141);
-    EXPECT_EQ(slurp(root->file("consistent.db.bak")).find("SQLite format 3"), std::string::npos);
+    EXPECT_EQ(test::read_file(root->file("consistent.db.bak")).find("SQLite format 3"), std::string::npos);
 }
 
 TEST(Database, ConsistentKnowledgeMigrationCommitsLegacyWriterBarrierWithSchema) {

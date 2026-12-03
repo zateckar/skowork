@@ -9,6 +9,7 @@
 #include "platform/win.h"
 #include "skills/catalog.h"
 #include "skills/sync.h"
+#include "support/temp_dir.h"
 
 #include <windows.h>
 #include <bcrypt.h>
@@ -23,13 +24,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-struct TempDir {
-    fs::path path = fs::path(local_appdata()) / L"skowork-test" / widen(random_urlsafe(6));
-    TempDir() { fs::create_directories(path); }
-    ~TempDir() {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-    }
+struct TempDir : test::TempDir {
+    TempDir() : test::TempDir("", std::filesystem::path(local_appdata()) / L"skowork-test") {}
 };
 
 // An ES256 key that signs Skill versions the way the registry does (design D6 Digest and signature).

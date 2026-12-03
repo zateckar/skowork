@@ -4,6 +4,7 @@
 #include "skills/agent_save.h"
 #include "skills/authoring.h"
 #include "skills/catalog.h"
+#include "support/temp_dir.h"
 
 #include <gtest/gtest.h>
 
@@ -18,17 +19,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-struct TempDir {
-    fs::path path;
-    TempDir() {
-        std::random_device rd;
-        path = fs::temp_directory_path() / ("skowork-authoring-" + std::to_string(rd()));
-        fs::create_directories(path);
-    }
-    ~TempDir() {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-    }
+struct TempDir : test::TempDir {
+    TempDir() : test::TempDir("skowork-authoring-") {}
 };
 
 std::string read(const fs::path& p) {
