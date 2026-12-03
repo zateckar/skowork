@@ -120,6 +120,36 @@ Risk effective_risk(const ToolDef& tool, const json& args, const std::string& ru
     return tool.risk.value_or(Risk::destructive);
 }
 
+json schema_property(const char* type, const char* description) { return json{{"type", type}, {"description", description}}; }
+
+ToolDef basic_tool(std::string id, std::string description, json properties, const std::vector<std::string>& required, Risk risk) {
+    ToolDef t;
+    t.id = std::move(id);
+    t.description = std::move(description);
+    t.parameters = {{"type", "object"}, {"properties", std::move(properties)}};
+    if (!required.empty()) t.parameters["required"] = required;
+    t.risk = risk;
+    return t;
+}
+
+Status validate(const ToolDef& tool) {
+    const auto bad = [&](const std::string& why) { return make_error("invalid_tool", (tool.id.empty() ? "a tool" : tool.id) + ": " + why); };
+    if (tool.id.empty()) return bad("needs an id");
+    if (!tool.run && !tool.resume) return bad("has no implementation (run or resume)");
+    if (!tool.parameters.is_object()) return bad("parameters must be a JSON Schema object");
+    if (const auto t = tool.parameters.find("type"); t != tool.parameters.end() && *t != "object")
+        return bad("parameters must describe an object");
+    if (const auto p = tool.parameters.find("properties"); p != tool.parameters.end() && !p->is_object())
+        return bad("parameters.properties must be an object");
+    if (tool.risk_in_run && !tool.risk) return bad("risk_in_run needs the highest Risk class declared in risk");
+    if (tool.min_risk) {
+        if (!tool.risk_of && !tool.risk_in_run) return bad("min_risk needs risk_of or risk_in_run");
+        if (*tool.min_risk > declared_risk(tool)) return bad("min_risk is above the declared Risk class");
+    }
+    if (tool.recovery == Recovery::reconcilable && !tool.reconcile) return bad("a reconcilable tool needs reconcile");
+    return {};
+}
+
 bool tool_offered(const ToolDef& tool) {
     if (!tool.offered) return true;
     try {
@@ -133,30 +163,22 @@ bool tool_offered(const ToolDef& tool) {
 
 void ToolRegistry::add(ToolDef tool) {
     const std::string id = tool.id;
-    auto& slot = tools_[id];
-    if (slot) retired_.push_back(std::move(slot));
-    slot = std::make_unique<ToolDef>(std::move(tool));
+    tools_[id] = std::make_shared<const ToolDef>(std::move(tool));
 }
 
-bool ToolRegistry::remove(const std::string& id) {
+bool ToolRegistry::remove(const std::string& id) { return tools_.erase(id) > 0; }
+
+ToolPtr ToolRegistry::find(const std::string& id) const {
     const auto it = tools_.find(id);
-    if (it == tools_.end()) return false;
-    retired_.push_back(std::move(it->second));
-    tools_.erase(it);
-    return true;
+    return it == tools_.end() ? nullptr : it->second;
 }
 
-const ToolDef* ToolRegistry::find(const std::string& id) const {
-    const auto it = tools_.find(id);
-    return it == tools_.end() ? nullptr : it->second.get();
-}
-
-std::vector<const ToolDef*> ToolRegistry::all() const {
-    std::vector<const ToolDef*> out;
+std::vector<ToolPtr> ToolRegistry::all() const {
+    std::vector<ToolPtr> out;
     out.reserve(tools_.size());
     for (const auto& [id, tool] : tools_) {
         (void)id;
-        out.push_back(tool.get());
+        out.push_back(tool);
     }
     return out;
 }
@@ -207,6 +229,13 @@ std::vector<std::string> tokenize(std::string_view text) {
     flush();
     return out;
 }
+
+ToolIndex::ToolIndex(const std::vector<ToolPtr>& tools) : ToolIndex([&] {
+    std::vector<const ToolDef*> raw;
+    raw.reserve(tools.size());
+    for (const auto& t : tools) raw.push_back(t.get());
+    return raw;
+}()) {}
 
 ToolIndex::ToolIndex(const std::vector<const ToolDef*>& tools) {
     long long total_length = 0;

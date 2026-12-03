@@ -422,8 +422,8 @@ ToolOutput McpManager::call(const ServerPtr& s, const std::string& tool, ToolCon
         ++s->in_flight;
         s->last_used = env_.now();
     }
-    json arguments = args.is_object() ? args : json::object();
-    arguments.erase("rationale");  // the runtime's approval rationale is not an argument of the MCP tool
+    // The runtime has already taken out its approval rationale (strip_rationale in runtime.cpp).
+    const json arguments = args.is_object() ? args : json::object();
     auto r = session->call_tool(tool, arguments, env_.call_timeout, [&ctx] { return ctx.cancelled(); });
     {
         const std::lock_guard lock(mx_);
@@ -438,8 +438,7 @@ ToolOutput McpManager::call(const ServerPtr& s, const std::string& tool, ToolCon
         const bool sent = code != "closed" && code != "policy_denied" && code != "unauthorized" && code != "session_expired" &&
                           code != "rpc" && code != "http";
         const auto finish = [&](std::string text) {
-            return effect && sent ? ToolOutput::unknown(text + " The request may have reached the server, so the outcome is unknown.")
-                                  : ToolOutput::failure(std::move(text));
+            return ToolOutput::lost(effect && sent, std::move(text), " The request may have reached the server, so the outcome is unknown.");
         };
         if (code == "closed" || code == "ended") {
             if (auto* stdio = dynamic_cast<StdioTransport*>(&session->transport()); stdio && stdio->crashed()) {

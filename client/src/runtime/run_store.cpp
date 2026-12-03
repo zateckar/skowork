@@ -1,6 +1,7 @@
 #include "runtime/run_store.h"
 
 #include "platform/crypto.h"
+#include "runtime/builtin_tools.h"
 #include "runtime/context.h"
 
 #include <chrono>
@@ -88,12 +89,11 @@ constexpr const char* kRunColumns =
 constexpr const char* kOperationColumns =
     "id,run_id,thread_id,call_id,tool,args,recovery,state,ok,content,provenance,resolution,action_id,created_at,updated_at";
 
-// The runtime's own tools: discovery, attachment reads and Questions have no effect outside the Run; delegate and
-// use_skill start Child Runs, whose own calls are in the ledger (improve-proactive-durable-work design D3).
-bool replay_safe_tool(const std::string& tool) {
-    return tool == "find_tools" || tool == "read_attachment" || tool == "ask_user" || tool == "update_plan";
-}
-bool child_tool(const std::string& tool) { return tool == "delegate" || tool == "use_skill"; }
+// A call recorded before the operation ledger has no ToolDef at hand: only the built-in tools' recovery facts are
+// known (builtin_tools.h, the same source the runtime declares them from). A Tool declared read is not recognised
+// here, so its unfinished call counts as unknown (improve-proactive-durable-work design D3).
+bool replay_safe_tool(const std::string& tool) { return builtin::replay_safe(tool); }
+bool child_tool(const std::string& tool) { return builtin::starts_child_run(tool); }
 
 }  // namespace
 
@@ -707,6 +707,20 @@ std::vector<StoredEvent> RunStore::events(const std::string& run_id, long long a
         e.payload = json::parse(st.col_text(3), nullptr, false);
         if (e.payload.is_discarded()) e.payload = nullptr;
         out.push_back(std::move(e));
+    }
+    return out;
+}
+
+std::vector<std::string> RunStore::tool_result_contents(const std::string& run_id, const std::string& tool) {
+    const std::lock_guard lock(db_.mutex());
+    std::vector<std::string> out;
+    // Filtered in SQL: a long Run's other events are neither read nor parsed.
+    auto st = db_.prepare(
+        "SELECT payload FROM run_events WHERE run_id=?1 AND kind='tool_result' AND json_extract(payload,'$.tool')=?2 ORDER BY seq");
+    st.bind(1, run_id).bind(2, tool);
+    while (st.step()) {
+        const json p = json::parse(st.col_text(0), nullptr, false);
+        out.push_back(p.is_discarded() ? std::string{} : jstr(p, "content"));
     }
     return out;
 }

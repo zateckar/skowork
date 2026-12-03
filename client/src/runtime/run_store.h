@@ -156,6 +156,8 @@ public:
     Result<long long> append_event(const std::string& run_id, const std::string& kind, const json& payload);
     [[nodiscard]] std::vector<StoredEvent> events(const std::string& run_id, long long after_seq = 0);
     [[nodiscard]] std::optional<StoredEvent> latest_event(const std::string& run_id, const std::string& kind);
+    // The content of the Run's tool results from one tool, oldest first (ToolContext::stored_results).
+    [[nodiscard]] std::vector<std::string> tool_result_contents(const std::string& run_id, const std::string& tool);
 
     // ---- Counters ----
     Status set_active_ms(const std::string& run_id, long long ms);

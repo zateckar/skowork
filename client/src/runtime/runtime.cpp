@@ -5,6 +5,7 @@
 #include "base/strings.h"
 #include "platform/crypto.h"
 #include "platform/log.h"
+#include "runtime/builtin_tools.h"
 #include "runtime/context.h"
 #include "storage/generated_surface_submission.h"
 #include "ui/generated_surface.h"
@@ -19,12 +20,12 @@
 namespace wb::runtime {
 namespace {
 
-constexpr const char* kFindTools = "find_tools";
-constexpr const char* kAskUser = "ask_user";
-constexpr const char* kReadAttachment = "read_attachment";
-constexpr const char* kUpdatePlan = "update_plan";
-constexpr const char* kDelegate = "delegate";
-constexpr const char* kUseSkill = "use_skill";
+using builtin::kAskUser;
+using builtin::kDelegate;
+using builtin::kFindTools;
+using builtin::kReadAttachment;
+using builtin::kUpdatePlan;
+using builtin::kUseSkill;
 
 // Child Run waits (client/agent-runtime Child Run Approval Expiry and Child Run Time Limit; design D2, D3). Fixed values.
 constexpr long long kChildApprovalExpiryMs = 30LL * 60'000;
@@ -46,9 +47,8 @@ constexpr const char* kGuardReason =
     "An earlier call in this Thread has an unknown outcome, so every further call needs your explicit authorization.";
 constexpr size_t kMaxRecordedResultBytes = 1024 * 1024;
 
-// The runtime's own discovery, attachment reads and Questions have no effect outside the Run.
+// The recovery a call gets: the tool's declaration (the built-in tools declare theirs from builtin_tools.h).
 Recovery recovery_of(const ToolDef& d) {
-    if (d.id == kFindTools || d.id == kReadAttachment || d.id == kAskUser || d.id == kUpdatePlan) return Recovery::replay_safe;
     // A Tool declared read has no effect to be unsure about: a failure is a failure, not an unknown outcome.
     if (declared_risk(d) == Risk::read) return Recovery::replay_safe;
     return d.recovery;
@@ -63,8 +63,21 @@ std::string unknown_prompt(const std::string& tool, bool after_shutdown) {
                  "the Run go on without knowing; every further call in this Thread then needs your approval. Stop ends the Run.";
 }
 
-bool reserved_id(const std::string& id) {
-    return id == kFindTools || id == kAskUser || id == kReadAttachment || id == kDelegate || id == kUseSkill || id == kUpdatePlan;
+bool reserved_id(const std::string& id) { return builtin::reserved(id); }
+
+// The approval rationale is the runtime's argument, not the tool's: it is taken out of every call before dispatch, so
+// no tool family has to. A tool whose own schema declares an argument of that name keeps it.
+void strip_rationale(const ToolDef& d, json& args) {
+    if (!args.is_object()) return;
+    const json* props = d.parameters.is_object() ? jobj(d.parameters, "properties") : nullptr;
+    if (props && props->is_object() && props->contains("rationale")) return;
+    args.erase("rationale");
+}
+
+// A built-in tool with the recovery its id has in builtin_tools.h, the single source the run store also reads.
+ToolDef builtin_tool(ToolDef t) {
+    t.recovery = builtin::replay_safe(t.id) ? Recovery::replay_safe : Recovery::unknown;
+    return t;
 }
 
 ToolDef make_use_skill() {
@@ -313,7 +326,7 @@ private:
     struct Work {
         size_t index = 0;
         std::string call_id;
-        const ToolDef* def = nullptr;
+        ToolPtr def = nullptr;
         ToolCallInfo info;
         std::optional<std::string> answer;  // a Question answer for ToolDef::resume
         json state = nullptr;
@@ -701,10 +714,10 @@ private:
         };
         // Baseline definitions first, then Thread-loaded tools in first-load order. This order stays stable within a
         // catalog revision. Adding a definition is itself a catalog revision and cache boundary (Stable Prompt Prefix).
-        for (const ToolDef* def : rt_.tools_.all())
+        for (const ToolPtr& def : rt_.tools_.all())
             if (def->core) offer(*def);
         for (const auto& id : loaded_order_)
-            if (const ToolDef* def = rt_.tools_.find(id); def && !def->core) offer(*def);
+            if (ToolPtr def = rt_.tools_.find(id); def && !def->core) offer(*def);
         return out;
     }
 
@@ -1348,7 +1361,7 @@ private:
             add_result(cid, tool, false, "Invalid arguments for " + tool + ": " + jstr(call, "error") + ". Call the tool again with valid arguments.");
             return true;
         }
-        const ToolDef* def = nullptr;
+        ToolPtr def = nullptr;
         {
             const std::lock_guard lock(rt_.tools_mx_);
             def = rt_.tools_.find(tool);
@@ -1400,6 +1413,8 @@ private:
                 return true;
             }
             args.erase("rationale");
+        } else {
+            strip_rationale(*def, args);  // a model may send one unasked
         }
 
         if (def->precheck) {
@@ -1428,16 +1443,18 @@ private:
         w.info.tool = tool;
         w.info.args = args;
         w.info.rationale = rationale;
-        w.info.risk = effective_risk(*def, args, id_);
         w.info.risk_declared = risk_is_declared(*def);
         w.info.own_data = def->own_data;
-        if (def->resources_of) {
-            try {
-                w.info.resources = def->resources_of(args);
-            } catch (...) {
-                add_result(cid, tool, false, "The call's arguments could not be checked against the policy.");
-                return true;
-            }
+        // What the policy checks is derived from the arguments; a hook that rewrites them gets it derived again.
+        const auto derive = [this, def](ToolCallInfo& c) {
+            c.risk = effective_risk(*def, c.args, id_);
+            c.resources = def->resources_of ? def->resources_of(c.args) : std::vector<ToolResource>{};
+        };
+        try {
+            derive(w.info);
+        } catch (...) {
+            add_result(cid, tool, false, "The call's arguments could not be checked against the policy.");
+            return true;
         }
         w.info.untrusted_context = untrusted_;
         if (skill_) {
@@ -1446,7 +1463,7 @@ private:
             for (const auto& r : skill_->manifest.interrupt_on) sd.interrupt_on.push_back(r.tool);
             w.info.skill = std::move(sd);
         }
-        ToolDecision d = rt_.hooks_.decide(w.info);  // fail closed inside
+        ToolDecision d = rt_.hooks_.decide(w.info, derive);  // fail closed inside
         // Unknown Effect Guard: while the Thread holds a call with an unknown outcome, a call that policy allows still
         // needs the user's explicit authorization; an Approval the policy asks for satisfies both.
         bool guarded = false;
@@ -1524,7 +1541,7 @@ private:
         const std::string tool = jstr(call, "tool");
         const std::string kind = jstr(action.resolution, "kind");
         const Provenance user{"user", "", "", true};
-        const ToolDef* def = nullptr;
+        ToolPtr def = nullptr;
         {
             const std::lock_guard lock(rt_.tools_mx_);
             def = rt_.tools_.find(tool);
@@ -1553,6 +1570,7 @@ private:
                 w.info.call_id = cid;
                 w.info.tool = tool;
                 w.info.args = kind == "approve_edited" && action.resolution.contains("args") ? action.resolution["args"] : action.payload["args"];
+                strip_rationale(*def, w.info.args);  // edited arguments come from the user, not through decide_call
                 w.info.rationale = jstr(action.payload, "rationale");
                 w.info.risk = parse_risk(jstr(action.payload, "risk")).value_or(Risk::destructive);
                 w.info.risk_declared = risk_is_declared(*def);
@@ -1764,12 +1782,7 @@ private:
             const std::lock_guard lock(tool_activity_mx_);
             activity(text, {{"call_id", call}, {"tool", tool}});
         };
-        ctx.stored_results = [this](const std::string& tool) {
-            std::vector<std::string> bodies;
-            for (const auto& e : store_.events(id_))
-                if (e.kind == "tool_result" && jstr(e.payload, "tool") == tool) bodies.push_back(jstr(e.payload, "content"));
-            return bodies;
-        };
+        ctx.stored_results = [this](const std::string& tool) { return store_.tool_result_contents(id_, tool); };
         if (skill_) {
             ctx.skill = skill_->manifest.name;
             ctx.skill_folder = skill_->folder;
@@ -1819,13 +1832,13 @@ private:
         const std::string query = jstr(args, "query");
         const int limit = static_cast<int>(std::clamp<long long>(jint(args, "max_results", rt_.cfg_.find_tools_max), 1, rt_.cfg_.find_tools_max));
 
-        std::vector<const ToolDef*> candidates, held;
+        std::vector<ToolPtr> candidates, held;
         {
             const std::lock_guard lock(rt_.tools_mx_);
             const std::lock_guard loaded_lock(loaded_mx_);
             // Denied tools are never listed; loaded tools are skipped so a repeated search finds new ones. Tools that
             // policy withholds are searched separately: they are explained, never loaded (Withheld Tool Explanation).
-            for (const ToolDef* def : rt_.tools_.all()) {
+            for (const ToolPtr& def : rt_.tools_.all()) {
                 if (def->core || loaded_.count(def->id)) continue;
                 if (available(*def) && permitted(*def, declared_risk(*def))) candidates.push_back(def);
                 else if ((!is_child_ || (allowed_ && allowed_->count(def->id))) && withheld(*def)) held.push_back(def);
@@ -1836,7 +1849,7 @@ private:
         {
             std::set<std::string> seen;
             for (const auto& hit : ToolIndex(held).search(query, static_cast<size_t>(limit)))
-                for (const ToolDef* def : held)
+                for (const ToolPtr& def : held)
                     if (def->id == hit.id)
                         if (const auto why = withheld(*def); why && seen.insert(*why).second) withheld_text += "- " + *why + "\n";
             if (!withheld_text.empty())
@@ -1850,8 +1863,8 @@ private:
         std::string text = "Tools matching \"" + query + "\":\n";
         std::vector<std::string> added, skipped;
         for (const auto& hit : hits) {
-            const ToolDef* def = nullptr;
-            for (const ToolDef* c : candidates)
+            ToolPtr def = nullptr;
+            for (const ToolPtr& c : candidates)
                 if (c->id == hit.id) def = c;
             if (!def) continue;
             text += "- " + def->id + ": " + def->description;
@@ -1959,7 +1972,7 @@ private:
                 // Baseline tools never enter lazy-load history through find_tools. Include them in the default Child Run
                 // set, or promoting a previously loaded tool would silently remove it from an old or new Thread's child.
                 const std::lock_guard lock(rt_.tools_mx_);
-                for (const ToolDef* def : rt_.tools_.all())
+                for (const ToolPtr& def : rt_.tools_.all())
                     if (def->core && !reserved_id(def->id) && available(*def) && permitted(*def, declared_risk(*def)))
                         requested.insert(def->id);
             }
@@ -1969,7 +1982,7 @@ private:
             {
                 const std::lock_guard lock(rt_.tools_mx_);
                 for (const auto& id : requested) {
-                    const ToolDef* def = rt_.tools_.find(id);
+                    ToolPtr def = rt_.tools_.find(id);
                     if (def && !reserved_id(id) && available(*def) && permitted(*def, declared_risk(*def))) granted.push_back(id);
                     else refused.push_back(id);
                 }
@@ -2171,12 +2184,12 @@ Result<std::unique_ptr<AgentRuntime>> AgentRuntime::create(RuntimeConfig config,
 
 AgentRuntime::AgentRuntime(RuntimeConfig config, Database& db, model::IChatModel& model, const Clock& clock, HookRegistry hooks)
     : cfg_(std::move(config)), db_(db), model_(model), clock_(clock), hooks_(std::move(hooks)), store_(db, clock) {
-    tools_.add(make_find_tools());
-    tools_.add(make_ask_user(cfg_.generated_surfaces));
-    tools_.add(make_read_attachment());
-    tools_.add(make_delegate());
-    tools_.add(make_use_skill());
-    tools_.add(make_update_plan());
+    tools_.add(builtin_tool(make_find_tools()));
+    tools_.add(builtin_tool(make_ask_user(cfg_.generated_surfaces)));
+    tools_.add(builtin_tool(make_read_attachment()));
+    tools_.add(builtin_tool(make_delegate()));
+    tools_.add(builtin_tool(make_use_skill()));
+    tools_.add(builtin_tool(make_update_plan()));
     hooks_.on_error = [](const std::string& what) { log::warn("runtime", what); };
     cfg_.max_concurrent_runs = std::max(1, cfg_.max_concurrent_runs);
 }
@@ -2189,7 +2202,7 @@ void AgentRuntime::set_listener(EventListener listener) {
 }
 
 Status AgentRuntime::add_tool(ToolDef tool) {
-    if (tool.id.empty()) return make_error("invalid_tool", "a tool needs an id");
+    if (Status valid = validate(tool); !valid) return valid;
     if (reserved_id(tool.id)) return make_error("reserved_tool", "the id " + tool.id + " belongs to the runtime");
     const std::lock_guard lock(tools_mx_);
     tools_.add(std::move(tool));
@@ -2205,7 +2218,7 @@ bool AgentRuntime::remove_tool(const std::string& id) {
 std::vector<skills::ToolFacts> AgentRuntime::tool_facts() {
     std::vector<skills::ToolFacts> out;
     const std::lock_guard lock(tools_mx_);
-    for (const ToolDef* def : tools_.all()) {
+    for (const ToolPtr& def : tools_.all()) {
         if (reserved_id(def->id)) continue;
         const Risk dr = declared_risk(*def);
         const bool permitted = tool_offered(*def) && any_call_permitted(hooks_.policy(), *def, dr);
@@ -2275,7 +2288,7 @@ void AgentRuntime::reconcile_unknown(const std::string& root_run_id) {
             std::function<Reconciliation(const std::string&, const json&)> reconcile;
             {
                 const std::lock_guard lock(tools_mx_);
-                if (const ToolDef* d = tools_.find(op.tool)) reconcile = d->reconcile;
+                if (ToolPtr d = tools_.find(op.tool)) reconcile = d->reconcile;
             }
             if (!reconcile) continue;
             Reconciliation rec;
@@ -3105,7 +3118,7 @@ Status AgentRuntime::resolve_approval(const std::string& action_id, const Approv
     case ApprovalResolution::Kind::approve_edited: {
         if (!res.edited_args.is_object()) return make_error("invalid_arguments", "the edited arguments must be a JSON object");
         const std::string tool = jstr(action->payload, "tool");
-        const ToolDef* def = nullptr;
+        ToolPtr def = nullptr;
         {
             const std::lock_guard lock(tools_mx_);
             def = tools_.find(tool);

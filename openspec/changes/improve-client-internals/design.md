@@ -68,7 +68,10 @@ Alternatives considered: a typed per-method wrapper layer. That is deferred to M
 - `ToolRegistry` holds `shared_ptr<const ToolDef>`. A replaced definition is freed once the work using it ends, instead of being retired forever.
 - After a hook rewrites arguments, resources and risk are derived again before policy decides (delta: agent-runtime Rewritten Arguments Are Checked Again). Rewrites stay allowed, because the hooks requirement allows them.
 - `runtime/builtin_tools.h` is the one source for the built-in tools' recovery facts. `wb_model` no longer depends on `wb_identity` (`TokenSourceAuth<Tokens>`).
-- Further runtime and tool fixes, recorded in task 4.2, as each lands.
+- The runtime strips `rationale` once, before dispatch, unless the tool's own schema declares it; MCP and connectors no longer strip it themselves. They keep their own schema check, because a policy change can replace a definition between the model's turn and the call.
+- `ToolOutput::lost()` is the one unknown-outcome mapping (MCP, connectors). A read-only connector that cannot be reached no longer says its outcome is unknown.
+- `validate(ToolDef)` runs at registration. Browser and computer tools share `basic_tool` and `schema_property`. Stored results are read with one filtered query.
+- Fixed: updating an existing Local app dropped changes to its name, description and entry; a manifest whose `mcp_tools` was not a list was accepted.
 - Not done (A9): moving the MCP and connector policy pre-filter into the runtime. It would change server-status warnings and denial reasons for no user benefit.
 
 **D8. Domain services (review/domain).**

@@ -11,6 +11,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace wb::runtime {
@@ -119,6 +120,13 @@ struct ToolOutput {
         o.outcome_unknown = true;
         return o;
     }
+    // A request that may have reached its target without an answer coming back: an unknown outcome when the call can
+    // have an effect (`may_have_effect`: it was sent and the tool is not declared read), else a plain failure.
+    // `unknown_note` is appended to `content` only for the unknown outcome.
+    static ToolOutput lost(bool may_have_effect, std::string content, std::string_view unknown_note) {
+        if (!may_have_effect) return failure(std::move(content));
+        return unknown(std::move(content) + std::string(unknown_note));
+    }
 };
 
 // What recovery may do with a call that has no recorded result (improve-proactive-durable-work design D3). unknown is
@@ -182,6 +190,12 @@ struct ToolDef {
     std::function<Reconciliation(const std::string& operation_id, const json& args)> reconcile;
 };
 
+// A JSON Schema property: its type and description.
+json schema_property(const char* type, const char* description);
+// A definition with its id, description, an object schema of `properties` (requiring `required` when not empty) and
+// its Risk class; the caller adds the implementation and the rest.
+ToolDef basic_tool(std::string id, std::string description, json properties, const std::vector<std::string>& required, Risk risk);
+
 // The Risk class of a call: computed from the Run and arguments or from the arguments, else declared, else destructive.
 Risk effective_risk(const ToolDef& tool, const json& args, const std::string& run_id = {});
 // Whether the tool is offered right now (ToolDef::offered); a throwing predicate counts as withdrawn.
@@ -192,21 +206,29 @@ Risk declared_risk(const ToolDef& tool);
 Risk lowest_risk(const ToolDef& tool);
 bool risk_is_declared(const ToolDef& tool);
 
+// Whether a definition can be registered: an id; run or resume; parameters an object schema (a JSON object whose type,
+// when given, is "object" and whose properties, when given, are an object); risk_in_run only with the highest class
+// declared in risk; min_risk only with risk_of or risk_in_run, and not above the declared class; reconcile for a
+// reconcilable tool. The runtime's own tools are not registered through this check.
+Status validate(const ToolDef& tool);
+
+// A registered definition. Work in flight holds its own reference, so a definition replaced or withdrawn meanwhile
+// stays valid until that work is done and is released afterwards.
+using ToolPtr = std::shared_ptr<const ToolDef>;
+
 class ToolRegistry {
 public:
     // Replaces a tool with the same id.
     void add(ToolDef tool);
     // Withdraws a tool; returns false when there was none.
     bool remove(const std::string& id);
-    [[nodiscard]] const ToolDef* find(const std::string& id) const;
-    [[nodiscard]] std::vector<const ToolDef*> all() const;
+    [[nodiscard]] ToolPtr find(const std::string& id) const;
+    [[nodiscard]] std::vector<ToolPtr> all() const;
     [[nodiscard]] size_t size() const { return tools_.size(); }
 
 private:
-    std::map<std::string, std::unique_ptr<ToolDef>> tools_;
-    // Replaced and withdrawn definitions stay alive: a call already in flight keeps using its ToolDef (tools change
-    // only when the MCP catalog changes, so this stays small).
-    std::vector<std::unique_ptr<ToolDef>> retired_;
+    // A replaced or withdrawn definition lives on only while work in flight still holds it.
+    std::map<std::string, ToolPtr> tools_;
 };
 
 // The tool definition as the model gets it. For a tool whose calls can be decided "approve" the schema gets the
@@ -225,6 +247,7 @@ public:
         double score = 0;
     };
     explicit ToolIndex(const std::vector<const ToolDef*>& tools);
+    explicit ToolIndex(const std::vector<ToolPtr>& tools);
     // The best matches for `query`, best first. Tools without any matching term are not returned.
     [[nodiscard]] std::vector<Hit> search(const std::string& query, size_t limit) const;
 

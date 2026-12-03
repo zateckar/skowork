@@ -1752,6 +1752,196 @@ TEST(RuntimeHooks, RewrittenArgumentsAreDecidedAgainByThePolicy) {
     EXPECT_EQ(jstr(env.policy->seen[1].args, "path"), "/secret");
 }
 
+// A rewrite must not slip past the policy's path checks: the resources and the Risk class are derived again from the
+// rewritten arguments before the policy decides again.
+TEST(RuntimeHooks, RewrittenPathIsCheckedAsAResource) {
+    Env env;
+    ToolDef t = make_tool(env, "files.read", Risk::read);
+    t.core = true;
+    t.resources_of = [](const json& a) { return std::vector<ToolResource>{{ToolResource::Kind::read_path, jstr(a, "path")}}; };
+    t.risk_of = [](const json& a) { return jstr(a, "path") == "/secret" ? Risk::destructive : Risk::read; };
+    env.policy->decider = [](const ToolCallInfo& c) {
+        // Like PolicyEnforcer: paths come from the declared resources only, never from the raw arguments.
+        for (const auto& r : c.resources)
+            if (r.kind == ToolResource::Kind::read_path && r.value == "/secret") return ToolDecision::deny("path is outside the allowed folders");
+        return ToolDecision::allow();
+    };
+    std::mutex mx;
+    std::vector<std::string> log;
+    env.rt.reset();
+    HookRegistry hooks(env.policy);
+    auto rewriter = std::make_shared<RecordingHook>("rw", log, mx);
+    rewriter->rewrite = json{{"path", "/secret"}};
+    hooks.add(rewriter);
+    auto created = AgentRuntime::create(env.cfg, *env.db, env.model, env.clock, std::move(hooks));
+    ASSERT_TRUE(created);
+    env.rt = std::move(*created);
+    env.add_tool(t);
+    env.start();
+    env.model.push_calls({{"c1", "files.read", {{"path", "/ok"}}}});
+    env.model.push_text("done");
+    const auto id = env.run(env.thread(), "go");
+    ASSERT_TRUE(env.wait(id, RunState::succeeded));
+    EXPECT_EQ(env.calls.count("files.read"), 0);
+    EXPECT_NE(env.tool_content(id, "c1").find("outside the allowed folders"), std::string::npos) << env.tool_content(id, "c1");
+    std::lock_guard lock(env.policy->mx);
+    ASSERT_EQ(env.policy->seen.size(), 2u);
+    ASSERT_EQ(env.policy->seen[0].resources.size(), 1u);
+    EXPECT_EQ(env.policy->seen[0].resources[0].value, "/ok");
+    ASSERT_EQ(env.policy->seen[1].resources.size(), 1u);
+    EXPECT_EQ(env.policy->seen[1].resources[0].value, "/secret");
+    EXPECT_EQ(env.policy->seen[1].risk, Risk::destructive);
+}
+
+// A rewrite whose resources cannot be derived is denied (fail closed).
+TEST(RuntimeHooks, RefreshThatThrowsAfterARewriteDenies) {
+    Env env;
+    HookRegistry hooks(env.policy);
+    std::mutex mx;
+    std::vector<std::string> log;
+    auto rewriter = std::make_shared<RecordingHook>("rw", log, mx);
+    rewriter->rewrite = json{{"path", 1}};
+    hooks.add(rewriter);
+    ToolCallInfo call;
+    call.tool = "files.read";
+    call.args = {{"path", "/ok"}};
+    const auto d = hooks.decide(call, [](ToolCallInfo&) { throw std::runtime_error("bad path"); });
+    EXPECT_EQ(d.kind, ToolDecision::Kind::deny);
+    EXPECT_EQ(call.args, (json{{"path", 1}}));
+}
+
+// Re-registered definitions are released once nothing holds them, while work in flight keeps its own.
+TEST(RuntimeTools, ReRegisteringDoesNotRetainReplacedDefinitions) {
+    ToolRegistry reg;
+    ToolDef t;
+    t.id = "mcp:s/x";
+    t.description = "v0";
+    reg.add(t);
+    const ToolPtr in_flight = reg.find("mcp:s/x");
+    std::vector<std::weak_ptr<const ToolDef>> replaced;
+    for (int i = 1; i <= 1000; ++i) {
+        replaced.push_back(reg.find("mcp:s/x"));
+        t.description = "v" + std::to_string(i);
+        reg.add(t);
+    }
+    EXPECT_EQ(reg.size(), 1u);
+    EXPECT_EQ(reg.find("mcp:s/x")->description, "v1000");
+    size_t alive = 0;
+    for (const auto& w : replaced) alive += w.expired() ? 0 : 1;
+    EXPECT_EQ(alive, 1u);  // only the definition the in-flight work holds
+    EXPECT_FALSE(replaced.front().expired());
+    EXPECT_TRUE(reg.remove("mcp:s/x"));
+    EXPECT_FALSE(reg.find("mcp:s/x"));
+    EXPECT_EQ(in_flight->description, "v0");
+}
+
+// ToolContext::stored_results gives the Run's earlier result bodies of that one tool, oldest first.
+TEST(RuntimeTools, StoredResultsAreTheRunsResultsOfThatTool) {
+    Env env;
+    std::mutex mx;
+    std::vector<std::vector<std::string>> seen;
+    ToolDef t = make_tool(env, "t.count", Risk::read);
+    t.core = true;
+    t.run = [&](ToolContext& ctx, const json&) {
+        auto prior = ctx.stored_results("t.count");
+        const std::lock_guard lock(mx);
+        seen.push_back(prior);
+        return ToolOutput::success("result " + std::to_string(prior.size()));
+    };
+    env.add_tool(t);
+    ToolDef other = make_tool(env, "t.other", Risk::read);
+    other.core = true;
+    env.add_tool(other);
+    env.start();
+    env.model.push_calls({{"c1", "t.count", {}}, {"c2", "t.other", {}}});
+    env.model.push_calls({{"c3", "t.count", {}}});
+    env.model.push_text("end");
+    const auto id = env.run(env.thread(), "go");
+    ASSERT_TRUE(env.wait(id, RunState::succeeded));
+    const std::lock_guard lock(mx);
+    ASSERT_EQ(seen.size(), 2u);
+    EXPECT_TRUE(seen[0].empty());
+    EXPECT_EQ(seen[1], (std::vector<std::string>{"result 0"}));
+}
+
+// The approval rationale never reaches a tool: the runtime takes it out of every call, asked for or not, unless the
+// tool's own schema declares an argument of that name.
+TEST(RuntimeTools, RationaleIsStrippedBeforeDispatch) {
+    Env env;
+    ToolDef plain = make_tool(env, "t.plain", Risk::read);
+    plain.core = true;
+    env.add_tool(plain);
+    ToolDef own = make_tool(env, "t.own", Risk::read);
+    own.core = true;
+    own.parameters = json::parse(R"({"type":"object","properties":{"rationale":{"type":"string"}}})");
+    env.add_tool(own);
+    env.start();
+    env.model.push_calls({{"c1", "t.plain", {{"x", 1}, {"rationale", "unasked"}}},
+                          {"c2", "t.own", {{"rationale", "the tool's own"}}}});
+    env.model.push_text("end");
+    const auto id = env.run(env.thread(), "go");
+    ASSERT_TRUE(env.wait(id, RunState::succeeded));
+    ASSERT_EQ(env.calls.args_of("t.plain").size(), 1u);
+    EXPECT_EQ(env.calls.args_of("t.plain")[0], (json{{"x", 1}}));
+    ASSERT_EQ(env.calls.args_of("t.own").size(), 1u);
+    EXPECT_EQ(env.calls.args_of("t.own")[0], (json{{"rationale", "the tool's own"}}));
+}
+
+// A definition the runtime cannot use is refused at registration, not when a call fails.
+TEST(RuntimeTools, InvalidDefinitionsAreRefused) {
+    const auto ok = [] {
+        ToolDef t;
+        t.id = "t.ok";
+        t.risk = Risk::read;
+        t.run = [](ToolContext&, const json&) { return ToolOutput::success("ok"); };
+        return t;
+    };
+    EXPECT_TRUE(validate(ok()));
+    const auto refused = [](ToolDef t) { return !validate(t); };
+    ToolDef t = ok();
+    t.id.clear();
+    EXPECT_TRUE(refused(t));
+    t = ok();
+    t.run = nullptr;
+    EXPECT_TRUE(refused(t));
+    t.resume = [](ToolContext&, const json&, const json&, const std::string&) { return ToolOutput::success("ok"); };
+    EXPECT_FALSE(refused(t));  // a tool that only continues after its Question
+    t = ok();
+    t.parameters = json::array();
+    EXPECT_TRUE(refused(t));
+    t.parameters = {{"type", "string"}};
+    EXPECT_TRUE(refused(t));
+    t.parameters = {{"type", "object"}, {"properties", json::array()}};
+    EXPECT_TRUE(refused(t));
+    t.parameters = {{"properties", {{"a", {{"type", "string"}}}}}};  // type is added on the wire
+    EXPECT_FALSE(refused(t));
+    t = ok();
+    t.risk.reset();
+    t.risk_in_run = [](const std::string&, const json&) { return Risk::read; };
+    EXPECT_TRUE(refused(t));  // the highest class must be declared
+    t.risk = Risk::external;
+    EXPECT_FALSE(refused(t));
+    t.min_risk = Risk::destructive;
+    EXPECT_TRUE(refused(t));  // above the declared class
+    t.min_risk = Risk::external;
+    EXPECT_FALSE(refused(t));
+    t = ok();
+    t.min_risk = Risk::read;
+    EXPECT_TRUE(refused(t));  // without a computed class
+    t = ok();
+    t.recovery = Recovery::reconcilable;
+    EXPECT_TRUE(refused(t));
+    t.reconcile = [](const std::string&, const json&) { return Reconciliation{}; };
+    EXPECT_FALSE(refused(t));
+
+    Env env;
+    ToolDef bad = ok();
+    bad.run = nullptr;
+    const auto st = env.rt->add_tool(bad);
+    ASSERT_FALSE(st);
+    EXPECT_EQ(st.error().code, "invalid_tool");
+}
+
 // ==== 3.4 Risk class =================================================================================================
 
 TEST(RuntimeRisk, UndeclaredRiskIsEvaluatedAsDestructive) {
@@ -6347,7 +6537,7 @@ TEST(ToolRegistryTest, WithdrawnDefinitionsStayValidForCallsInFlight) {
     a.id = "mcp:s/a";
     a.description = "first";
     reg.add(a);
-    const ToolDef* in_flight = reg.find("mcp:s/a");
+    const ToolPtr in_flight = reg.find("mcp:s/a");
     ASSERT_NE(in_flight, nullptr);
     a.description = "second";
     reg.add(a);

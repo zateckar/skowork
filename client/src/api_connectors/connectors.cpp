@@ -163,16 +163,18 @@ runtime::ToolDef tool_for(const std::shared_ptr<const Request>& request, const C
     const json schema = op.input_schema;
     const bool effect = op.risk != runtime::Risk::read;
     d.run = [request, connector, operation, schema, effect](runtime::ToolContext&, const json& args) -> runtime::ToolOutput {
-        json a = args.is_object() ? args : json::object();
-        a.erase("rationale");  // the approval rationale is not an argument of the operation
+        // The runtime has already taken out its approval rationale (strip_rationale in runtime.cpp). The schema check
+        // stays: the model's check ran against the definition of its turn, which a policy change may have replaced
+        // since, and an edited approval is checked against the definition of its own time.
+        const json a = args.is_object() ? args : json::object();
         if (auto problem = argument_problem(schema, a)) return runtime::ToolOutput::failure("The call was not made: " + *problem);
         const std::string path = "api/v1/connectors/" + connector + "/operations/" + operation + "/call";
         if (!*request) return runtime::ToolOutput::failure("The connectors are not available, so the call was not made.");
         auto r = (*request)("POST", path, json{{"arguments", a}}.dump());
-        const std::string lost = "The connector could not be reached or its response was lost (" + (r ? std::string{} : r.error().message) +
-                                 "), so the outcome is unknown.";
-        runtime::ToolOutput out = r ? call_output(r->status, r->body, effect)
-                                    : (effect ? runtime::ToolOutput::unknown(lost) : runtime::ToolOutput::failure(lost));
+        runtime::ToolOutput out =
+            r ? call_output(r->status, r->body, effect)
+              : runtime::ToolOutput::lost(effect, "The connector could not be reached or its response was lost (" + r.error().message + ").",
+                                          " The request may have reached it, so the outcome is unknown.");
         out.provenance = runtime::Provenance{"api", connector + "/" + operation, iso8601_utc_now(), false};
         return out;
     };

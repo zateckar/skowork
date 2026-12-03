@@ -6,5 +6,5 @@ add_library(wb_model STATIC
   usage.cpp
   image.cpp
   model_client.cpp)
-target_link_libraries(wb_model PUBLIC wb_identity wb_platform wb_base windowscodecs ole32 oleaut32 uuid)
+target_link_libraries(wb_model PUBLIC wb_platform wb_base windowscodecs ole32 oleaut32 uuid)
 skowork_warnings(wb_model)

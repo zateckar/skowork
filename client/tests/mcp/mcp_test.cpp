@@ -258,7 +258,7 @@ TEST(McpManager, LocalServerToolsAreNamespacedFilteredAndClassified) {
     // Scenario: Server claims read-only (list_items has readOnlyHint, the catalog has no annotation).
     EXPECT_EQ(f.reg.get("mcp:local-tool/list_items")->risk, Risk::external);
 
-    auto echo = f.call("mcp:local-tool/echo", {{"text", "hi"}, {"rationale", "testing"}});
+    auto echo = f.call("mcp:local-tool/echo", {{"text", "hi"}});  // the runtime strips the rationale (RuntimeTools tests)
     EXPECT_TRUE(echo.ok);
     EXPECT_EQ(echo.content, "echo: hi");
     // Scenario: MCP result provenance.

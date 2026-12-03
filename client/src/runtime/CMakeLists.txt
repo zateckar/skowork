@@ -7,5 +7,5 @@ add_library(wb_runtime STATIC
   context.cpp
   run_context.cpp
   runtime.cpp)
-target_link_libraries(wb_runtime PUBLIC wb_skills_core wb_model wb_storage wb_platform wb_base shell32 ole32)
+target_link_libraries(wb_runtime PUBLIC wb_skills_core wb_model wb_storage wb_generated_surface_discovery wb_platform wb_base shell32 ole32)
 skowork_warnings(wb_runtime)

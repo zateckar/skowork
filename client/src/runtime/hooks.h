@@ -4,6 +4,7 @@
 #include "model/types.h"
 #include "runtime/types.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -126,9 +127,10 @@ public:
     //  - a handler that throws denies the call;
     //  - a policy handler that cannot decide (throws) denies the call;
     //  - deny wins over everything, require_approval over allow and rewrite;
-    //  - after rewrites the policy handler decides again on the final arguments.
+    //  - after rewrites the policy handler decides again on the final arguments. `refresh` first recomputes what is
+    //    derived from the arguments (the Risk class and the resources the policy checks); a refresh that throws denies.
     // `call.args` holds the final arguments afterwards.
-    ToolDecision decide(ToolCallInfo& call) const;
+    ToolDecision decide(ToolCallInfo& call, const std::function<void(ToolCallInfo&)>& refresh = {}) const;
 
     // The other hook points. A handler that throws is skipped and the failure reported through `on_error`.
     void session_start(const RunInfo& run) const;
