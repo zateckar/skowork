@@ -6,6 +6,7 @@
 #include <secext.h>
 #include <shlobj.h>
 
+#include <climits>
 #include <cstdio>
 #include <vector>
 
@@ -26,6 +27,27 @@ std::string narrow(std::wstring_view wide) {
     std::string out(static_cast<size_t>(n), '\0');
     ::WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), n, nullptr, nullptr);
     return out;
+}
+
+std::optional<std::string> narrow_strict(std::wstring_view wide) {
+    if (wide.empty()) return std::string();
+    if (wide.size() > INT_MAX) return std::nullopt;
+    const int length = static_cast<int>(wide.size());
+    const int n = ::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(), length, nullptr, 0, nullptr, nullptr);
+    if (n == 0) return std::nullopt;
+    std::string out(static_cast<size_t>(n), '\0');
+    if (::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(), length, out.data(), n, nullptr, nullptr) != n)
+        return std::nullopt;
+    return out;
+}
+
+Result<unique_handle> make_job(const JOBOBJECT_EXTENDED_LIMIT_INFORMATION& limits) {
+    unique_handle job(::CreateJobObjectW(nullptr, nullptr));
+    if (!job) return make_error("job", "CreateJobObject: " + error_text(::GetLastError()));
+    auto li = limits;
+    if (!::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &li, sizeof li))
+        return make_error("job", "job limits: " + error_text(::GetLastError()));
+    return job;
 }
 
 std::string error_text(DWORD code) {

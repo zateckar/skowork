@@ -1,7 +1,9 @@
 #include "mail/com_outlook_session.h"
 
+#include "base/encoding.h"
 #include "base/strings.h"
 #include "base/time.h"
+#include "platform/com.h"
 #include "platform/log.h"
 #include "platform/win.h"
 
@@ -295,13 +297,7 @@ std::string hex_of_bytes(const VARIANT& v) {
     SafeArrayGetUBound(v.parray, 1, &hi);
     void* data = nullptr;
     if (hi < lo || FAILED(SafeArrayAccessData(v.parray, &data))) return {};
-    static constexpr char kHex[] = "0123456789ABCDEF";
-    std::string out;
-    const auto* b = static_cast<const unsigned char*>(data);
-    for (LONG i = 0; i <= hi - lo; ++i) {
-        out += kHex[b[i] >> 4];
-        out += kHex[b[i] & 15];
-    }
+    std::string out = hex_encode(static_cast<const std::uint8_t*>(data), static_cast<size_t>(hi - lo + 1), true);
     SafeArrayUnaccessData(v.parray);
     return out;
 }
@@ -410,22 +406,23 @@ struct ComOutlookSession::Impl {
     }
 
     void loop() {
-        const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-        while (true) {
-            std::function<void()> job;
-            {
-                std::unique_lock lock(mx);
-                cv.wait(lock, [this] { return stopping || !queue.empty(); });
-                if (stopping) break;
-                job = std::move(queue.front());
-                queue.pop_front();
+        {
+            const com_init com(COINIT_APARTMENTTHREADED);
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+            while (true) {
+                std::function<void()> job;
+                {
+                    std::unique_lock lock(mx);
+                    cv.wait(lock, [this] { return stopping || !queue.empty(); });
+                    if (stopping) break;
+                    job = std::move(queue.front());
+                    queue.pop_front();
+                }
+                job();
             }
-            job();
+            ns = Disp();
+            app = Disp();
         }
-        ns = Disp();
-        app = Disp();
-        if (SUCCEEDED(init)) CoUninitialize();
         const std::lock_guard lock(mx);
         finished = true;
         cv.notify_all();

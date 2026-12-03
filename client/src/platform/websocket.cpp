@@ -3,20 +3,9 @@
 #include "base/url.h"
 #include "platform/http.h"
 #include "platform/win.h"
-
-#include <winhttp.h>
+#include "platform/winhttp_handle.h"
 
 namespace wb {
-namespace {
-
-struct hinternet_traits {
-    using type = HINTERNET;
-    static HINTERNET invalid() noexcept { return nullptr; }
-    static void close(HINTERNET h) noexcept { ::WinHttpCloseHandle(h); }
-};
-using unique_hinternet = unique_res<hinternet_traits>;
-
-}  // namespace
 
 WebSocket::~WebSocket() { abort(); }
 

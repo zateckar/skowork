@@ -50,13 +50,9 @@ std::optional<json> parse_config_json(std::string_view data) {
         units.push_back(static_cast<wchar_t>(little_endian ? a | (b << 8) : (a << 8) | b));
     }
     // Unlike narrow(), reject malformed surrogate pairs instead of replacing them.
-    const int length = static_cast<int>(units.size());
-    const int size = ::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, units.data(), length, nullptr, 0, nullptr, nullptr);
-    if (size == 0) return std::nullopt;
-    std::string utf8(static_cast<size_t>(size), '\0');
-    if (::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, units.data(), length, utf8.data(), size, nullptr, nullptr) != size)
-        return std::nullopt;
-    return parse_json(utf8);
+    const auto utf8 = narrow_strict(units);
+    if (!utf8 || utf8->empty()) return std::nullopt;
+    return parse_json(*utf8);
 }
 
 }  // namespace

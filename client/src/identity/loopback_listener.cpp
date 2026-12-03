@@ -1,9 +1,7 @@
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include "identity/loopback_listener.h"
 
 #include "base/url.h"
+#include "platform/socket.h"
 
 #include <cstring>
 
@@ -29,26 +27,11 @@ void close_socket(std::uintptr_t& s) {
     s = static_cast<std::uintptr_t>(kInvalid);
 }
 
-struct WsaInit {
-    bool ok = false;
-    WsaInit() {
-        WSADATA d;
-        ok = ::WSAStartup(MAKEWORD(2, 2), &d) == 0;
-    }
-    ~WsaInit() {
-        if (ok) ::WSACleanup();
-    }
-};
-
-WsaInit& wsa() {
-    static WsaInit w;
-    return w;
-}
-
 // Binds one loopback address with exclusive use, so that a port held by another process is detected.
 Result<SOCKET> bind_loopback(int family, int port) {
-    SOCKET s = ::socket(family, SOCK_STREAM, IPPROTO_TCP);
-    if (s == kInvalid) return make_error("socket", "cannot create a socket");
+    unique_socket owned(::socket(family, SOCK_STREAM, IPPROTO_TCP));
+    if (!owned) return make_error("socket", "cannot create a socket");
+    const SOCKET s = owned.get();
     BOOL on = TRUE;
     ::setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&on), sizeof on);
     int rc;
@@ -69,18 +52,14 @@ Result<SOCKET> bind_loopback(int family, int port) {
     }
     if (rc != 0) {
         const int err = ::WSAGetLastError();
-        ::closesocket(s);
         if (err == WSAEADDRINUSE || err == WSAEACCES)
             return make_error("port_in_use", "port " + std::to_string(port) + " is in use by another program");
         return make_error("socket", "cannot listen on the loopback interface (" + std::to_string(err) + ")");
     }
-    if (::listen(s, 8) != 0) {
-        ::closesocket(s);
-        return make_error("socket", "cannot listen on the loopback interface");
-    }
+    if (::listen(s, 8) != 0) return make_error("socket", "cannot listen on the loopback interface");
     u_long nonblocking = 1;
     ::ioctlsocket(s, FIONBIO, &nonblocking);
-    return s;
+    return owned.release();
 }
 
 // Reads the request head (up to 8 KiB, 2 s) and returns the request target of a GET, or "" when malformed.
@@ -122,7 +101,7 @@ bool LoopbackListener::is_loopback_redirect(const std::string& redirect_uri) {
 Result<std::unique_ptr<LoopbackListener>> LoopbackListener::start(const std::string& redirect_uri, Callbacks cb,
                                                                    std::chrono::milliseconds timeout) {
     if (!is_loopback_redirect(redirect_uri)) return make_error("redirect", "the redirect URI is not an http loopback URI");
-    if (!wsa().ok) return make_error("socket", "Windows Sockets is unavailable");
+    if (!ensure_winsock()) return make_error("socket", "Windows Sockets is unavailable");
     const auto u = parse_url(redirect_uri);
     std::unique_ptr<LoopbackListener> l(new LoopbackListener());
     l->port_ = u->port;

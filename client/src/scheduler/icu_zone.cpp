@@ -1,5 +1,7 @@
 #include "scheduler/icu_zone.h"
 
+#include "platform/win.h"
+
 #include <windows.h>
 
 #include <cstdint>
@@ -54,12 +56,12 @@ const Icu& icu() {
     return lib;
 }
 
-std::u16string u16(const std::string& s) { return std::u16string(s.begin(), s.end()); }  // zone ids are ASCII
-std::string u8(const std::u16string& s) {
-    std::string out;
-    for (const char16_t c : s) out.push_back(c < 0x80 ? static_cast<char>(c) : '?');
-    return out;
+// UChar and wchar_t are both UTF-16 code units on Windows.
+std::u16string u16(const std::string& s) {
+    const std::wstring w = widen(s);
+    return std::u16string(w.begin(), w.end());
 }
+std::string u8(const std::u16string& s) { return narrow(std::wstring(s.begin(), s.end())); }
 
 class IcuZone final : public TimeZone {
 public:

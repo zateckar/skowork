@@ -8,9 +8,8 @@
 #include "base/time.h"
 #include "platform/crypto.h"
 #include "platform/log.h"
+#include "platform/socket.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
 
 namespace wb::apps {
 
@@ -23,22 +22,6 @@ constexpr size_t kMaxBridgeBody = 1024 * 1024;
 constexpr DWORD kHeadTimeoutMs = 30000;
 constexpr long long kLaunchTtlMs = 2 * 60 * 1000;
 constexpr auto kResponseIdle = std::chrono::minutes(5);
-
-struct Wsa {
-    bool ok = false;
-    Wsa() {
-        WSADATA w;
-        ok = ::WSAStartup(MAKEWORD(2, 2), &w) == 0;
-    }
-    ~Wsa() {
-        if (ok) ::WSACleanup();
-    }
-};
-
-bool wsa_ready() {
-    static Wsa w;
-    return w.ok;
-}
 
 SOCKET as_socket(std::uintptr_t s) { return static_cast<SOCKET>(s); }
 
@@ -175,9 +158,10 @@ int AppServer::port() const {
 
 Status AppServer::start_locked() {
     if (as_socket(listen_) != INVALID_SOCKET) return {};
-    if (!wsa_ready()) return make_error("apps", "Winsock is unavailable");
-    SOCKET s = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (s == INVALID_SOCKET) return make_error("apps", "cannot create the app listener socket");
+    if (!ensure_winsock()) return make_error("apps", "Winsock is unavailable");
+    unique_socket owned(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
+    const SOCKET s = owned.get();
+    if (!owned) return make_error("apps", "cannot create the app listener socket");
     BOOL excl = TRUE;
     ::setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&excl), sizeof excl);
     sockaddr_in a{};
@@ -186,10 +170,9 @@ Status AppServer::start_locked() {
     int len = sizeof a;
     if (::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || ::listen(s, 64) != 0 ||
         ::getsockname(s, reinterpret_cast<sockaddr*>(&a), &len) != 0) {
-        ::closesocket(s);
         return make_error("apps", "cannot listen on loopback for Local apps");
     }
-    listen_ = static_cast<std::uintptr_t>(s);
+    listen_ = static_cast<std::uintptr_t>(owned.release());
     port_ = ntohs(a.sin_port);
     acceptor_ = std::thread([this, l = listen_] { accept_loop(l); });
     log::info(kLog, "listening on 127.0.0.1:" + std::to_string(port_));

@@ -167,14 +167,14 @@ Result<std::unique_ptr<ChromeProcess>> launch_chrome(const LaunchOptions& o, Cdp
     si.lpAttributeList = attrs;
 
     auto proc = std::unique_ptr<ChromeProcess>(new ChromeProcess());
-    proc->job_.reset(::CreateJobObjectW(nullptr, nullptr));
-    if (!proc->job_) {
-        ::DeleteProcThreadAttributeList(attrs);
-        return make_error("launch", "CreateJobObject failed: " + error_text(::GetLastError()));
-    }
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
     li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;  // Chrome ends with the client
-    ::SetInformationJobObject(proc->job_.get(), JobObjectExtendedLimitInformation, &li, sizeof li);
+    auto job = make_job(li);
+    if (!job) {
+        ::DeleteProcThreadAttributeList(attrs);
+        return make_error("launch", job.error().message);
+    }
+    proc->job_ = std::move(job).value();
 
     std::wstring cmd = chrome_command_line(o);
     PROCESS_INFORMATION pi{};

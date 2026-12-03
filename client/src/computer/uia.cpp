@@ -32,13 +32,6 @@ namespace {
 // CUIAutomation8 {e22ad333-b25f-460c-83d0-0581107395c9}; MinGW declares the CLSIDs without definitions.
 constexpr CLSID kCUIAutomation8 = {0xe22ad333, 0xb25f, 0x460c, {0x83, 0xd0, 0x05, 0x81, 0x10, 0x73, 0x95, 0xc9}};
 
-struct Mta {
-    HRESULT hr = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    ~Mta() {
-        if (SUCCEEDED(hr)) ::CoUninitialize();
-    }
-};
-
 // Runs `fn` on its own MTA thread and waits at most `limit`. A call that does not finish in time is abandoned: its
 // thread keeps only shared state alive and ends when the application answers.
 template <typename T, typename F>
@@ -46,7 +39,7 @@ Result<T> bounded(std::chrono::milliseconds limit, F fn) {
     auto done = std::make_shared<std::promise<Result<T>>>();
     auto fut = done->get_future();
     std::thread([done, fn = std::move(fn)]() mutable {
-        Mta mta;
+        const com_init mta;
         try {
             done->set_value(fn());
         } catch (const std::exception& e) {

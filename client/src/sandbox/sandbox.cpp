@@ -282,15 +282,14 @@ Result<std::unique_ptr<Launched>> Sandbox::launch(const ProcessSpec& spec) {
     auto l = std::make_unique<Launched>();
 
     // 1. The job: kill-on-close, no breakaway, memory, process count and CPU rate (design D5).
-    unique_handle job(::CreateJobObjectW(nullptr, nullptr));
-    if (!job) return make_error("sandbox", "CreateJobObject: " + error_text(::GetLastError()));
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
     li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS |
                                           JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
     li.BasicLimitInformation.ActiveProcessLimit = static_cast<DWORD>(spec.limits.processes);
     li.JobMemoryLimit = static_cast<SIZE_T>(spec.limits.memory_mb) * 1024 * 1024;
-    if (!::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &li, sizeof li))
-        return make_error("sandbox", "job limits: " + error_text(::GetLastError()));
+    auto made = make_job(li);
+    if (!made) return make_error("sandbox", made.error().message);
+    unique_handle job = std::move(made).value();
     JOBOBJECT_CPU_RATE_CONTROL_INFORMATION cpu{};
     cpu.ControlFlags = JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
     cpu.CpuRate = static_cast<DWORD>(spec.limits.cpu_percent) * 100;

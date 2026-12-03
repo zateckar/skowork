@@ -52,13 +52,6 @@ constexpr CLSID kCUIAutomation = {0xff48dba4, 0x60ef, 0x4201, {0xaa, 0x87, 0x54,
 
 constexpr std::uint32_t kRate = 16000;
 
-struct ComInit {
-    HRESULT hr = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    ~ComInit() {
-        if (SUCCEEDED(hr)) ::CoUninitialize();
-    }
-};
-
 std::string hr_text(const char* what, HRESULT hr) {
     char buf[96];
     std::snprintf(buf, sizeof buf, "%s (0x%08lx)", what, static_cast<unsigned long>(hr));
@@ -215,7 +208,7 @@ std::string AudioCapture::error() const {
 bool AudioCapture::trouble() const { return trouble_.load(); }
 
 void AudioCapture::run(CaptureSource source, std::shared_ptr<TrackWriter> writer, std::function<void(Status)> started) {
-    ComInit com;
+    const com_init com;
     // One stream on the device the source follows; reopened by supervise() after a failure or a change of the default
     // endpoint (Capture Across Device Changes, improve-meeting-capture-quality D3).
     com_ptr<IAudioClient> client;
@@ -569,20 +562,20 @@ std::vector<std::string> window_titles(unsigned pid) {
 }  // namespace
 
 Observation observe_machine() {
-    ComInit com;
+    const com_init com;
     Observation o;
     o.session_pids = active_session_pids();
     o.mic_in_use = microphone_in_use();
     o.processes = process_table();
     o.titles = [](unsigned pid) {
-        ComInit c;
+        const com_init c;
         return window_titles(pid);
     };
     return o;
 }
 
 bool microphone_present() {
-    ComInit com;
+    const com_init com;
     com_ptr<IMMDeviceEnumerator> en;
     if (FAILED(::CoCreateInstance(kMMDeviceEnumerator, nullptr, CLSCTX_INPROC_SERVER, kIMMDeviceEnumerator, en.put_void()))) return false;
     com_ptr<IMMDevice> dev;
@@ -590,7 +583,7 @@ bool microphone_present() {
 }
 
 std::vector<Process> audio_processes() {
-    ComInit com;
+    const com_init com;
     const auto procs = process_table();
     std::vector<Process> out;
     for (const unsigned pid : active_session_pids())
