@@ -5,6 +5,7 @@
 #include "shell/derive.h"
 #include "shell/format.h"
 #include "shell/shell.h"
+#include "shell/widgets.h"
 #include "ui/bundles.h"
 #include "ui/text16.h"
 #include "ui/textfield.h"
@@ -160,15 +161,12 @@ void PagePane::row(Node& parent, const std::string& id, const std::u16string& ke
 }
 
 ui::Label* PagePane::text(Node& parent, const std::u16string& s, Paint color, const std::string& id) {
-    return parent.emplace<ui::Label>(shell_.ui(), s, TextStyle::body, color, true, id);
+    return add_text(parent, shell_.ui(), s, color, id);
 }
 
 ui::Button* PagePane::button(Node& parent, const std::string& id, const std::u16string& label, std::function<void()> f,
                              ui::Button::Kind kind, char16_t glyph) {
-    auto* b = parent.emplace<ui::Button>(shell_.ui(), id, label, kind, glyph);
-    b->width = Sizing::fit;
-    b->on_click = std::move(f);
-    return b;
+    return add_button(parent, shell_.ui(), id, label, std::move(f), kind, glyph);
 }
 
 // A choice from a short list: a button showing the current value that opens a menu of the options.

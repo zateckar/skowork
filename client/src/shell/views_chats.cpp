@@ -9,6 +9,7 @@
 #include "base/strings.h"
 #include "base/time.h"
 #include "shell/shell.h"
+#include "shell/widgets.h"
 #include "ui/richtext.h"
 #include "ui/text16.h"
 #include "ui/textfield.h"
@@ -224,9 +225,7 @@ ChatsView::ChatsView(Shell& shell, std::string chat) : Node("chats-view"), shell
 
 ui::Button* ChatsView::button(Node& parent, const std::string& id, const std::u16string& label, std::function<void()> f,
                               ui::Button::Kind kind, char16_t glyph) {
-    auto* b = parent.emplace<ui::Button>(shell_.ui(), id, label, kind, glyph);
-    b->width = ui::Sizing::fit;
-    b->on_click = std::move(f);
+    auto* b = add_button(parent, shell_.ui(), id, label, std::move(f), kind, glyph);
     b->enabled = !busy_;
     return b;
 }

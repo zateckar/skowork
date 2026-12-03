@@ -3,6 +3,7 @@
 // (automations.list, .get, .save, .delete, .run_now).
 #include "shell/format.h"
 #include "shell/shell.h"
+#include "shell/widgets.h"
 #include "ui/text16.h"
 #include "ui/textfield.h"
 
@@ -407,10 +408,7 @@ void AutomationEditor::show_status(const std::u16string& text, Paint color) {
 
 void AutomationEditor::menu(ui::Button* anchor, const std::string& id, std::vector<std::pair<std::string, std::u16string>> options,
                             std::function<void(const std::string&)> pick) {
-    auto m = std::make_unique<ui::Menu>(id + "-menu", anchor->name);
-    for (const auto& [value, text] : options) m->add_item(shell_.ui(), id + "-" + value, text, [pick, value] { pick(value); });
-    shell_.window().overlay().show(std::move(m), anchor->frame(), true);
-    shell_.window().render();
+    show_choice_menu(shell_.window(), anchor, id, options, std::move(pick));
 }
 
 void AutomationEditor::show_kind() {
