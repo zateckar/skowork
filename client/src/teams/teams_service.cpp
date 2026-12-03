@@ -1,7 +1,9 @@
 #include "teams/teams_service.h"
 
+#include "base/source_ref.h"
 #include "base/strings.h"
 #include "platform/log.h"
+#include "storage/kv_state.h"
 #include "teams/indexeddb.h"
 #include "teams/leveldb.h"
 #include "teams/snapshot.h"
@@ -171,16 +173,10 @@ void TeamsService::loop() {
 // ---- settings ----
 
 std::string TeamsService::state(const std::string& key, const std::string& fallback) {
-    const std::lock_guard lock(env_.db->mutex());
-    auto q = env_.db->prepare("SELECT value FROM teams_state WHERE key=?1");
-    q.bind(1, key);
-    return q.step() ? q.col_text(0) : fallback;
+    return KvState(*env_.db, "teams_state").get(key, fallback);
 }
 
-Status TeamsService::put_state(const std::string& key, const std::string& value) {
-    const std::lock_guard lock(env_.db->mutex());
-    return env_.db->prepare("INSERT OR REPLACE INTO teams_state(key, value) VALUES(?1, ?2)").bind(1, key).bind(2, value).run();
-}
+Status TeamsService::put_state(const std::string& key, const std::string& value) { return KvState(*env_.db, "teams_state").put(key, value); }
 
 long long TeamsService::policy_int(const std::string& key, long long fallback, long long min) {
     const auto v = env_.policy ? env_.policy(key) : std::nullopt;

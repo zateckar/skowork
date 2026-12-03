@@ -11,9 +11,11 @@
 #include "eval/decision_log.h"
 #include "mail/mail_store.h"
 #include "mail/mail_sync.h"
+#include "report/report_core.h"
 #include "model/types.h"
 #include "runtime/runtime.h"
 #include "storage/database.h"
+#include "storage/kv_state.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -223,6 +225,7 @@ private:
     // Takes in calendar events that came into view; deferred items are queued again. True when any was queued.
     bool take_in_calendar_view(const Settings& s);
     Settings settings();
+    KvState state();  // triage_state
     std::string get(const std::string& key, const std::string& fallback = {});
     long long get_int(const std::string& key, long long fallback = 0);
     Status put(const std::string& key, const std::string& value);

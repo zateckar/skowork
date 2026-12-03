@@ -135,31 +135,17 @@ void TriageService::notify() {
 
 // ---- state ------------------------------------------------------------------------------------------------------------
 
-std::string TriageService::get(const std::string& key, const std::string& fallback) {
-    auto s = env_.db->prepare("SELECT value FROM triage_state WHERE key=?1");
-    s.bind(1, key);
-    return s.step() ? s.col_text(0) : fallback;
-}
+KvState TriageService::state() { return {*env_.db, "triage_state"}; }
 
-long long TriageService::get_int(const std::string& key, long long fallback) {
-    const std::string v = get(key);
-    if (v.empty()) return fallback;
-    try {
-        return std::stoll(v);
-    } catch (...) {
-        return fallback;
-    }
-}
+std::string TriageService::get(const std::string& key, const std::string& fallback) { return state().get(key, fallback); }
 
-Status TriageService::put(const std::string& key, const std::string& value) {
-    auto s = env_.db->prepare("INSERT OR REPLACE INTO triage_state(key, value) VALUES(?1,?2)");
-    s.bind(1, key).bind(2, value);
-    return s.run();
-}
+long long TriageService::get_int(const std::string& key, long long fallback) { return state().get_int(key, fallback); }
 
-Status TriageService::put_int(const std::string& key, long long value) { return put(key, std::to_string(value)); }
+Status TriageService::put(const std::string& key, const std::string& value) { return state().put(key, value); }
 
-Status TriageService::bump(const std::string& key, long long by) { return put_int(key, get_int(key) + by); }
+Status TriageService::put_int(const std::string& key, long long value) { return state().put_int(key, value); }
+
+Status TriageService::bump(const std::string& key, long long by) { return state().bump(key, by); }
 
 TriageService::Settings TriageService::settings() {
     const std::lock_guard lock(env_.db->mutex());

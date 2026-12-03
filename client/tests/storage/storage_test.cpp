@@ -10,6 +10,7 @@
 #include "storage/database.h"
 #include "storage/forget.h"
 #include "storage/keystore.h"
+#include "storage/kv_state.h"
 #include "storage/quota.h"
 #include "storage/withdrawal_outbox.h"
 
@@ -2634,4 +2635,33 @@ TEST(AgentSkillRecords, EditorDeletionRemovesTheRecordAndTheKeptVersion) {
     EXPECT_FALSE(records.find("weekly-report"));
     EXPECT_FALSE(std::filesystem::exists(previous_dir / "weekly-report"));
     EXPECT_FALSE(std::filesystem::exists(private_dir / "weekly-report"));
+}
+
+// One key/value state API for the services' state tables (triage_state, teams_state, ...).
+TEST(KvState, ReadsWritesCountsAndErases) {
+    TempRoot t;
+    auto root = DataRoot::open(t.path);
+    ASSERT_TRUE(root);
+    KeyStore keys(root->keys());
+    ASSERT_TRUE(keys.load());
+    auto key = keys.get_or_create("kv.db");
+    ASSERT_TRUE(key);
+    MigrationOutcome o;
+    const std::vector<Migration> schema = {{1, "CREATE TABLE s_state(key TEXT PRIMARY KEY, value TEXT NOT NULL);"}};
+    auto db = open_and_migrate(root->file("kv.db"), *key, schema, o);
+    ASSERT_TRUE(db);
+    KvState kv(**db, "s_state");
+    EXPECT_FALSE(kv.find("a").has_value());
+    EXPECT_EQ(kv.get("a", "fallback"), "fallback");
+    EXPECT_EQ(kv.get_int("a", 7), 7);
+    ASSERT_TRUE(kv.put("a", "x"));
+    EXPECT_EQ(kv.get("a"), "x");
+    EXPECT_EQ(kv.get_int("a", 7), 7);  // not a number
+    ASSERT_TRUE(kv.bump("n"));
+    ASSERT_TRUE(kv.bump("n", 4));
+    EXPECT_EQ(kv.get_int("n"), 5);
+    ASSERT_TRUE(kv.put_int("n", -2));
+    EXPECT_EQ(kv.find("n"), std::optional<std::string>("-2"));
+    ASSERT_TRUE(kv.erase("n"));
+    EXPECT_FALSE(kv.find("n").has_value());
 }

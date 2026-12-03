@@ -72,20 +72,9 @@ Status MeetingStore::put(const MeetingRecord& m) {
     return s.run();
 }
 
-std::optional<std::string> MeetingStore::state_value(const std::string& key) {
-    const std::lock_guard lock(db_.mutex());
-    auto s = db_.prepare("SELECT value FROM meeting_state WHERE key=?1");
-    s.bind(1, key);
-    if (!s.step()) return std::nullopt;
-    return s.col_text(0);
-}
+std::optional<std::string> MeetingStore::state_value(const std::string& key) { return state_.find(key); }
 
-Status MeetingStore::set_state_value(const std::string& key, const std::string& value) {
-    const std::lock_guard lock(db_.mutex());
-    auto s = db_.prepare("INSERT OR REPLACE INTO meeting_state(key, value) VALUES(?1,?2)");
-    s.bind(1, key).bind(2, value);
-    return s.run();
-}
+Status MeetingStore::set_state_value(const std::string& key, const std::string& value) { return state_.put(key, value); }
 
 std::optional<MeetingRecord> MeetingStore::get(const std::string& id) {
     const std::lock_guard lock(db_.mutex());
