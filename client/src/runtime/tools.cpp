@@ -132,6 +132,24 @@ ToolDef basic_tool(std::string id, std::string description, json properties, con
     return t;
 }
 
+Status validate(const ToolDef& tool) {
+    const auto bad = [&](const std::string& why) { return make_error("invalid_tool", (tool.id.empty() ? "a tool" : tool.id) + ": " + why); };
+    if (tool.id.empty()) return bad("needs an id");
+    if (!tool.run && !tool.resume) return bad("has no implementation (run or resume)");
+    if (!tool.parameters.is_object()) return bad("parameters must be a JSON Schema object");
+    if (const auto t = tool.parameters.find("type"); t != tool.parameters.end() && *t != "object")
+        return bad("parameters must describe an object");
+    if (const auto p = tool.parameters.find("properties"); p != tool.parameters.end() && !p->is_object())
+        return bad("parameters.properties must be an object");
+    if (tool.risk_in_run && !tool.risk) return bad("risk_in_run needs the highest Risk class declared in risk");
+    if (tool.min_risk) {
+        if (!tool.risk_of && !tool.risk_in_run) return bad("min_risk needs risk_of or risk_in_run");
+        if (*tool.min_risk > declared_risk(tool)) return bad("min_risk is above the declared Risk class");
+    }
+    if (tool.recovery == Recovery::reconcilable && !tool.reconcile) return bad("a reconcilable tool needs reconcile");
+    return {};
+}
+
 bool tool_offered(const ToolDef& tool) {
     if (!tool.offered) return true;
     try {

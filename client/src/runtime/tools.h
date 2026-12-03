@@ -206,6 +206,12 @@ Risk declared_risk(const ToolDef& tool);
 Risk lowest_risk(const ToolDef& tool);
 bool risk_is_declared(const ToolDef& tool);
 
+// Whether a definition can be registered: an id; run or resume; parameters an object schema (a JSON object whose type,
+// when given, is "object" and whose properties, when given, are an object); risk_in_run only with the highest class
+// declared in risk; min_risk only with risk_of or risk_in_run, and not above the declared class; reconcile for a
+// reconcilable tool. The runtime's own tools are not registered through this check.
+Status validate(const ToolDef& tool);
+
 // A registered definition. Work in flight holds its own reference, so a definition replaced or withdrawn meanwhile
 // stays valid until that work is done and is released afterwards.
 using ToolPtr = std::shared_ptr<const ToolDef>;

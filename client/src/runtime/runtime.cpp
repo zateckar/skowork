@@ -2202,7 +2202,7 @@ void AgentRuntime::set_listener(EventListener listener) {
 }
 
 Status AgentRuntime::add_tool(ToolDef tool) {
-    if (tool.id.empty()) return make_error("invalid_tool", "a tool needs an id");
+    if (Status valid = validate(tool); !valid) return valid;
     if (reserved_id(tool.id)) return make_error("reserved_tool", "the id " + tool.id + " belongs to the runtime");
     const std::lock_guard lock(tools_mx_);
     tools_.add(std::move(tool));
