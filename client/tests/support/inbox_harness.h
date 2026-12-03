@@ -21,7 +21,11 @@ struct Toast {
 // The scripted runtime plus the inbox service fed with its events, as in the app.
 struct Inbox {
     explicit Inbox(std::function<void(InboxEnv&)> configure = nullptr) : configure_(std::move(configure)) { make(); }
-    ~Inbox() { svc.reset(); }
+    // Runs still executing deliver events to the service: stop the runtime first, as the app does at quit.
+    ~Inbox() {
+        if (env.rt) env.rt->shutdown();
+        svc.reset();
+    }
 
     void make() {
         svc.reset();
@@ -56,6 +60,7 @@ struct Inbox {
     }
     // A restart of the application: a new runtime and a new service on the same app.db.
     void restart() {
+        if (env.rt) env.rt->shutdown();
         svc.reset();
         env.restart();
         make();
