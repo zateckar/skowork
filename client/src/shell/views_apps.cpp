@@ -15,8 +15,6 @@ using ui::TextStyle;
 
 namespace {
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 std::u16string join(const json& list) {
     std::u16string s;
     if (list.is_array())

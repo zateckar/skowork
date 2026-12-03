@@ -9,5 +9,7 @@ namespace wb::ui {
 
 std::u16string to_utf16(std::string_view utf8);
 std::string to_utf8(std::u16string_view utf16);
+// Short for to_utf16, for the views' many conversions of host text.
+inline std::u16string u16(std::string_view utf8) { return to_utf16(utf8); }
 
 }  // namespace wb::ui

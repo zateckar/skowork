@@ -40,8 +40,6 @@ const Section kSections[] = {
     {"policy", "settings.policy.title", false},          {"about", "settings.about_section.title", false},
 };
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 // The groups of the Settings list (client/work-inbox Settings Navigation), in kSections ids.
 struct SectionGroup {
     const char* title;

@@ -15,8 +15,6 @@ using ui::TextStyle;
 
 namespace {
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 std::u16string label_or(Shell& s, const std::string& key, const std::string& raw) {
     return s.ui().strings.has(key) ? s.t(key) : u16(raw);
 }

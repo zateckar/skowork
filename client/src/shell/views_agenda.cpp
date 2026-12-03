@@ -18,8 +18,6 @@ namespace {
 
 constexpr long long kDayMs = 86'400'000;
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 long long local_day(long long ms, long long tz_min) {
     const long long local = ms + tz_min * 60'000;
     return local >= 0 ? local / kDayMs : (local - kDayMs + 1) / kDayMs;

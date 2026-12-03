@@ -16,8 +16,6 @@ using ui::TextStyle;
 
 namespace {
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 // A timestamp in the window's language and local time: the time today, the date and time otherwise (improve-threads-
 // calendar-agenda: Plain Information).
 std::u16string when(Shell& shell, const std::string& iso) {

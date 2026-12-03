@@ -27,8 +27,6 @@ namespace {
 
 const char* const kTabs[] = {"files", "notes", "threads", "mail", "calendar", "meetings", "teams"};
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 bool blank(const std::u16string& s) { return s.find_first_not_of(u" \t\r\n") == std::u16string::npos; }
 
 // A tab (Selected Tabs, improve-plain-information D6): the chosen one is drawn with an accent underline and is

@@ -21,8 +21,6 @@ namespace {
 
 constexpr long long kDayMs = 86'400'000;
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 std::tm local_tm(long long ms) {
     const std::time_t t = static_cast<std::time_t>(ms / 1000);
     std::tm lt{};

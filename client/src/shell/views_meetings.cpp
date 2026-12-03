@@ -16,12 +16,6 @@ using ui::Node;
 using ui::Paint;
 using ui::TextStyle;
 
-namespace {
-
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
-}  // namespace
-
 void PagePane::load_meetings() {
     std::weak_ptr<int> alive = alive_;
     shell_.call("meetings.status", json::object(), [this, alive](Result<json> res) {

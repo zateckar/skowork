@@ -26,6 +26,8 @@ namespace wb::ui { class GeneratedSaveQueue; }
 
 namespace wb::shell {
 
+using ui::u16;
+
 class NavPane;
 class ThreadListPane;
 class SearchView;

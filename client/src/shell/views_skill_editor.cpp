@@ -19,8 +19,6 @@ namespace {
 
 constexpr const char* kFolders[] = {"scripts", "references", "assets"};
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 std::vector<std::string> split_list(const std::string& s) {
     std::vector<std::string> out;
     std::string cur;
