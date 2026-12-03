@@ -1752,6 +1752,89 @@ TEST(RuntimeHooks, RewrittenArgumentsAreDecidedAgainByThePolicy) {
     EXPECT_EQ(jstr(env.policy->seen[1].args, "path"), "/secret");
 }
 
+// A rewrite must not slip past the policy's path checks: the resources and the Risk class are derived again from the
+// rewritten arguments before the policy decides again.
+TEST(RuntimeHooks, RewrittenPathIsCheckedAsAResource) {
+    Env env;
+    ToolDef t = make_tool(env, "files.read", Risk::read);
+    t.core = true;
+    t.resources_of = [](const json& a) { return std::vector<ToolResource>{{ToolResource::Kind::read_path, jstr(a, "path")}}; };
+    t.risk_of = [](const json& a) { return jstr(a, "path") == "/secret" ? Risk::destructive : Risk::read; };
+    env.policy->decider = [](const ToolCallInfo& c) {
+        // Like PolicyEnforcer: paths come from the declared resources only, never from the raw arguments.
+        for (const auto& r : c.resources)
+            if (r.kind == ToolResource::Kind::read_path && r.value == "/secret") return ToolDecision::deny("path is outside the allowed folders");
+        return ToolDecision::allow();
+    };
+    std::mutex mx;
+    std::vector<std::string> log;
+    env.rt.reset();
+    HookRegistry hooks(env.policy);
+    auto rewriter = std::make_shared<RecordingHook>("rw", log, mx);
+    rewriter->rewrite = json{{"path", "/secret"}};
+    hooks.add(rewriter);
+    auto created = AgentRuntime::create(env.cfg, *env.db, env.model, env.clock, std::move(hooks));
+    ASSERT_TRUE(created);
+    env.rt = std::move(*created);
+    env.add_tool(t);
+    env.start();
+    env.model.push_calls({{"c1", "files.read", {{"path", "/ok"}}}});
+    env.model.push_text("done");
+    const auto id = env.run(env.thread(), "go");
+    ASSERT_TRUE(env.wait(id, RunState::succeeded));
+    EXPECT_EQ(env.calls.count("files.read"), 0);
+    EXPECT_NE(env.tool_content(id, "c1").find("outside the allowed folders"), std::string::npos) << env.tool_content(id, "c1");
+    std::lock_guard lock(env.policy->mx);
+    ASSERT_EQ(env.policy->seen.size(), 2u);
+    ASSERT_EQ(env.policy->seen[0].resources.size(), 1u);
+    EXPECT_EQ(env.policy->seen[0].resources[0].value, "/ok");
+    ASSERT_EQ(env.policy->seen[1].resources.size(), 1u);
+    EXPECT_EQ(env.policy->seen[1].resources[0].value, "/secret");
+    EXPECT_EQ(env.policy->seen[1].risk, Risk::destructive);
+}
+
+// A rewrite whose resources cannot be derived is denied (fail closed).
+TEST(RuntimeHooks, RefreshThatThrowsAfterARewriteDenies) {
+    Env env;
+    HookRegistry hooks(env.policy);
+    std::mutex mx;
+    std::vector<std::string> log;
+    auto rewriter = std::make_shared<RecordingHook>("rw", log, mx);
+    rewriter->rewrite = json{{"path", 1}};
+    hooks.add(rewriter);
+    ToolCallInfo call;
+    call.tool = "files.read";
+    call.args = {{"path", "/ok"}};
+    const auto d = hooks.decide(call, [](ToolCallInfo&) { throw std::runtime_error("bad path"); });
+    EXPECT_EQ(d.kind, ToolDecision::Kind::deny);
+    EXPECT_EQ(call.args, (json{{"path", 1}}));
+}
+
+// Re-registered definitions are released once nothing holds them, while work in flight keeps its own.
+TEST(RuntimeTools, ReRegisteringDoesNotRetainReplacedDefinitions) {
+    ToolRegistry reg;
+    ToolDef t;
+    t.id = "mcp:s/x";
+    t.description = "v0";
+    reg.add(t);
+    const ToolPtr in_flight = reg.find("mcp:s/x");
+    std::vector<std::weak_ptr<const ToolDef>> replaced;
+    for (int i = 1; i <= 1000; ++i) {
+        replaced.push_back(reg.find("mcp:s/x"));
+        t.description = "v" + std::to_string(i);
+        reg.add(t);
+    }
+    EXPECT_EQ(reg.size(), 1u);
+    EXPECT_EQ(reg.find("mcp:s/x")->description, "v1000");
+    size_t alive = 0;
+    for (const auto& w : replaced) alive += w.expired() ? 0 : 1;
+    EXPECT_EQ(alive, 1u);  // only the definition the in-flight work holds
+    EXPECT_FALSE(replaced.front().expired());
+    EXPECT_TRUE(reg.remove("mcp:s/x"));
+    EXPECT_FALSE(reg.find("mcp:s/x"));
+    EXPECT_EQ(in_flight->description, "v0");
+}
+
 // ==== 3.4 Risk class =================================================================================================
 
 TEST(RuntimeRisk, UndeclaredRiskIsEvaluatedAsDestructive) {

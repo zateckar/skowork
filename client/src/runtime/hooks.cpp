@@ -23,7 +23,7 @@ void HookRegistry::each(F&& fn) const {
     }
 }
 
-ToolDecision HookRegistry::decide(ToolCallInfo& call) const {
+ToolDecision HookRegistry::decide(ToolCallInfo& call, const std::function<void(ToolCallInfo&)>& refresh) const {
     if (!policy_) return ToolDecision::deny("no policy handler is registered");
 
     bool approval = false;
@@ -61,6 +61,14 @@ ToolDecision HookRegistry::decide(ToolCallInfo& call) const {
 
     // A rewrite after the policy handler decided could turn an allowed call into a forbidden one: decide again.
     if (rewritten) {
+        // The resources and the Risk class came from the original arguments: the policy must see the rewritten ones.
+        if (refresh) {
+            try {
+                refresh(call);
+            } catch (...) {
+                return ToolDecision::deny("the rewritten arguments could not be checked against the policy");
+            }
+        }
         try {
             ToolDecision d = policy_->before_tool_call(call);
             if (d.kind == ToolDecision::Kind::deny) return d;

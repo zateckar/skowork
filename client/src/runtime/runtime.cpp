@@ -1428,16 +1428,18 @@ private:
         w.info.tool = tool;
         w.info.args = args;
         w.info.rationale = rationale;
-        w.info.risk = effective_risk(*def, args, id_);
         w.info.risk_declared = risk_is_declared(*def);
         w.info.own_data = def->own_data;
-        if (def->resources_of) {
-            try {
-                w.info.resources = def->resources_of(args);
-            } catch (...) {
-                add_result(cid, tool, false, "The call's arguments could not be checked against the policy.");
-                return true;
-            }
+        // What the policy checks is derived from the arguments; a hook that rewrites them gets it derived again.
+        const auto derive = [this, def](ToolCallInfo& c) {
+            c.risk = effective_risk(*def, c.args, id_);
+            c.resources = def->resources_of ? def->resources_of(c.args) : std::vector<ToolResource>{};
+        };
+        try {
+            derive(w.info);
+        } catch (...) {
+            add_result(cid, tool, false, "The call's arguments could not be checked against the policy.");
+            return true;
         }
         w.info.untrusted_context = untrusted_;
         if (skill_) {
@@ -1446,7 +1448,7 @@ private:
             for (const auto& r : skill_->manifest.interrupt_on) sd.interrupt_on.push_back(r.tool);
             w.info.skill = std::move(sd);
         }
-        ToolDecision d = rt_.hooks_.decide(w.info);  // fail closed inside
+        ToolDecision d = rt_.hooks_.decide(w.info, derive);  // fail closed inside
         // Unknown Effect Guard: while the Thread holds a call with an unknown outcome, a call that policy allows still
         // needs the user's explicit authorization; an Approval the policy asks for satisfies both.
         bool guarded = false;
