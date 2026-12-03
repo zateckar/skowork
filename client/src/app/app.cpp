@@ -319,6 +319,9 @@ struct App {
     RunEventRelay run_events;
     bool run_events_waiting = false;  // a background wait for the next pending delta is queued or running
     void relay_run_event(const json& e);
+    // Sends a host event to the window, on the main thread and only while the window is open. Every event the window
+    // receives goes through here (improve-client-internals D3).
+    void notify_ui(std::string event, json data = json::object());
     void flush_run_events();
     BackgroundGate gate{system_clock()};
     SystemPowerProbe probe;
@@ -456,6 +459,12 @@ long long steady_millis() {
 
 // Called on the thread that emits a Run event. Sends what the relay releases to the window's main thread; keeps a
 // background wait for the deltas it holds back (design D3).
+void App::notify_ui(std::string event, json data) {
+    MainThread::post([this, event = std::move(event), data = std::move(data)] {
+        if (ui && ui->is_open()) ui->emit(event, data);
+    });
+}
+
 void App::relay_run_event(const json& e) {
     std::vector<json> ready;
     bool wait = false;
@@ -466,7 +475,7 @@ void App::relay_run_event(const json& e) {
         wait = run_events.pending() && !run_events_waiting;
         if (wait) run_events_waiting = true;
     }
-    for (json& r : ready) MainThread::post([this, r] { if (ui && ui->is_open()) ui->emit("run.event", r); });
+    for (json& r : ready) notify_ui("run.event", r);
     if (wait) pool.post([this] { flush_run_events(); });
 }
 
@@ -488,7 +497,7 @@ void App::flush_run_events() {
             const std::lock_guard lock(run_events_mx);
             ready = run_events.due(steady_millis());
         }
-        for (json& r : ready) MainThread::post([this, r] { if (ui && ui->is_open()) ui->emit("run.event", r); });
+        for (json& r : ready) notify_ui("run.event", r);
     }
 }
 
@@ -774,11 +783,7 @@ void App::register_rpc() {
         return json{{"ok", true}};
     });
     // Policy visibility, "why denied" and folder grants (client/policy-enforcement). The UI only in release builds.
-#ifdef SKOWORK_DEV_ENDPOINTS
-    constexpr RpcExposure kPolicyEx = RpcExposure::ui_and_pipe;
-#else
-    constexpr RpcExposure kPolicyEx = RpcExposure::ui;
-#endif
+    constexpr RpcExposure kPolicyEx = kUiAndDevPipe;
     rpc.add("policy.summary", kPolicyEx, [this](const json&) -> Result<json> { return policy_summary(); });
     // Whether browser use is available, and why not (client/browser-use Chrome Policy Compatibility).
     rpc.add("browser.status", kPolicyEx, [this](const json&) -> Result<json> { return browser_status(); });
@@ -898,16 +903,16 @@ void App::register_rpc() {
     });
     // Test hooks for end-to-end tests (development builds only).
     rpc.add("dev.worker", RpcExposure::ui_and_pipe, [this](const json& p) -> Result<json> {
-        const std::string r = jstr(p, "role");
-        const WorkerRole role = r == "stt" ? WorkerRole::stt : r == "extract" ? WorkerRole::extract : WorkerRole::index;
-        auto res = workers->call(role, jstr(p, "method"), p.contains("params") ? p["params"] : json::object());
+        const auto role = parse_worker_role(jstr(p, "role"));
+        if (!role) return make_error("invalid_argument", "unknown worker role");
+        auto res = workers->call(*role, jstr(p, "method"), p.contains("params") ? p["params"] : json::object());
         if (!res) return res.error();
-        return json{{"result", *res}, {"pid", workers->pid(role)}};
+        return json{{"result", *res}, {"pid", workers->pid(*role)}};
     });
     rpc.add("dev.worker_pid", RpcExposure::ui_and_pipe, [this](const json& p) -> Result<json> {
-        const std::string r = jstr(p, "role");
-        const WorkerRole role = r == "stt" ? WorkerRole::stt : r == "extract" ? WorkerRole::extract : WorkerRole::index;
-        return json{{"pid", workers->pid(role)}};
+        const auto role = parse_worker_role(jstr(p, "role"));
+        if (!role) return make_error("invalid_argument", "unknown worker role");
+        return json{{"pid", workers->pid(*role)}};
     });
     rpc.add("dev.authorize_url", RpcExposure::ui_and_pipe, [this](const json&) -> Result<json> {
         auto* rec = dynamic_cast<DevRecordLauncher*>(launcher.get());
@@ -920,7 +925,7 @@ void App::register_rpc() {
     // Calls a method that is exposed to the window only, as the window would (manual acceptance runs).
     rpc.add("dev.call", RpcExposure::ui_and_pipe, [this](const json& p) -> Result<json> {
         // Window lookup: pipe-only methods (eval.*) are not reachable through dev.call (add-evaluation-export D1).
-        const auto* h = rpc.find(jstr(p, "method"), /*from_pipe=*/false);
+        const auto h = rpc.find(jstr(p, "method"), /*from_pipe=*/false);
         if (!h) return make_error("not_found", "unknown method");
         return (*h)(p.contains("params") ? p["params"] : json::object());
     });
@@ -1599,15 +1604,11 @@ void App::start_agent() {
         }
         relay_run_event(e);
     });
+    agent->register_rpc(rpc, kUiAndDevPipe);
+    inbox->register_rpc(rpc, kUiAndDevPipe);
+    skill_authoring->register_rpc(rpc, kUiAndDevPipe);
 #ifdef SKOWORK_DEV_ENDPOINTS
-    agent->register_rpc(rpc, /*expose_on_pipe=*/true);
-    inbox->register_rpc(rpc, /*expose_on_pipe=*/true);
     inbox->register_dev_rpc(rpc);
-    skill_authoring->register_rpc(rpc, RpcExposure::ui_and_pipe);
-#else
-    agent->register_rpc(rpc, /*expose_on_pipe=*/false);
-    inbox->register_rpc(rpc, /*expose_on_pipe=*/false);
-    skill_authoring->register_rpc(rpc, RpcExposure::ui);
 #endif
     if (Status s = agent->start(); !s) log::error(kLog, "agent runtime start: " + s.error().message);
     start_scheduler();
@@ -1779,7 +1780,7 @@ void App::start_agenda() {
         if (inbox->store().set_archived(thread_id, true)) inbox->thread_changed(thread_id);
     };
     ae.changed = [this] {
-        MainThread::post([this] { if (ui && ui->is_open()) ui->emit("agenda.changed", json::object()); });
+        notify_ui("agenda.changed");
     };
     agenda_svc = std::make_unique<agenda::Service>(store->db(), std::move(ae));
     if (mail_svc) mail_svc->on_event([this](const mail::MailEvent& e) { agenda_mail_event(e); });
@@ -1809,7 +1810,7 @@ void App::start_teams() {
     te.private_dir = root->root() / L"teams-cache";
     te.account = [this] { return mail_svc ? mail_svc->account() : std::string{}; };
     te.paused = [this] { return gate.paused(); };
-    te.changed = [this] { MainThread::post([this] { if (ui && ui->is_open()) ui->emit("teams.changed", json::object()); }); };
+    te.changed = [this] { notify_ui("teams.changed"); };
     teams_svc = std::make_unique<teams::TeamsService>(std::move(te));
     for (auto& t : teams_svc->tools())
         if (Status s = agent->runtime().add_tool(std::move(t)); !s) log::warn(kLog, "teams tool: " + s.error().message);
@@ -2019,7 +2020,7 @@ void App::start_report() {
             if (toasts) toasts->show(ToastContent{title, "", route});
         });
     };
-    re.changed = [this] { MainThread::post([this] { if (ui && ui->is_open()) ui->emit("daily_report.changed", json::object()); }); };
+    re.changed = [this] { notify_ui("daily_report.changed"); };
     report_svc = std::make_unique<report::DailyReport>(std::move(re));
     forget.on_forget("source", "daily-report", [this](const std::string& id) {
         if (id == "daily_report" && report_svc) return report_svc->forget();
@@ -2030,10 +2031,7 @@ void App::start_report() {
 
 // Host methods for the Calendar page, Teams chats, the Daily report and sending a prepared draft (UI only).
 void App::register_local_sources_rpc() {
-    const auto done = [](const Status& s) -> Result<json> {
-        if (!s) return s.error();
-        return json::object();
-    };
+    const auto done = &rpc_reply;
     // ---- Teams chats ----
     rpc.add("teams.status", RpcExposure::ui, [this](const json&) -> Result<json> {
         auto* t = teams_live.load();
@@ -2129,7 +2127,7 @@ void App::register_local_sources_rpc() {
         case SourceRef::Kind::web: return make_error("unsupported", "Threads and web addresses open in the window.");
         case SourceRef::Kind::other: break;
         }
-        const auto* files = rpc.find("knowledge.open", /*from_pipe=*/false);
+        const auto files = rpc.find("knowledge.open", /*from_pipe=*/false);
         if (!files) return make_error("unavailable", "Knowledge is not available.");
         return (*files)(json{{"ref", jstr(p, "ref")}});
     });
@@ -2298,7 +2296,7 @@ void App::start_messaging() {
     me.changed = [this](const json& e) {
         messaging_unread = jint(e, "unread");
         if (inbox) inbox->chat_changed(jstr(e, "chat"));  // the Chat's Inbox entry
-        MainThread::post([this, e] { if (ui && ui->is_open()) ui->emit("messaging.changed", e); });
+        notify_ui("messaging.changed", e);
     };
     messaging_svc = std::make_unique<messaging::MessagingService>(store->db(), std::move(me));
     for (auto& t : messaging_svc->tools())
@@ -2363,7 +2361,7 @@ void App::start_mail() {
             update_mail_sources();
             if (triage_svc) triage_svc->sweep();  // disconnect, exclusions: withdrawn suggestions
         });
-        MainThread::post([this] { if (ui && ui->is_open()) ui->emit("mail.changed", json::object()); });
+        notify_ui("mail.changed");
     };
     mail_svc = std::make_unique<mail::MailService>(std::move(me));
     inbox->register_capability("mail", [this](const runtime::ActionItem&, const std::string& answer) {
@@ -2506,7 +2504,7 @@ void App::start_triage() {
         auto* t = teams_live.load();
         return t && t->enabled() && t->user_replied(conversation_id, message_id);
     };
-    te.changed = [this] { MainThread::post([this] { if (ui && ui->is_open()) ui->emit("triage.changed", json::object()); }); };
+    te.changed = [this] { notify_ui("triage.changed"); };
     te.unattended_may_read = [this] {
         // As for Agenda preparation: an Unattended run that may not even read would only fail.
         const auto p = policy ? policy->current() : nullptr;
@@ -2646,7 +2644,7 @@ void App::start_knowledge() {
         return out;
     };
     ke.deferred =[this] { return quota.indexing_paused() || !gate.may_run(WorkKind::indexing); };
-    ke.changed = [this] { MainThread::post([this] { if (ui && ui->is_open()) ui->emit("knowledge.changed", json::object()); }); };
+    ke.changed = [this] { notify_ui("knowledge.changed"); };
     // control-plane/team-knowledge (add-knowledge-sharing): only while the control channel is connected.
     ke.team = [this](const std::string& method, const std::string& path, const json& body) -> Result<json> {
         if (!cp || !channel || !channel->connected()) return make_error("offline", "The control plane is not connected.");
@@ -2863,7 +2861,7 @@ void App::start_meetings() {
     };
     env.deferred = [this] { return !gate.may_run(WorkKind::transcription); };
     env.language = [this] { return ui_language(); };
-    env.changed = [this] { MainThread::post([this] { if (ui && ui->is_open()) ui->emit("meetings.changed", json::object()); }); };
+    env.changed = [this] { notify_ui("meetings.changed"); };
     meeting_svc = std::make_unique<meeting::MeetingService>(std::move(env), std::make_unique<meeting::MeetingStore>(store->db()));
     inbox->register_capability("meeting", [this](const runtime::ActionItem& item, const std::string& answer) {
         const std::string id = item.id;
@@ -2902,7 +2900,7 @@ void App::start_meetings() {
     de.microphone_present = [] { return meeting::microphone_present(); };
     de.language = [this] { return inbox ? inbox->store().setting("dictation.language").value_or("auto") : std::string("auto"); };
     de.fallback_language = [this] { return ui_language(); };
-    de.changed = [this](const json& e) { MainThread::post([this, e] { if (ui && ui->is_open()) ui->emit("dictation.changed", e); }); };
+    de.changed = [this](const json& e) { notify_ui("dictation.changed", e); };
     dictation_svc = std::make_unique<meeting::DictationService>(std::move(de));
     dictation_svc->remove_leftovers();
     register_dictation_rpc(rpc, [this] { return dictation_svc.get(); });
@@ -2938,7 +2936,7 @@ void App::start_meetings() {
     se.in_use = [this] {
         return (meeting_svc && meeting_svc->capturing()) || (dictation_svc && dictation_svc->status()["state"] != "idle");
     };
-    se.changed = [this](const json& e) { MainThread::post([this, e] { if (ui && ui->is_open()) ui->emit("speech.changed", e); }); };
+    se.changed = [this](const json& e) { notify_ui("speech.changed", e); };
     se.activated = [this] { MainThread::post([this] { if (dictation_svc) dictation_svc->refresh_models(); }); };
     speech_svc = std::make_unique<meeting::SpeechInstaller>(std::move(se));
     register_speech_rpc(rpc, [this] { return speech_svc.get(); });
@@ -2961,7 +2959,7 @@ void App::start_inbox(const tools::Extractor& extract) {
     inbox::InboxEnv env;
     env.runtime = &agent->runtime();
     env.emit = [this](const std::string& event, const json& data) {
-        MainThread::post([this, event, data] { if (ui && ui->is_open()) ui->emit(event, data); });
+        notify_ui(event, data);
     };
     env.notify = [this](const std::string& title, const std::string& body, const std::string& thread_id) {
         MainThread::post([this, title, body, thread_id] {
@@ -3065,7 +3063,7 @@ void App::start_scheduler() {
     };
     se.changed = [this] {
         triggers_changed = true;
-        MainThread::post([this] { if (ui && ui->is_open()) ui->emit("automations.changed", json::object()); });
+        notify_ui("automations.changed");
     };
     sched = std::make_unique<scheduler::Scheduler>(std::move(se));
     periodic = std::make_unique<PeriodicPass>(
@@ -3181,7 +3179,7 @@ void App::start_remote_tasks() {
                 answer = jstr(ev.payload, "content");
         return answer;
     };
-    re.changed = [this] { MainThread::post([this] { if (ui && ui->is_open()) ui->emit("automations.changed", json::object()); }); };
+    re.changed = [this] { notify_ui("automations.changed"); };
     std::vector<PushEnvelope> early;
     {
         const std::lock_guard lock(remote_mx);
@@ -3189,6 +3187,8 @@ void App::start_remote_tasks() {
         early.swap(remote_early);
     }
     sched->on_occurrence([this](const scheduler::OccurrenceInfo& o) {
+        // Not under remote_mx: accepting a Remote task can report its occurrence synchronously. Shutdown resets
+        // remote_tasks only after the pools have drained and the Runs have stopped.
         if (remote_tasks) remote_tasks->on_occurrence(o);
     });
     inbox->register_capability("remote-tasks", [this](const runtime::ActionItem& item, const std::string& answer) {
@@ -3644,7 +3644,7 @@ void App::create_apps() {
         const auto r = agent->runtime().run(run_id);
         return r && !runtime::is_terminal(r->state);
     };
-    ae.changed = [this] { MainThread::post([this] { if (ui && ui->is_open()) ui->emit("apps.changed", json::object()); }); };
+    ae.changed = [this] { notify_ui("apps.changed"); };
     local_apps = std::make_unique<apps::AppManager>(std::move(ae));
 }
 
@@ -3765,22 +3765,15 @@ void App::shutdown() {
     took("mail");
     if (triage_svc) triage_svc->stop();
     took("triage");
-    calendar_offsets.reset();
-    file_watcher.reset();
-    {
-        const std::lock_guard lock(remote_mx);
-        remote_tasks.reset();
-    }
-    skill_offers.reset();
-    sched.reset();
+    // The main loop has ended, so no new scheduler pass is offered; the one in flight finishes first.
+    while (periodic && periodic->busy()) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    took("scheduler");
     if (auto b = browser()) b->shutdown();
     if (auto c = computer()) c->shutdown();
     if (app_server) app_server->stop();
     if (local_apps) local_apps->shutdown();
     took("tools");
-    inbox.reset();
     if (toasts) toasts->clear();  // toasts never outlive the host that handles their clicks (add-work-inbox D6)
-    toasts.reset();
     if (auto m = mcp()) m->shutdown();
     if (channel) channel->stop();
     if (ui) ui->close_for_shutdown();
@@ -3790,6 +3783,17 @@ void App::shutdown() {
     ui_pool.shutdown();
     pool.shutdown();
     took("queued work");
+    // Queued work uses these, so they go only after the pools have drained (improve-client-internals D2).
+    calendar_offsets.reset();
+    file_watcher.reset();
+    {
+        const std::lock_guard lock(remote_mx);
+        remote_tasks.reset();
+    }
+    skill_offers.reset();
+    sched.reset();
+    inbox.reset();
+    toasts.reset();
     {
         const std::lock_guard lock(mcp_mx);
         mcp_mgr.reset();
@@ -3928,7 +3932,7 @@ int run_app(HINSTANCE inst, const std::vector<std::wstring>& args) {
     cb.new_thread = [&app] { if (app.ui) app.ui->open("#/threads/new"); };
     cb.pause = [&app](int minutes) { app.gate.pause_for(static_cast<std::int64_t>(minutes) * 60); app.tick(); };
     cb.status = [&app] { if (app.ui) app.ui->open("#/status"); };
-    cb.active_runs = [] { return 0; };
+    cb.active_runs = [&app] { return app.agent ? static_cast<int>(app.agent->executing_runs()) : 0; };  // Tray Presence
     cb.quit = [&app] { app.quit(); };
     app.tray = std::make_unique<Tray>(app.hwnd, std::move(cb));
 

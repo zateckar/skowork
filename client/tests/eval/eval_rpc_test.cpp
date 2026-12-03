@@ -22,7 +22,7 @@ TEST(EvalRpc, OffMeansNotEnabled) {
     const auto out = temp_dir("off");
     std::filesystem::remove_all(out);
     for (const char* method : {"eval.export", "eval.run", "eval.status", "eval.cancel"}) {
-        const auto* h = rpc.find(method, true);
+        const auto h = rpc.find(method, true);
         ASSERT_NE(h, nullptr) << method;
         auto r = (*h)(json{{"out_dir", out.string()}, {"folder", out.string()}, {"job", "x"}, {"step", "triage"}});
         ASSERT_FALSE(r.ok()) << method;

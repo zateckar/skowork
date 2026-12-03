@@ -20,8 +20,12 @@ public:
     bool offer(bool calendar_due) {
         if (busy_.exchange(true)) return false;
         post_([this, calendar_due] {
+            // The flag clears even when the pass throws, so later passes still run.
+            struct Done {
+                std::atomic<bool>& busy;
+                ~Done() { busy = false; }
+            } done{busy_};
             work_(calendar_due);
-            busy_ = false;
         });
         return true;
     }

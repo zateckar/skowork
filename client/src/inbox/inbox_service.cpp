@@ -429,8 +429,7 @@ bool InboxService::notification_enabled(const std::string& kind) {
 
 // ---- API -----------------------------------------------------------------------------------------------------------------
 
-void InboxService::register_rpc(RpcRegistry& rpc, bool expose_on_pipe) {
-    const RpcExposure ex = expose_on_pipe ? RpcExposure::ui_and_pipe : RpcExposure::ui;
+void InboxService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
     InboxStore& st = store_;
 
     rpc.add("inbox.list", ex, [&st](const json& p) -> Result<json> {

@@ -28,6 +28,12 @@ const char* to_string(WorkerRole r) {
     return "unknown";
 }
 
+std::optional<WorkerRole> parse_worker_role(std::string_view name) {
+    for (const WorkerRole r : {WorkerRole::stt, WorkerRole::index, WorkerRole::extract})
+        if (name == to_string(r)) return r;
+    return std::nullopt;
+}
+
 std::uint64_t worker_budget_bytes(WorkerRole r) {
     constexpr std::uint64_t mb = 1024ull * 1024ull;
     switch (r) {
@@ -77,11 +83,14 @@ WorkerHost::WorkerHost(Options options) : opt_(std::move(options)) {}
 WorkerHost::~WorkerHost() { stop_all(); }
 
 void WorkerHost::stop_all() {
-    std::map<WorkerRole, std::unique_ptr<Worker>> gone;
+    std::map<WorkerRole, std::shared_ptr<Worker>> gone;
     {
         const std::lock_guard lock(mx_);
         gone.swap(workers_);
     }
+    // A worker a call still holds is ended now, so the call returns instead of delaying the quit; the call frees it.
+    for (auto& [role, w] : gone)
+        if (w.use_count() > 1 && w->job) ::TerminateJobObject(w->job.get(), 1);
 }
 
 bool WorkerHost::running(WorkerRole role) {
@@ -96,13 +105,13 @@ unsigned long WorkerHost::pid(WorkerRole role) {
     return it != workers_.end() && it->second->alive() ? ::GetProcessId(it->second->process.get()) : 0;
 }
 
-Result<WorkerHost::Worker*> WorkerHost::ensure(WorkerRole role) {
+Result<std::shared_ptr<WorkerHost::Worker>> WorkerHost::ensure(WorkerRole role) {
     {
         const std::lock_guard lock(mx_);
         auto it = workers_.find(role);
-        if (it != workers_.end() && it->second->alive()) return it->second.get();
+        if (it != workers_.end() && it->second->alive()) return it->second;
     }
-    std::unique_ptr<Worker> old;
+    std::shared_ptr<Worker> old;
     {
         const std::lock_guard lock(mx_);
         if (auto it = workers_.find(role); it != workers_.end()) {
@@ -112,7 +121,7 @@ Result<WorkerHost::Worker*> WorkerHost::ensure(WorkerRole role) {
     }
     old.reset();
 
-    auto w = std::make_unique<Worker>();
+    auto w = std::make_shared<Worker>();
     w->job.reset(::CreateJobObjectW(nullptr, nullptr));
     if (!w->job) return make_error("worker_start", "CreateJobObject failed: " + error_text(::GetLastError()));
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
@@ -215,18 +224,16 @@ Result<WorkerHost::Worker*> WorkerHost::ensure(WorkerRole role) {
     log::info(kLog, std::string("started ") + to_string(role) + " worker pid " + std::to_string(pi.dwProcessId));
 
     const std::lock_guard lock(mx_);
-    auto& slot = workers_[role];
-    slot = std::move(w);
-    return slot.get();
+    workers_[role] = w;
+    return w;
 }
 
 Result<json> WorkerHost::call(WorkerRole role, const std::string& method, const json& params) {
-    static std::mutex role_mx[3];
-    const std::lock_guard role_lock(role_mx[static_cast<int>(role)]);
+    const std::lock_guard role_lock(role_mx_.at(static_cast<std::size_t>(role)));
     for (int attempt = 0; attempt < 2; ++attempt) {
         auto w = ensure(role);
         if (!w) return w.error();
-        Worker* worker = *w;
+        const std::shared_ptr<Worker> worker = *w;
         const std::uint64_t id = worker->next_id++;
         std::string reply;
         const bool sent = pipe_write_frame(worker->to_worker.get(), json{{"id", id}, {"method", method}, {"params", params}}.dump());
@@ -244,9 +251,9 @@ Result<json> WorkerHost::call(WorkerRole role, const std::string& method, const 
         const DWORD code = worker->exit_code();
         const bool over_budget = worker->memory_exceeded || code == kWorkerResourceLimitExit;
         {
-            std::unique_ptr<Worker> gone;
+            std::shared_ptr<Worker> gone;
             const std::lock_guard lock(mx_);
-            if (auto it = workers_.find(role); it != workers_.end()) {
+            if (auto it = workers_.find(role); it != workers_.end() && it->second == worker) {
                 gone = std::move(it->second);
                 workers_.erase(it);
             }

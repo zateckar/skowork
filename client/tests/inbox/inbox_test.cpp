@@ -210,7 +210,7 @@ TEST(InboxViews, RunningProgressIsReconstructedAndAnnouncedWithoutPayloadContent
         return false;
     }));
     RpcRegistry rpc;
-    in.svc->register_rpc(rpc, false);
+    in.svc->register_rpc(rpc, RpcExposure::ui);
     const auto listing = call(rpc, "inbox.list", {{"view", "running"}});
     ASSERT_EQ(listing["entries"].size(), 1u);
     EXPECT_EQ(listing["entries"][0]["activity_phase"], "model");
@@ -697,7 +697,7 @@ TEST(InboxToast, XmlCarriesTheThreadAndEscapesText) {
 
 namespace {
 json call(RpcRegistry& rpc, const std::string& method, const json& params) {
-    const auto* h = rpc.find(method, false);
+    const auto h = rpc.find(method, false);
     EXPECT_NE(h, nullptr) << method;
     if (!h) return nullptr;
     auto r = (*h)(params);
@@ -711,7 +711,7 @@ json call(RpcRegistry& rpc, const std::string& method, const json& params) {
 TEST(InboxFolders, EveryFolderChangeIsAnnounced) {
     Inbox in;
     RpcRegistry rpc;
-    in.svc->register_rpc(rpc, false);
+    in.svc->register_rpc(rpc, RpcExposure::ui);
     const auto folder_events = [&] {
         const std::lock_guard lock(in.mx);
         return std::count_if(in.emitted.begin(), in.emitted.end(),
@@ -729,7 +729,7 @@ TEST(InboxErrors, EachModelAccessCodeReachesTheFeedAndRetryStartsANewRun) {
     Inbox in;
     in.env.start();
     RpcRegistry rpc;
-    in.svc->register_rpc(rpc, false);
+    in.svc->register_rpc(rpc, RpcExposure::ui);
     for (const char* code : {model::code::auth_expired, model::code::rate_limit, model::code::model_unavailable, model::code::context_length,
                              model::code::timeout, model::code::quota_exceeded}) {
         const auto t = in.env.thread();
@@ -770,7 +770,7 @@ TEST(InboxFeed, SnapshotHoldsRunsEventsActionsAndQueuedMessagesSubagentsSeparate
     in.env.policy->approvals.insert("mail.send");
     in.env.start();
     RpcRegistry rpc;
-    in.svc->register_rpc(rpc, false);
+    in.svc->register_rpc(rpc, RpcExposure::ui);
     const auto t = in.env.thread();
     in.env.model.push_calls({{"c1", "find_tools", {{"query", "mail send"}}}});
     in.env.model.push_calls({{"c2", "mail.send", {{"to", "a@b.cz"}, {"rationale", "the user asked"}}}});
@@ -794,7 +794,7 @@ TEST(InboxFeed, WaitingSubagentEventsAreLoadedOthersAreNot) {
     Inbox in;
     in.env.start();
     RpcRegistry rpc;
-    in.svc->register_rpc(rpc, false);
+    in.svc->register_rpc(rpc, RpcExposure::ui);
     const auto t = in.env.thread();
     in.env.model.set_responder([&](const model::ChatRequest& req) -> std::optional<model::ModelResult<model::ChatResponse>> {
         if (req.messages.empty() || req.messages[0].content.rfind("You are a subagent", 0) != 0) return std::nullopt;
@@ -834,7 +834,7 @@ TEST(InboxFeed, ActiveSubagentSnapshotContainsOnlyLatestSanitizedProgress) {
     });
     in.env.start();
     RpcRegistry rpc;
-    in.svc->register_rpc(rpc, false);
+    in.svc->register_rpc(rpc, RpcExposure::ui);
     const auto thread = in.env.thread();
     in.env.model.push_calls({{"child-call", "delegate", {{"task", "secret-child-task"}}}});
     in.env.model.push_text("done");

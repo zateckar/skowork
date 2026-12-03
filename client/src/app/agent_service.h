@@ -39,7 +39,7 @@ public:
 
     // Registers the Local Run API. `expose_on_pipe`: development builds only (design D11); release builds keep every
     // method UI-only.
-    void register_rpc(RpcRegistry& rpc, bool expose_on_pipe);
+    void register_rpc(RpcRegistry& rpc, RpcExposure exposure);
 
     runtime::AgentRuntime& runtime() { return *rt_; }
     [[nodiscard]] size_t executing_runs() { return rt_->executing_runs(); }

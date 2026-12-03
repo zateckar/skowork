@@ -5752,7 +5752,7 @@ struct ServiceEnv {
     }
     ~ServiceEnv() { svc->shutdown(); }
     Result<json> call(const RpcRegistry& rpc, const std::string& method, const json& params, bool from_pipe = false) {
-        const auto* h = rpc.find(method, from_pipe);
+        const auto h = rpc.find(method, from_pipe);
         if (!h) return make_error("unknown_method", method);
         return (*h)(params);
     }
@@ -5766,7 +5766,7 @@ struct ServiceEnv {
 TEST(LocalRunApi, StructuredQuestionIsBoundAtomicAndIdempotent) {
     ServiceEnv s({}, true);
     RpcRegistry rpc;
-    s.svc->register_rpc(rpc, true);
+    s.svc->register_rpc(rpc, RpcExposure::ui_and_pipe);
     ASSERT_NE(rpc.find("surfaces.answer_question", false), nullptr);
     EXPECT_EQ(rpc.find("surfaces.answer_question", true), nullptr);
     const json form = json::parse(R"({"version":1,"id":"f","summary":"Choose","components":[{"type":"select","id":"cadence","label":"Cadence","options":["Weekly","Monthly"]},{"type":"button","id":"send","label":"Continue"}]})");
@@ -5807,7 +5807,7 @@ TEST(LocalRunApi, StructuredQuestionIsBoundAtomicAndIdempotent) {
 TEST(LocalRunApi, SurfaceStateIsGatedAndBoundToStoredAssistantEvents) {
     ServiceEnv disabled;
     RpcRegistry disabled_rpc;
-    disabled.svc->register_rpc(disabled_rpc, true);
+    disabled.svc->register_rpc(disabled_rpc, RpcExposure::ui_and_pipe);
     const auto disabled_capabilities = disabled.call(disabled_rpc, "surfaces.capabilities", json::object());
     ASSERT_TRUE(disabled_capabilities);
     EXPECT_FALSE(jbool(*disabled_capabilities, "enabled"));
@@ -5818,7 +5818,7 @@ TEST(LocalRunApi, SurfaceStateIsGatedAndBoundToStoredAssistantEvents) {
 
     ServiceEnv enabled({}, true);
     RpcRegistry rpc;
-    enabled.svc->register_rpc(rpc, true);
+    enabled.svc->register_rpc(rpc, RpcExposure::ui_and_pipe);
     const auto enabled_capabilities = enabled.call(rpc, "surfaces.capabilities", json::object());
     ASSERT_TRUE(enabled_capabilities);
     EXPECT_TRUE(jbool(*enabled_capabilities, "enabled"));
@@ -5861,7 +5861,7 @@ TEST(LocalRunApi, SurfaceStateIsGatedAndBoundToStoredAssistantEvents) {
 TEST(LocalRunApi, DisplayOnlySurfacesWorkWithTheSettingOff) {
     ServiceEnv s;
     RpcRegistry rpc;
-    s.svc->register_rpc(rpc, true);
+    s.svc->register_rpc(rpc, RpcExposure::ui_and_pipe);
     const auto open_last = [&](const std::string& reply) -> Result<json> {
         s.env.model.push_text(reply);
         const auto sent = s.call(rpc, "threads.send", {{"text", "go"}});
@@ -5892,8 +5892,8 @@ TEST(LocalRunApi, DisplayOnlySurfacesWorkWithTheSettingOff) {
 TEST(LocalRunApi, ReleaseBuildKeepsEveryMethodOffThePipe) {
     ServiceEnv s;
     RpcRegistry release, dev;
-    s.svc->register_rpc(release, false);
-    s.svc->register_rpc(dev, true);
+    s.svc->register_rpc(release, RpcExposure::ui);
+    s.svc->register_rpc(dev, RpcExposure::ui_and_pipe);
     for (const char* m : {"threads.create", "threads.list", "threads.get", "threads.send", "threads.compact", "queue.edit",
                           "queue.remove", "runs.get", "runs.events", "runs.cancel", "actions.resolve", "actions.answer"}) {
         EXPECT_EQ(release.find(m, true), nullptr) << m;
@@ -5909,7 +5909,7 @@ TEST(LocalRunApi, ReleaseBuildKeepsEveryMethodOffThePipe) {
 TEST(LocalRunApi, SendStartsARunAndPushesItsEvents) {
     ServiceEnv s;
     RpcRegistry rpc;
-    s.svc->register_rpc(rpc, false);
+    s.svc->register_rpc(rpc, RpcExposure::ui);
     s.env.model.push_text("Here is your week.");
     auto sent = s.call(rpc, "threads.send", {{"text", "Summarize my week\nwith details"}});
     ASSERT_TRUE(sent) << sent.error().message;
@@ -5936,7 +5936,7 @@ TEST(LocalRunApi, SendStartsARunAndPushesItsEvents) {
 TEST(LocalRunApi, ApprovalAndQuestionThroughTheApi) {
     ServiceEnv s;
     RpcRegistry rpc;
-    s.svc->register_rpc(rpc, false);
+    s.svc->register_rpc(rpc, RpcExposure::ui);
     ToolDef t = make_tool(s.env, "mail.send", Risk::external);
     t.core = true;
     std::atomic<int> sent{0};
@@ -5968,7 +5968,7 @@ TEST(LocalRunApi, StartGateRefusesWithTheReason) {
         return std::nullopt;
     });
     RpcRegistry rpc;
-    s.svc->register_rpc(rpc, false);
+    s.svc->register_rpc(rpc, RpcExposure::ui);
     auto r = s.call(rpc, "threads.send", {{"text", "hello"}});
     ASSERT_FALSE(r);
     EXPECT_EQ(r.error().code, "blocked");

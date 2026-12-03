@@ -120,8 +120,7 @@ void AgentService::shutdown() {
     rt_->shutdown();
 }
 
-void AgentService::register_rpc(RpcRegistry& rpc, bool expose_on_pipe) {
-    const RpcExposure ex = expose_on_pipe ? RpcExposure::ui_and_pipe : RpcExposure::ui;
+void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
     runtime::AgentRuntime& rt = *rt_;
 
     // Surface state is a native-UI capability, never part of the developer pipe API.

@@ -58,8 +58,8 @@ TEST(ShellLiveGeneratedSurface, RealGatewayInteraction) {
     };
     InboxService inbox(*env.db, std::move(ie));
     RpcRegistry rpc;
-    agent->register_rpc(rpc, false);
-    inbox.register_rpc(rpc, false);
+    agent->register_rpc(rpc, RpcExposure::ui);
+    inbox.register_rpc(rpc, RpcExposure::ui);
     rpc.add("app.status", RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"auth", {{"state", "signed_in"}}}, {"control_plane", {{"configured", true}, {"connected", true}}},
                     {"background", {{"paused_until", 0}}}, {"storage", {{"read_only", false}, {"degraded", false}}}};

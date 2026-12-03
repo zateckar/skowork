@@ -87,7 +87,7 @@ public:
     // interrupted Run of the Thread, then removes it; fails with "thread_busy" while a Run is running.
     Status delete_thread(const std::string& thread_id);
 
-    void register_rpc(RpcRegistry& rpc, bool expose_on_pipe);
+    void register_rpc(RpcRegistry& rpc, RpcExposure exposure);
     // Development builds: dev.raise_action and dev.action_answers with the test capability "dev.test".
     void register_dev_rpc(RpcRegistry& rpc);
     InboxStore& store() { return store_; }

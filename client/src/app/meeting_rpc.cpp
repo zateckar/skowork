@@ -9,10 +9,7 @@ void register_meeting_rpc(RpcRegistry& rpc, std::function<meeting::MeetingServic
         if (!s) return make_error("unavailable", "meeting capture is not running");
         return s;
     };
-    const auto done = [](const Status& st) -> Result<json> {
-        if (!st) return st.error();
-        return json::object();
-    };
+    const auto done = &rpc_reply;
     rpc.add("meetings.status", RpcExposure::ui, [svc](const json&) -> Result<json> {
         auto s = svc();
         if (!s) return json{{"available", false}};

@@ -1,0 +1,98 @@
+# Design
+
+## Context
+
+The review ran on 2026-12-01 against `main` at 5f1e9e4. It used five read-only passes: the composition root and routing (`client/src/app`, `host`, `inbox`, `channel`); the native UI (`shell`, `ui`); the agent core and tools (`runtime`, `model`, `policy`, `sandbox`, `tools`, `mcp`, `skills`, `api_connectors`, `browser`, `computer`, `apps`); the domain services and data model (`mail`, `teams`, `triage`, `agenda`, `report`, `meeting`, `knowledge`, `scheduler`, `messaging`, `eval`, `storage`); and the foundations, tests and build (`base`, `platform`, `storage`, `identity`, `worker`, `telemetry`, `extract`, CMake, `tests/support`, `fuzz`).
+
+The client has about 183,000 lines in 34 modules. What works well:
+- The portable cores (`*_core` libraries) keep pure logic testable without Win32.
+- The policy hook seam points in the right direction.
+- The shell's feed is typed and reconciled.
+- The unit test suites are broad.
+
+Common weaknesses:
+- **A god object at the composition root.** `App` in `app/app.cpp` is about 4,000 lines with about 100 members.
+- **Ad-hoc communication.** Lambdas and `std::function` callbacks are used everywhere, and the host and the window talk through string method and event names.
+- **Raw JSON between modules.** Run events, service results and source items cross modules as untyped JSON.
+- **Duplicated helpers.** Local copies replace the shared ones.
+- **Very large files.** These include `runtime.cpp`, `kg_store.cpp`, `knowledge_service.cpp`, `views_knowledge_view.cpp`, `shell.h` and the three largest test files.
+
+Classification rule: a finding is **minor** when it is local, preserves behaviour (or fixes a defect against an existing requirement), and needs no cross-module redesign. Minor findings are fixed in this change. A finding is **major** when it changes module boundaries or a cross-cutting mechanism. Major findings are only proposed here (see Proposed Major Changes) and wait for the user's approval.
+
+## Decisions
+
+**D1. Failures are contained at the three dispatch boundaries.**
+- `RpcRegistry::add` wraps every handler. An exception becomes the error `internal` with a fixed message, and the method name and exception text go to the log. This covers both the window route (`AsyncLink`) and the local API.
+- `ThreadPool` workers and `MainThread::run` catch and log as well.
+- `PeriodicPass` clears its busy flag in a scope guard, so one failing pass does not stop all later passes.
+- The daily report keeps its own try/catch, because that catch also clears its `report_ticking` flag.
+
+Alternatives considered:
+- Catch inside each handler. Rejected: about 190 handlers, and any new one could forget.
+- Make the JSON accessors non-throwing everywhere. That is wanted (the `jnum`/`jarr` helpers) but cannot be proven complete, so the boundary guard stays.
+- Let the process crash and rely on the crash report. Rejected: a malformed local API request must not end the user's work.
+
+**D2. Lifetime at quit and in the worker host.**
+- `App::shutdown` waits for a running periodic pass. The main loop has ended, so no new pass is offered.
+- Shutdown resets the scheduler family, the Inbox service and the toast notifier only after `ui_pool` and `pool` have drained.
+- `WorkerHost` holds workers in `shared_ptr`, so a call keeps its worker alive. `stop_all` ends the job of a worker that is still in use, so that call returns at once and the quit is not delayed (client/desktop-host Prompt Quit).
+- The per-role request locks are members of `WorkerHost` instead of a function-level static shared by every instance.
+- `RpcRegistry::find` returns a shared handler, so registering the same method again while another thread runs it is safe. A duplicate registration is logged.
+
+Alternatives considered:
+- Take `remote_mx` in the scheduler's occurrence callback. Rejected: accepting a Remote task can report its occurrence synchronously under that lock, which would deadlock. The drain-then-reset order already closes the race.
+- Wait for in-flight worker calls at quit. Rejected: transcription calls can take minutes, which breaks Prompt Quit.
+
+**D3. One path for host events to the window.** `App::notify_ui(event, data)` replaces 16 copies of "post to the main thread, then emit if the window is open". It is the single seam where the proposed typed event bus (M2) would attach. The event names stay string literals until M3 is decided.
+
+**D4. Shared RPC registration helpers.**
+- `rpc_reply(Status)` replaces four copies of the `done` lambda.
+- `ServiceMethods<Svc>` registers the methods of a service that may not be running, and answers `unavailable` with the service's message. Triage and knowledge use it.
+- Every `register_rpc` now takes an `RpcExposure`, and `kUiAndDevPipe` names the "window, plus the local API in development builds" rule that was spelled three different ways.
+- `parse_worker_role` replaces two inline parses that silently mapped any unknown role to `index`; an unknown role is now rejected.
+
+Alternatives considered: a typed per-method wrapper layer. That is deferred to M3, because it needs the shared contract first.
+
+**D5. Tray Quit counts executing Runs.** The tray's callback had been hard-wired to 0, so the confirmation that client/desktop-host Tray Presence requires never appeared. It now uses the same count as the tray icon (`AgentService::executing_runs`). The window's own `confirm_shutdown` remains, and covers only unsaved generated state. Alternative considered: removing the tray dialog and relying on the window. Rejected, because the window may be closed while Runs are active.
+
+## Proposed Major Changes (not part of this change; each needs the user's approval)
+
+- **M1. Composition root split into capability modules.** Give each capability (mail, Teams, knowledge, meetings, agenda, triage, report, scheduler, tools, MCP, browser and so on) a module with `start(Deps&)`, `register_rpc`, `tick` and `stop`, in its own file. `App` keeps the modules in dependency order and stops them in reverse. This also gives one `ServiceSlot<T>` for every service read from other threads, replacing the mixed `std::atomic<T*>` "live" pointers and plain `unique_ptr`s read from pool and pipe threads (a formal data race today). The pipe starts only after wiring. Features that do not need the agent stop depending on `AgentService` creation.
+- **M2. Typed internal events.** A small in-process event bus with typed events, used between services and to the window, replaces the `std::function` callback sets that each service declares differently. Today, for example, Triage has 12 Thread callbacks, and `create_thread` has four different signatures.
+- **M3. Shared host–window contract.** Shared constants (or typed wrappers) for the 192 RPC method names, the about 35 window event names and the control-channel push types, with a test that every method the window calls is registered. The window's `Shell::emit` if-chain becomes subscriptions with RAII unsubscription.
+- **M4. Agent core split.**
+  - `runtime.cpp` (about 3,400 lines, with one nested class of about 1,900 lines) becomes the model turn, the call pipeline, batch execution, built-in tools and compaction.
+  - Typed Run events: one struct per kind, plus enums for decisions, resolutions and operation states.
+  - A `wb_tool_api` library, so tool families and policy no longer link the whole runtime engine.
+  - One `ToolInvoker` for calls outside a Run. The agenda mail send and the app-to-MCP bridge today build the policy call by hand and skip the other hooks.
+  - Tool-declared floors and mode keys instead of tool ids hard-coded in policy.
+- **M5. Native UI structure.**
+  - A `Page` interface with one class per page or Settings section, replacing the `PagePane` god class spread over 11 files.
+  - One header per view.
+  - Typed view models parsed from host JSON in the portable core: today about 985 ad-hoc JSON reads happen in views.
+  - `KnowledgeView` (about 2,700 lines) split into controllers.
+  - View logic moved into the portable core, so it can be tested without a window.
+- **M6. Domain data model and ports.**
+  - One source item type (mail, event, Teams, Chat) built once per source and consumed by knowledge, agenda, triage, the report and evaluation.
+  - One person/identity type.
+  - Timestamps stored as INTEGER Unix milliseconds everywhere, with a migration for messaging.
+  - A `ThreadPort` and a `MailSourcePort` instead of the per-service callback sets and triage's direct use of the mail store.
+  - Typed service results instead of JSON round-trips.
+- **M7. Persistence ownership.**
+  - Each module owns its store class and registers its own migrations. Version ranges are checked by a test.
+  - Modules stop querying other modules' tables (`triage` joins `mail_messages`; `eval` reads triage and agenda tables).
+  - `kg_store` and `knowledge_service` (about 5,000 lines each) are split along their existing sections.
+  - The database owns its locking, instead of 463 call sites taking `Database::mutex()`.
+- **M8. One HTTP seam.** One injectable HTTP sender for identity, the control plane, Graph, MCP, the model, speech and telemetry, replacing the global `http()` and four local seams.
+
+Suggested order: M3, M1 with M2, M6 with M7, M4, then M5. M8 can go at any time.
+
+## Risks / Trade-offs
+
+- [The boundary guard hides programming errors that used to crash visibly] -> Every caught failure is logged at error level with the method name, and the crash-report path stays for failures outside the boundaries.
+- [Ending a worker's job at quit while a call uses it] -> The call returns `worker_failed`. The work it was doing stays queued, as Work Interrupted By Quit Is Kept requires.
+- [Many small mechanical edits across modules] -> They are grouped per area, built and tested per area, and the full unit suite runs before archiving.
+
+## Acceptance
+
+(Filled in as the tasks complete.)

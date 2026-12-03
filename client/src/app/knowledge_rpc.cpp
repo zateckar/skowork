@@ -12,22 +12,9 @@ void register_knowledge_rpc(RpcRegistry& rpc, std::function<knowledge::Knowledge
                             std::function<Status(const std::string& type, const std::string& id)> forget,
                             std::function<Status(const std::string& path)> open_file) {
     using Svc = knowledge::KnowledgeService;
-    const auto svc = [service = std::move(service)]() -> Result<Svc*> {
-        Svc* s = service ? service() : nullptr;
-        if (!s) return make_error("unavailable", "knowledge is not running");
-        return s;
-    };
-    const auto done = [](const Status& st) -> Result<json> {
-        if (!st) return st.error();
-        return json::object();
-    };
-    const auto add = [&](const char* method, std::function<Result<json>(Svc&, const json&)> fn) {
-        rpc.add(method, RpcExposure::ui, [svc, fn = std::move(fn)](const json& p) -> Result<json> {
-            auto s = svc();
-            if (!s) return s.error();
-            return fn(**s, p);
-        });
-    };
+    const ServiceMethods<Svc> methods(rpc, RpcExposure::ui, std::move(service), "knowledge is not running");
+    const auto done = &rpc_reply;
+    const auto add = [&methods](const char* method, ServiceMethods<Svc>::Method fn) { methods.add(method, std::move(fn)); };
     add("knowledge.status", [](Svc& s, const json&) -> Result<json> { return s.status(); });
     add("knowledge.source.set", [done](Svc& s, const json& p) { return done(s.set_source_enabled(jstr(p, "kind"), jbool(p, "enabled", true))); });
     add("knowledge.source.pause", [done](Svc& s, const json& p) { return done(s.set_source_paused(jstr(p, "kind"), jbool(p, "paused", true))); });

@@ -11,6 +11,7 @@
 #include <future>
 #include <mutex>
 #include <thread>
+#include <stdexcept>
 #include <vector>
 
 using namespace wb;
@@ -144,4 +145,18 @@ TEST(PeriodicPass, TheUiThreadPartStaysUnderTheD6Budget) {
     EXPECT_LT(offers.back(), 50.0);
     EXPECT_TRUE(settle(pass));
     pool.shutdown();
+}
+
+// desktop-host Failed Requests Do Not End The Client: a pass that throws clears the busy flag, so the next pass runs.
+TEST(PeriodicPass, APassThatThrowsDoesNotBlockTheNextOne) {
+    ThreadPool pool{1};
+    std::atomic<int> passes{0};
+    PeriodicPass pass(on(pool), [&passes](bool) {
+        if (passes.fetch_add(1) == 0) throw std::runtime_error("first pass fails");
+    });
+    ASSERT_TRUE(pass.offer(false));
+    ASSERT_TRUE(settle(pass));
+    ASSERT_TRUE(pass.offer(false));
+    ASSERT_TRUE(settle(pass));
+    EXPECT_EQ(passes.load(), 2);
 }

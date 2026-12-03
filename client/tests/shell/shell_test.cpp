@@ -77,7 +77,7 @@ public:
                         std::lock_guard<std::mutex> l(calls_mx_);
                         ++calls_[m];
                     }
-                    const RpcRegistry::Handler* h = rpc.find(m, false);
+                    const auto h = rpc.find(m, false);
                     return h ? *h : shell::AsyncLink::Handler{};
                 },
                 [this, async_rpc](std::function<void()> f) {
@@ -348,7 +348,7 @@ struct Fixture {
     explicit Fixture(std::function<void(Inbox&)> before_start = nullptr) {
         if (before_start) before_start(in);
         in.env.start();
-        in.svc->register_rpc(rpc, false);
+        in.svc->register_rpc(rpc, RpcExposure::ui);
         // The runtime methods the composer uses, as client/app's agent service registers them.
         rpc.add("runs.cancel", RpcExposure::ui, [this](const json& p) -> Result<json> {
             if (Status s = in.env.rt->cancel(jstr(p, "run_id")); !s) return s.error();
@@ -1919,7 +1919,7 @@ TEST(ShellComposer, DraftAndAttachmentsSurviveARestart) {
     }
     // A restart of the client: the draft and its attachment are still in that Thread's composer, and only there.
     f.in.restart();
-    f.in.svc->register_rpc(f.rpc, false);
+    f.in.svc->register_rpc(f.rpc, RpcExposure::ui);
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
     f.attach(w);
     w.run([&] { w.main().open("#/threads/" + t); });
@@ -4219,7 +4219,7 @@ TEST(ShellImages, TheHostGivesAnImageOnlyToItsOwnThread) {
         for (const auto& e : f.in.env.rt->events(r.id))
             if (e.kind == "tool_result" && e.payload.contains("files")) id = jstr(e.payload["files"][0], "id");
     ASSERT_FALSE(id.empty());
-    const RpcRegistry::Handler* h = f.rpc.find("threads.attachment", false);
+    const auto h = f.rpc.find("threads.attachment", false);
     ASSERT_TRUE(h);
     auto ok = (*h)(json{{"thread_id", t}, {"id", id}});
     ASSERT_TRUE(ok);
@@ -6406,7 +6406,7 @@ TEST(ShellUsability, FolderRenameAndDeleteFromTheListHeader) {
     ASSERT_TRUE(f.in.svc->store().rename(t, "Budget"));
     auto folder = f.in.svc->store().create_folder("Reports");
     ASSERT_TRUE(folder);
-    const auto* move = f.rpc.find("threads.move", false);
+    const auto move = f.rpc.find("threads.move", false);
     ASSERT_NE(move, nullptr);
     ASSERT_TRUE((*move)({{"thread_id", t}, {"folder_id", folder->id}}));
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
@@ -6636,7 +6636,7 @@ TEST(SkillAuthoringRpc, WithdrawPassesTheVersionToTheRegistry) {
     SkillAuthoring a(std::move(e));
     RpcRegistry rpc;
     a.register_rpc(rpc, RpcExposure::ui);
-    const auto* h = rpc.find("skills.withdraw", false);
+    const auto h = rpc.find("skills.withdraw", false);
     ASSERT_NE(h, nullptr);
     EXPECT_EQ(rpc.find("skills.withdraw", true), nullptr);  // not on the pipe
     auto ok = (*h)({{"name", "weekly-report"}, {"version", "1.3.0"}});

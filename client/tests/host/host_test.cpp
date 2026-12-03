@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 
+#include <stdexcept>
 #include <thread>
 
 using namespace wb;
@@ -290,6 +291,74 @@ TEST(Rpc, PipeOnlyHiddenFromWindow) {
     auto ok = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":3,"method":"pipe.only"})"));
     ASSERT_TRUE(ok);
     EXPECT_EQ((*ok)["result"]["x"], 1);
+}
+
+// desktop-host Failed Requests Do Not End The Client: a handler that throws answers "internal" on both routes, and
+// the next request is answered normally.
+TEST(Rpc, AThrowingHandlerFailsOnlyItsRequest) {
+    RpcRegistry rpc;
+    rpc.add("throws", RpcExposure::ui_and_pipe, [](const json& p) -> Result<json> {
+        return json{{"n", p.at("missing").get<int>()}};  // json::out_of_range
+    });
+    rpc.add("ok", RpcExposure::ui_and_pipe, [](const json&) -> Result<json> { return json{{"x", 1}}; });
+    const auto h = rpc.find("throws", false);
+    ASSERT_NE(h, nullptr);
+    const auto r = (*h)(json::object());
+    ASSERT_FALSE(r.ok());
+    EXPECT_EQ(r.error().code, "internal");
+    auto piped = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":7,"method":"throws"})"));
+    ASSERT_TRUE(piped);
+    EXPECT_EQ((*piped)["error"]["data"]["code"], "internal");
+    auto next = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":8,"method":"ok"})"));
+    EXPECT_EQ((*next)["result"]["x"], 1);
+}
+
+// A handler a caller holds stays valid when the method is registered again; the new one serves later lookups.
+TEST(Rpc, ReRegistrationKeepsAHeldHandlerValid) {
+    RpcRegistry rpc;
+    rpc.add("m", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"v", 1}}; });
+    const auto held = rpc.find("m", false);
+    rpc.add("m", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"v", 2}}; });
+    EXPECT_EQ((*(*held)(json::object()))["v"], 1);
+    EXPECT_EQ((*(*rpc.find("m", false))(json::object()))["v"], 2);
+}
+
+TEST(ServiceMethods, UnavailableServiceAndStatusReplies) {
+    struct Svc {
+        Status fail() { return make_error("bad", "no"); }
+    };
+    Svc svc;
+    bool running = false;
+    RpcRegistry rpc;
+    const ServiceMethods<Svc> m(rpc, RpcExposure::ui, [&]() -> Svc* { return running ? &svc : nullptr; }, "Svc is off.");
+    m.add_status("svc.ok", [](Svc&, const json&) { return Status{}; });
+    m.add_status("svc.fail", [](Svc& s, const json&) { return s.fail(); });
+    auto off = (*rpc.find("svc.ok", false))(json::object());
+    ASSERT_FALSE(off.ok());
+    EXPECT_EQ(off.error().code, "unavailable");
+    EXPECT_EQ(off.error().message, "Svc is off.");
+    running = true;
+    auto ok = (*rpc.find("svc.ok", false))(json::object());
+    ASSERT_TRUE(ok.ok());
+    EXPECT_EQ(*ok, json::object());
+    EXPECT_EQ((*rpc.find("svc.fail", false))(json::object()).error().code, "bad");
+}
+
+// A closure that throws on the pool is dropped; the pool keeps running later work.
+TEST(HostPools, AThrowingClosureDoesNotStopThePool) {
+    ThreadPool pool{1};
+    std::atomic<bool> ran{false};
+    pool.post([] { throw std::runtime_error("boom"); });
+    pool.post([&ran] { ran = true; });
+    pool.shutdown();
+    EXPECT_TRUE(ran);
+}
+
+TEST(Workers, RoleNamesRoundTrip) {
+    for (const WorkerRole r : {WorkerRole::stt, WorkerRole::index, WorkerRole::extract})
+        EXPECT_EQ(parse_worker_role(to_string(r)), r);
+    EXPECT_EQ(parse_worker_role("indexer"), std::nullopt);
+    EXPECT_EQ(parse_worker_role(""), std::nullopt);
 }
 
 // Two pools (desktop-host design D5): four blocked background tasks do not delay a UI request.

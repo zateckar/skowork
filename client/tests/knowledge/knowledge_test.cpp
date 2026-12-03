@@ -4532,7 +4532,7 @@ TEST(KnowledgeTools, CitationOpensOnlyIndexedFiles) {
         opened.push_back(p);
         return {};
     });
-    const RpcRegistry::Handler* open = rpc.find("knowledge.open", false);
+    const auto open = rpc.find("knowledge.open", false);
     ASSERT_TRUE(open);
     const std::string plan = kg.file_path("plan.md");
     ASSERT_TRUE((*open)(json{{"ref", plan}}));

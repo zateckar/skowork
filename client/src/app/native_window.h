@@ -15,7 +15,7 @@ public:
     NativeAppWindow(RpcRegistry& rpc, ThreadPool& ui_pool, ThreadPool& background_pool)
         : link_(
               [&rpc](const std::string& method) -> shell::AsyncLink::Handler {
-                  const RpcRegistry::Handler* h = rpc.find(method, false);
+                  const auto h = rpc.find(method, false);
                   return h ? *h : shell::AsyncLink::Handler{};
               },
               [&ui_pool](std::function<void()> f) { ui_pool.post(std::move(f)); },

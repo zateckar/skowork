@@ -381,15 +381,22 @@ void Shell::bring_to_front() {
 
 void Shell::load_status() {
     call("app.status", json::object(), [this](Result<json> r) {
-        if (r && is_app_status(*r)) {
-            // The navigation lists the Agenda view only while it is enabled.
-            const bool nav = status_.value("agenda", json()) != r->value("agenda", json()) ||
-                              status_.value("calendar", json()) != r->value("calendar", json());
-            status_ = *r;
-            refresh_status();
-            if (nav) refresh_nav();
-        }
+        if (r && is_app_status(*r)) apply_status(*r);
     });
+}
+
+// One path for a status read and a status push, so both update the same parts (improve-client-internals).
+void Shell::apply_status(const json& next) {
+    // The navigation lists the Agenda, Calendar and Chats entries only while they are enabled.
+    const bool nav = status_.value("messaging", json()) != next.value("messaging", json()) ||
+                     status_.value("agenda", json()) != next.value("agenda", json()) ||
+                     status_.value("calendar", json()) != next.value("calendar", json());
+    const bool chats_on = jbool(status_.value("messaging", json::object()), "enabled");
+    status_ = next;
+    refresh_status();
+    if (nav) refresh_nav();
+    // Messaging switched on or off: Chat entries come or go (add-chats-in-inbox D1).
+    if (chats_on != jbool(status_.value("messaging", json::object()), "enabled")) reload_list();
 }
 
 void Shell::load_folders(std::function<void()> then) {
@@ -876,20 +883,7 @@ void Shell::open_thread(const std::string& id) {
 
 void Shell::emit(const std::string& event, const json& data) {
     if (event == "status") {
-        if (is_app_status(data)) {
-            const bool nav = status_.value("messaging", json()) != data.value("messaging", json()) ||
-                             status_.value("agenda", json()) != data.value("agenda", json()) ||
-                             status_.value("calendar", json()) != data.value("calendar", json());
-            const bool chats_on = jbool(status_.value("messaging", json::object()), "enabled");
-            status_ = data;
-            refresh_status();
-            if (nav) refresh_nav();
-            // Messaging switched on or off: Chat entries come or go (add-chats-in-inbox D1).
-            if (chats_on != jbool(status_.value("messaging", json::object()), "enabled")) reload_list();
-        }
-    } else if (event == "navigate") {
-        const std::string r = jstr(data, "route");
-        if (!r.empty()) navigate(r);
+        if (is_app_status(data)) apply_status(data);
     } else if (event == "inbox.changed") {
         on_inbox_changed(data);
     } else if (event == "run.event") {

@@ -1,19 +1,40 @@
 #include "host/rpc.h"
 
+#include "platform/log.h"
+
+#include <exception>
+
 namespace wb {
+namespace {
+
+constexpr char kLog[] = "rpc";
+
+}  // namespace
 
 void RpcRegistry::add(const std::string& method, RpcExposure exposure, Handler handler) {
+    // The guard keeps one failing handler from ending the host (improve-client-internals D1).
+    auto guarded = std::make_shared<const Handler>([method, h = std::move(handler)](const json& params) -> Result<json> {
+        try {
+            return h(params);
+        } catch (const std::exception& e) {
+            log::error(kLog, method + " failed: " + e.what());
+        } catch (...) {
+            log::error(kLog, method + " failed with an unknown exception");
+        }
+        return make_error("internal", "The request failed. Details are in the diagnostic log.");
+    });
     const std::lock_guard lock(mx_);
-    methods_[method] = Entry{exposure, std::move(handler)};
+    if (methods_.contains(method)) log::warn(kLog, method + " is registered twice; the later handler is used");
+    methods_[method] = Entry{exposure, std::move(guarded)};
 }
 
-const RpcRegistry::Handler* RpcRegistry::find(const std::string& method, bool from_pipe) const {
+std::shared_ptr<const RpcRegistry::Handler> RpcRegistry::find(const std::string& method, bool from_pipe) const {
     const std::lock_guard lock(mx_);
     const auto it = methods_.find(method);
     if (it == methods_.end()) return nullptr;
     if (from_pipe && it->second.exposure == RpcExposure::ui) return nullptr;
     if (!from_pipe && it->second.exposure == RpcExposure::pipe) return nullptr;
-    return &it->second.handler;
+    return it->second.handler;
 }
 
 std::string RpcRegistry::handle_pipe_request(const std::string& request) const {
@@ -26,7 +47,7 @@ std::string RpcRegistry::handle_pipe_request(const std::string& request) const {
     if (const auto it = req->find("id"); it != req->end()) id = *it;
     const std::string method = jstr(*req, "method");
     if (method.empty()) return error(-32600, "invalid request");
-    const Handler* h = find(method, true);
+    const auto h = find(method, true);
     if (!h) return error(-32601, "method not found");
     json params = json::object();
     if (const auto it = req->find("params"); it != req->end()) params = *it;

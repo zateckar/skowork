@@ -7,6 +7,7 @@
 #include "base/json.h"
 #include "base/result.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -15,12 +16,16 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 
 namespace wb {
 
 enum class WorkerRole { stt, index, extract };
+inline constexpr std::size_t kWorkerRoleCount = 3;
 
 const char* to_string(WorkerRole r);
+// The role named by to_string, or nullopt for any other text.
+std::optional<WorkerRole> parse_worker_role(std::string_view name);
 std::uint64_t worker_budget_bytes(WorkerRole r);  // 2 GB, 512 MB, 1 GB
 
 inline constexpr unsigned kWorkerIdleExitSeconds = 60;
@@ -53,11 +58,13 @@ public:
 
 private:
     struct Worker;
-    Result<Worker*> ensure(WorkerRole role);
+    Result<std::shared_ptr<Worker>> ensure(WorkerRole role);
 
     Options opt_;
     std::mutex mx_;
-    std::map<WorkerRole, std::unique_ptr<Worker>> workers_;
+    // A call holds its worker, so stop_all cannot free a worker a call is still using (improve-client-internals D2).
+    std::map<WorkerRole, std::shared_ptr<Worker>> workers_;
+    std::array<std::mutex, kWorkerRoleCount> role_mx_;  // one request at a time per role
 };
 
 }  // namespace wb

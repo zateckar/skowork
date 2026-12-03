@@ -233,6 +233,7 @@ private:
     void apply_layout(ui::Size viewport);
     void apply_route();
     void load_status();
+    void apply_status(const json& next);
     void load_folders(std::function<void()> then = {});
     void set_entries(std::vector<ThreadEntry> entries);
     void on_inbox_changed(const json& data);
