@@ -520,6 +520,8 @@ TEST(ShellModel, IsoTimestamps) {
     EXPECT_FALSE(iso_millis(""));
     EXPECT_FALSE(iso_millis("2026-13-01T00:00:00Z"));
     EXPECT_FALSE(iso_millis("2026-10-23T10:00:00Zjunk"));
+    EXPECT_FALSE(iso_millis("2026-10-23"));        // a plain date is a day, not a moment
+    EXPECT_FALSE(iso_millis("2026-10-23T10:00Z"));  // nor is a time without seconds
 }
 
 // ---- Thread list (inbox-model.test.ts) ----

@@ -12,8 +12,8 @@
 
 namespace wb::shell {
 
-// Milliseconds since the Unix epoch of an ISO-8601 UTC timestamp ("2026-10-23T10:00:00.123Z", an offset, or no
-// fraction); nullopt when it cannot be read.
+// Milliseconds since the Unix epoch of an ISO-8601 date-time with seconds ("2026-10-23T10:00:00.123Z", an offset, or no
+// fraction), read by parse_iso8601_ms (base/time.h); nullopt when it cannot be read or is a plain date.
 std::optional<long long> iso_millis(std::string_view iso);
 
 struct ThreadEntry {
