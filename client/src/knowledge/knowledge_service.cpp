@@ -244,7 +244,9 @@ KnowledgeConfig KnowledgeConfig::from(const PolicyLookup& p) {
     return c;
 }
 
-KnowledgeService::KnowledgeService(KnowledgeEnv env, std::unique_ptr<KgStore> store) : env_(std::move(env)), store_(std::move(store)) {}
+KnowledgeService::KnowledgeService(KnowledgeEnv env, std::unique_ptr<KgStore> store) : env_(std::move(env)), store_(std::move(store)) {
+    if (store_ && env_.clock) store_->set_clock(*env_.clock);
+}
 
 KnowledgeService::~KnowledgeService() { stop(); }
 

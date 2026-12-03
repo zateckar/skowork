@@ -7,6 +7,7 @@
 
 #include "base/json.h"
 #include "base/result.h"
+#include "base/time.h"
 #include "knowledge/analysis.h"
 #include "knowledge/core.h"
 #include "knowledge/reconcile.h"
@@ -403,6 +404,9 @@ class KgStore {
 public:
     explicit KgStore(std::unique_ptr<Database> db) : db_(std::move(db)) {}
     [[nodiscard]] Database& db() { return *db_; }
+    // The clock for the times the store writes itself (suggestions, dismissals, analysis checks); the system clock
+    // until set. The service sets its own.
+    void set_clock(const Clock& clock) { clock_ = &clock; }
 
     // Category records organize local facts; they do not change existing publications. Available after evidence migration.
     Result<long long> create_category(const std::string& name);
@@ -812,6 +816,7 @@ private:
     // indings_only: only facts with findings on the item's own passages (after a stepped withdrawal).
     std::map<long long, long long> support_counts_at_risk(long long item_id, bool findings_only);
     std::unique_ptr<Database> db_;
+    const Clock* clock_ = &system_clock();
     // Support counts taken before a large change withdrew findings in steps, by hidden_key(source, ext_id) and content
     // hash, so that its change report still starts from them. Guarded by the database mutex.
     std::map<std::string, std::pair<std::string, std::map<long long, long long>>> report_before_;

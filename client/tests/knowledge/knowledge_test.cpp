@@ -2471,6 +2471,12 @@ TEST(KnowledgeCategories, NewNamesAreSuggestedForReviewAndPlaceNothingBeforeAcce
         ASSERT_TRUE(store.apply_analysis(one, *store.knowledge_generation()));
     }
     EXPECT_EQ(open_names(), kMaxCategoryNameSuggestions);
+
+    // The store writes its times with the service's clock, not SQLite's (review D6).
+    const std::lock_guard lock(store.db().mutex());
+    auto newest = store.db().prepare("SELECT created_at FROM knowledge_category_names ORDER BY id DESC LIMIT 1");
+    ASSERT_TRUE(newest.step());
+    EXPECT_EQ(newest.col_int(0), kg.clock.unix_millis());
 }
 // improve-skowork-and-knowledge-control 8.2: new facts are compared with bounded related facts on the small role; a
 // possible inconsistency cites both excerpts and dates, different periods and the same amount in other units are not
