@@ -5,6 +5,7 @@
 #include "base/strings.h"
 #include "platform/crypto.h"
 #include "platform/log.h"
+#include "runtime/builtin_tools.h"
 #include "runtime/context.h"
 #include "storage/generated_surface_submission.h"
 #include "ui/generated_surface.h"
@@ -19,12 +20,12 @@
 namespace wb::runtime {
 namespace {
 
-constexpr const char* kFindTools = "find_tools";
-constexpr const char* kAskUser = "ask_user";
-constexpr const char* kReadAttachment = "read_attachment";
-constexpr const char* kUpdatePlan = "update_plan";
-constexpr const char* kDelegate = "delegate";
-constexpr const char* kUseSkill = "use_skill";
+using builtin::kAskUser;
+using builtin::kDelegate;
+using builtin::kFindTools;
+using builtin::kReadAttachment;
+using builtin::kUpdatePlan;
+using builtin::kUseSkill;
 
 // Child Run waits (client/agent-runtime Child Run Approval Expiry and Child Run Time Limit; design D2, D3). Fixed values.
 constexpr long long kChildApprovalExpiryMs = 30LL * 60'000;
@@ -46,9 +47,8 @@ constexpr const char* kGuardReason =
     "An earlier call in this Thread has an unknown outcome, so every further call needs your explicit authorization.";
 constexpr size_t kMaxRecordedResultBytes = 1024 * 1024;
 
-// The runtime's own discovery, attachment reads and Questions have no effect outside the Run.
+// The recovery a call gets: the tool's declaration (the built-in tools declare theirs from builtin_tools.h).
 Recovery recovery_of(const ToolDef& d) {
-    if (d.id == kFindTools || d.id == kReadAttachment || d.id == kAskUser || d.id == kUpdatePlan) return Recovery::replay_safe;
     // A Tool declared read has no effect to be unsure about: a failure is a failure, not an unknown outcome.
     if (declared_risk(d) == Risk::read) return Recovery::replay_safe;
     return d.recovery;
@@ -63,8 +63,12 @@ std::string unknown_prompt(const std::string& tool, bool after_shutdown) {
                  "the Run go on without knowing; every further call in this Thread then needs your approval. Stop ends the Run.";
 }
 
-bool reserved_id(const std::string& id) {
-    return id == kFindTools || id == kAskUser || id == kReadAttachment || id == kDelegate || id == kUseSkill || id == kUpdatePlan;
+bool reserved_id(const std::string& id) { return builtin::reserved(id); }
+
+// A built-in tool with the recovery its id has in builtin_tools.h, the single source the run store also reads.
+ToolDef builtin_tool(ToolDef t) {
+    t.recovery = builtin::replay_safe(t.id) ? Recovery::replay_safe : Recovery::unknown;
+    return t;
 }
 
 ToolDef make_use_skill() {
@@ -2173,12 +2177,12 @@ Result<std::unique_ptr<AgentRuntime>> AgentRuntime::create(RuntimeConfig config,
 
 AgentRuntime::AgentRuntime(RuntimeConfig config, Database& db, model::IChatModel& model, const Clock& clock, HookRegistry hooks)
     : cfg_(std::move(config)), db_(db), model_(model), clock_(clock), hooks_(std::move(hooks)), store_(db, clock) {
-    tools_.add(make_find_tools());
-    tools_.add(make_ask_user(cfg_.generated_surfaces));
-    tools_.add(make_read_attachment());
-    tools_.add(make_delegate());
-    tools_.add(make_use_skill());
-    tools_.add(make_update_plan());
+    tools_.add(builtin_tool(make_find_tools()));
+    tools_.add(builtin_tool(make_ask_user(cfg_.generated_surfaces)));
+    tools_.add(builtin_tool(make_read_attachment()));
+    tools_.add(builtin_tool(make_delegate()));
+    tools_.add(builtin_tool(make_use_skill()));
+    tools_.add(builtin_tool(make_update_plan()));
     hooks_.on_error = [](const std::string& what) { log::warn("runtime", what); };
     cfg_.max_concurrent_runs = std::max(1, cfg_.max_concurrent_runs);
 }
