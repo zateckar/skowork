@@ -246,6 +246,110 @@ TEST(AppsManager, FoldersStarterFilesGrantsConfirmationAndDelete) {
     EXPECT_EQ(r.apps->folders_for("run-2"), std::vector<std::string>{});
 }
 
+
+// ---- Focused manager checks without the app runtime ----------------------------------------------------------------
+
+TEST(AppsCore, ManifestRoundTripsAndKeepsLimits) {
+    Manifest m = manifest("Board", {"mcp:jira/search_issues"});
+    m.entry = "main.mjs";
+    auto back = parse_manifest(m.to_json());
+    ASSERT_TRUE(back) << back.error().message;
+    EXPECT_EQ(back->name, "Board");
+    EXPECT_EQ(back->description, "A test app");
+    EXPECT_EQ(back->entry, "main.mjs");
+    EXPECT_EQ(back->mcp_tools, m.mcp_tools);
+    EXPECT_EQ(parse_manifest({{"name", "x"}}).value().entry, "server.js");  // the default entry
+    EXPECT_TRUE(parse_manifest({{"name", "x"}, {"entry", "lib/server.cjs"}}));
+    EXPECT_FALSE(parse_manifest(json::array()));
+    EXPECT_FALSE(parse_manifest({{"name", std::string(101, 'n')}}));
+    EXPECT_FALSE(parse_manifest({{"name", "x"}, {"description", std::string(2001, 'd')}}));
+    EXPECT_FALSE(parse_manifest({{"name", "x"}, {"mcp_tools", "mcp:jira/search_issues"}}));  // not a list
+    EXPECT_FALSE(parse_manifest({{"name", "x"}, {"mcp_tools", {"mcp:jira"}}}));             // no tool
+    json many = json::array();
+    for (int i = 0; i < 51; ++i) many.push_back("mcp:s/t" + std::to_string(i));
+    EXPECT_FALSE(parse_manifest({{"name", "x"}, {"mcp_tools", many}}));
+}
+
+TEST(AppsManager, AppInfoJsonAndUnknownIds) {
+    Rig r;
+    auto a = r.apps->create(manifest("Notes"), "run-1");
+    ASSERT_TRUE(a);
+    const json j = a->to_json();
+    EXPECT_EQ(j["id"], "notes");
+    EXPECT_EQ(j["name"], "Notes");
+    EXPECT_EQ(j["entry"], "server.js");
+    EXPECT_EQ(j["running"], false);
+    EXPECT_EQ(j["last_used"], "");  // never used
+    EXPECT_FALSE(j.contains("problem"));
+    EXPECT_GT(j["size"].get<long long>(), 0);
+    // Ids that are not slugs never reach the file system.
+    for (const char* id : {"", "..", "Notes", "../notes", "nope"}) {
+        EXPECT_FALSE(r.apps->get(id)) << id;
+        EXPECT_EQ(r.apps->remove(id).error().code, "not_found") << id;
+        EXPECT_EQ(r.apps->confirm(id).error().code, "not_found") << id;
+        EXPECT_EQ(r.apps->update(id, {{"description", "x"}}, "run-1").error().code, "not_found") << id;
+    }
+}
+
+TEST(AppsManager, UpdateValidatesAndReportsProblems) {
+    Rig r;
+    auto a = r.apps->create(manifest("Notes"), "");
+    ASSERT_TRUE(a);
+    EXPECT_EQ(r.apps->folders_for("run-9"), std::vector<std::string>{});  // created without a Run: no grant
+    // A change that breaks the manifest is refused and app.json stays as it was.
+    EXPECT_EQ(r.apps->update(a->id, {{"entry", "../x.js"}}, "run-9").error().code, "manifest");
+    EXPECT_EQ(r.apps->get(a->id)->manifest.entry, "server.js");
+    EXPECT_EQ(r.apps->folders_for("run-9"), std::vector<std::string>{});  // nor does a refused change grant
+    // Fields other than the four manifest fields are ignored.
+    auto u = r.apps->update(a->id, {{"description", "Mine"}, {"id", "other"}}, "run-9");
+    ASSERT_TRUE(u);
+    EXPECT_EQ(u->id, a->id);
+    EXPECT_EQ(u->manifest.description, "Mine");
+    EXPECT_EQ(r.apps->folders_for("run-9"), std::vector<std::string>{a->folder});
+    // An entry that does not exist yet, and a broken app.json, are reported as the app's problem.
+    u = r.apps->update(a->id, {{"entry", "main.js"}}, "run-9");
+    ASSERT_TRUE(u);
+    EXPECT_NE(u->problem.find("main.js"), std::string::npos) << u->problem;
+    r.write(a->id, "app.json", "{not json");
+    const auto broken = r.apps->get(a->id);
+    ASSERT_TRUE(broken);
+    EXPECT_EQ(broken->manifest.name, a->id);
+    EXPECT_NE(broken->problem.find("app.json"), std::string::npos);
+}
+
+TEST(AppsManager, AvailabilityAndMcpModeFollowPolicy) {
+    Rig r;
+    if (node_present()) EXPECT_FALSE(r.apps->unavailable());
+    else EXPECT_NE(r.apps->unavailable().value_or("").find("runtime package"), std::string::npos);
+    EXPECT_EQ(r.apps->mcp_mode(), "read");
+    r.pol = policy_with({{"mode", "off"}, {"mcp", "off"}});
+    EXPECT_NE(r.apps->unavailable().value_or("").find("policy.apps.mode"), std::string::npos);
+    EXPECT_EQ(r.apps->mcp_mode(), "off");
+    auto a = r.apps->create(manifest("Notes"), "run-1");
+    ASSERT_TRUE(a);  // creating is not starting
+    EXPECT_EQ(r.apps->start(a->id).error().code, "unavailable");
+}
+
+TEST(AppsBridge, RefusalsInOrderWithoutARunningApp) {
+    Rig r;
+    auto a = r.apps->create(manifest("Board", {"mcp:jira/search_issues", "mcp:jira/gone"}), "run-1");
+    ASSERT_TRUE(a);
+    EXPECT_EQ(r.apps->call_mcp("nope", "jira", "search_issues", {}).error().code, "not_found");
+    EXPECT_EQ(r.apps->call_mcp(a->id, "jira", "create_issue", {}).error().code, "not_listed");
+    EXPECT_EQ(r.apps->call_mcp(a->id, "jira", "search_issues", {}).error().code, "not_confirmed");
+    ASSERT_TRUE(r.apps->confirm(a->id));
+    // Listed and confirmed, but not in the catalog now.
+    EXPECT_EQ(r.apps->call_mcp(a->id, "jira", "gone", {}).error().code, "unavailable");
+    r.risks["mcp:jira/search_issues"] = runtime::Risk::write_local;
+    EXPECT_EQ(r.apps->call_mcp(a->id, "jira", "search_issues", {}).error().code, "not_read");
+    r.risks["mcp:jira/search_issues"] = runtime::Risk::read;
+    auto ok = r.apps->call_mcp(a->id, "jira", "search_issues", {{"query", "q"}});
+    ASSERT_TRUE(ok) << ok.error().message;
+    EXPECT_EQ((*ok)["issues"][0]["query"], "q");
+    r.pol = policy_with({{"mcp", "off"}});
+    EXPECT_EQ(r.apps->call_mcp(a->id, "jira", "search_issues", {}).error().code, "policy_denied");
+    ASSERT_EQ(r.mcp_calls.size(), 1u);
+}
 TEST(AppsManager, RunsContainedServesOverFramesStopsWhenIdleAndKeepsThree) {
     if (!node_present()) GTEST_SKIP() << "client/runtime/node is missing (dev/scripts/fetch-node-runtime.ps1)";
     Rig r;

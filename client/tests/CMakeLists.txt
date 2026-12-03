@@ -222,6 +222,7 @@ if(WIN32)
     model/model_client_test.cpp
     model/recorded_test.cpp
     runtime/runtime_test.cpp
+    runtime/tool_validation_test.cpp
     runtime/durable_work_test.cpp
     runtime/durable_e2e_test.cpp
     skills/skills_sync_test.cpp
@@ -233,6 +234,7 @@ if(WIN32)
     telemetry/crash_test.cpp
     tools/shell_test.cpp
     tools/web_test.cpp
+    tools/quarantine_test.cpp
     extract/extract_win_test.cpp
     mcp/mcp_test.cpp
     api_connectors/api_connectors_test.cpp
