@@ -1,6 +1,7 @@
 #include "storage/database.h"
 
 #include "base/encoding.h"
+#include "platform/log.h"
 #include "platform/win.h"
 
 #include <sqlite3mc_amalgamation.h>
@@ -17,36 +18,34 @@ Statement::~Statement() {
     if (s_) sqlite3_finalize(s_);
 }
 
-Statement& Statement::bind(int idx, long long v) {
-    if (s_) sqlite3_bind_int64(s_, idx, v);
+Statement& Statement::check_bind(int rc, int idx) {
+    if (rc != SQLITE_OK && status_.ok())
+        status_ = make_error("sqlite", "cannot bind parameter " + std::to_string(idx) + ": " + sqlite3_errstr(rc));
     return *this;
 }
 
-Statement& Statement::bind(int idx, double v) {
-    if (s_) sqlite3_bind_double(s_, idx, v);
-    return *this;
-}
+Statement& Statement::bind(int idx, long long v) { return s_ ? check_bind(sqlite3_bind_int64(s_, idx, v), idx) : *this; }
+
+Statement& Statement::bind(int idx, double v) { return s_ ? check_bind(sqlite3_bind_double(s_, idx, v), idx) : *this; }
 
 Statement& Statement::bind(int idx, std::string_view v) {
-    if (s_) sqlite3_bind_text64(s_, idx, v.data(), v.size(), SQLITE_TRANSIENT, SQLITE_UTF8);
-    return *this;
+    return s_ ? check_bind(sqlite3_bind_text64(s_, idx, v.data(), v.size(), SQLITE_TRANSIENT, SQLITE_UTF8), idx) : *this;
 }
 
 Statement& Statement::bind_blob(int idx, const std::vector<std::uint8_t>& v) {
-    if (s_) sqlite3_bind_blob64(s_, idx, v.data(), v.size(), SQLITE_TRANSIENT);
-    return *this;
+    return s_ ? check_bind(sqlite3_bind_blob64(s_, idx, v.data(), v.size(), SQLITE_TRANSIENT), idx) : *this;
 }
 
-Statement& Statement::bind_null(int idx) {
-    if (s_) sqlite3_bind_null(s_, idx);
-    return *this;
-}
+Statement& Statement::bind_null(int idx) { return s_ ? check_bind(sqlite3_bind_null(s_, idx), idx) : *this; }
 
 bool Statement::step() {
-    if (!s_) return false;
+    if (!s_ || !status_.ok()) return false;
     const int rc = sqlite3_step(s_);
     if (rc == SQLITE_ROW) return true;
-    if (rc != SQLITE_DONE) status_ = make_error("sqlite", db_->errmsg());
+    if (rc != SQLITE_DONE) {
+        status_ = make_error("sqlite", db_->errmsg());
+        log::warn("sqlite", "statement failed (" + std::string(sqlite3_errstr(rc)) + "): " + status_.error().message);
+    }
     return false;
 }
 
@@ -148,7 +147,7 @@ Statement Database::prepare(std::string_view sql) {
 
 Status Database::transaction(const std::function<Status()>& fn) {
     const std::lock_guard lock(mx_);
-    if (sqlite3_get_autocommit(db_) == 0) {
+    if (in_transaction()) {
         // Nested: a savepoint, so a failure undoes only this part and reaches the caller (improve-proactive-durable-work D1).
         const std::string sp = "wb_sp" + std::to_string(++savepoint_seq_);
         if (auto s = exec("SAVEPOINT " + sp + ";"); !s) return s;
@@ -180,6 +179,7 @@ Status Database::transaction(const std::function<Status()>& fn) {
 
 long long Database::last_insert_id() const { return sqlite3_last_insert_rowid(db_); }
 int Database::changes() const { return sqlite3_changes(db_); }
+bool Database::in_transaction() const { return db_ && sqlite3_get_autocommit(db_) == 0; }
 
 int Database::user_version() {
     auto st = prepare("PRAGMA user_version;");
@@ -188,19 +188,66 @@ int Database::user_version() {
 
 // ------------------------------------------------------------------------------------------ migrations
 
+namespace {
+
+// The migrations in version order. Duplicate or non-positive versions are a programming error that would silently
+// skip a migration, so they are refused before the database is opened.
+Result<std::vector<Migration>> ordered_migrations(std::span<const Migration> migrations) {
+    std::vector<Migration> ordered(migrations.begin(), migrations.end());
+    std::sort(ordered.begin(), ordered.end(), [](const Migration& a, const Migration& b) { return a.version < b.version; });
+    for (size_t i = 0; i < ordered.size(); ++i) {
+        if (ordered[i].version <= 0)
+            return make_error("invalid_migrations", "migration version " + std::to_string(ordered[i].version) + " is not positive");
+        if (i > 0 && ordered[i].version == ordered[i - 1].version)
+            return make_error("invalid_migrations", "migration version " + std::to_string(ordered[i].version) + " is listed twice");
+    }
+    return ordered;
+}
+
+struct MigrationStart {
+    std::unique_ptr<Database> db;
+    std::vector<Migration> ordered;
+};
+
+// The preamble both runners share: check the migrations, open and configure the database, and record its version.
+Result<MigrationStart> start_migration(const std::filesystem::path& file, const db_key& key, std::span<const Migration> migrations,
+                                       MigrationOutcome& outcome, const std::function<Status(Database&)>& configure) {
+    auto ordered = ordered_migrations(migrations);
+    if (!ordered) return ordered.error();
+    auto db = Database::open(file, key);
+    if (!db) return db.error();
+    if (configure)
+        if (auto s = configure(**db); !s) return s.error();
+    outcome.from_version = (*db)->user_version();
+    outcome.to_version = outcome.from_version;
+    return MigrationStart{std::move(*db), std::move(*ordered)};
+}
+
+Error schema_too_new() {
+    return make_error("schema_too_new", "This database was created by a newer version of Skowork. Update Skowork before opening it.");
+}
+
+// After a failed migration: the database reopened read-only, at the version it kept.
+Result<std::unique_ptr<Database>> reopen_read_only(const std::filesystem::path& file, const db_key& key, MigrationOutcome& outcome,
+                                                   const std::function<Status(Database&)>& configure) {
+    auto ro = Database::open(file, key, /*read_only=*/true);
+    if (!ro) return ro;
+    if (configure)
+        if (auto configured = configure(**ro); !configured) return configured.error();
+    outcome.to_version = (*ro)->user_version();
+    return ro;
+}
+
+}  // namespace
+
 Result<std::unique_ptr<Database>> open_and_migrate(const std::filesystem::path& file, const db_key& key,
                                                    std::span<const Migration> migrations, MigrationOutcome& outcome,
                                                    bool refuse_newer, const std::function<Status(Database&)>& configure) {
-    auto db = Database::open(file, key);
-    if (!db) return db;
-    if (configure)
-        if (auto s = configure(**db); !s) return s.error();
-    std::vector<Migration> ordered(migrations.begin(), migrations.end());
-    std::sort(ordered.begin(), ordered.end(), [](const Migration& a, const Migration& b) { return a.version < b.version; });
-    outcome.from_version = (*db)->user_version();
-    outcome.to_version = outcome.from_version;
-    if (refuse_newer && outcome.from_version > (ordered.empty() ? 0 : ordered.back().version))
-        return make_error("schema_too_new", "This database was created by a newer version of Skowork. Update Skowork before opening it.");
+    auto start = start_migration(file, key, migrations, outcome, configure);
+    if (!start) return start.error();
+    Result<std::unique_ptr<Database>> db = std::move(start->db);
+    const std::vector<Migration>& ordered = start->ordered;
+    if (refuse_newer && outcome.from_version > (ordered.empty() ? 0 : ordered.back().version)) return schema_too_new();
     const bool pending = std::any_of(ordered.begin(), ordered.end(),
                                      [&](const Migration& m) { return m.version > outcome.from_version; });
     if (!pending) return db;
@@ -237,12 +284,7 @@ Result<std::unique_ptr<Database>> open_and_migrate(const std::filesystem::path& 
                 std::filesystem::copy_file(backup, file, std::filesystem::copy_options::overwrite_existing, ec);
                 if (ec) return make_error("restore", "restore after failed migration failed: " + ec.message());
             }
-            auto ro = Database::open(file, key, /*read_only=*/true);
-            if (!ro) return ro;
-            if (configure)
-                if (auto configured = configure(**ro); !configured) return configured.error();
-            outcome.to_version = (*ro)->user_version();
-            return ro;
+            return reopen_read_only(file, key, outcome, configure);
         }
         outcome.to_version = m.version;
         outcome.migrated = true;
@@ -253,16 +295,11 @@ Result<std::unique_ptr<Database>> open_and_migrate(const std::filesystem::path& 
 Result<std::unique_ptr<Database>> open_and_migrate_consistently(const std::filesystem::path& file, const db_key& key,
                                                               std::span<const Migration> migrations, MigrationOutcome& outcome,
                                                               const std::function<Status(Database&)>& configure) {
-    auto db = Database::open(file, key);
-    if (!db) return db;
-    if (configure)
-        if (auto s = configure(**db); !s) return s.error();
-    std::vector<Migration> ordered(migrations.begin(), migrations.end());
-    std::sort(ordered.begin(), ordered.end(), [](const Migration& a, const Migration& b) { return a.version < b.version; });
-    outcome.from_version = (*db)->user_version();
-    outcome.to_version = outcome.from_version;
-    if (outcome.from_version > (ordered.empty() ? 0 : ordered.back().version))
-        return make_error("schema_too_new", "This database was created by a newer version of Skowork. Update Skowork before opening it.");
+    auto start = start_migration(file, key, migrations, outcome, configure);
+    if (!start) return start.error();
+    Result<std::unique_ptr<Database>> db = std::move(start->db);
+    const std::vector<Migration>& ordered = start->ordered;
+    if (outcome.from_version > (ordered.empty() ? 0 : ordered.back().version)) return schema_too_new();
     if (std::none_of(ordered.begin(), ordered.end(), [&](const Migration& m) { return m.version > outcome.from_version; }))
         return db;
 
@@ -331,12 +368,7 @@ Result<std::unique_ptr<Database>> open_and_migrate_consistently(const std::files
         if (!migration_failed) return applied.error();
         outcome.degraded = true;
         db->reset();
-        auto ro = Database::open(file, key, true);
-        if (!ro) return ro;
-        if (configure)
-            if (auto s = configure(**ro); !s) return s.error();
-        outcome.to_version = (*ro)->user_version();
-        return ro;
+        return reopen_read_only(file, key, outcome, configure);
     }
     outcome.to_version = final_version;
     outcome.migrated = final_version != outcome.from_version;

@@ -3298,7 +3298,7 @@ Status KgStore::withdraw_findings(const std::vector<long long>& chunk_ids) {
         // thread actually gets it.
         if (at) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         const std::lock_guard lock(db_->mutex());
-        if (!sqlite3_get_autocommit(db_->raw())) return {};
+        if (db_->in_transaction()) return {};
         const std::string ids = id_list(steps[at]);
         const auto step = db_->transaction([&]() -> Status {
             // A passage that had findings is queued again first, so that if the change never completes the
@@ -3324,7 +3324,7 @@ Status KgStore::prepare_item_change(const ItemInput& in) {
     std::vector<long long> withdraw;
     {
         const std::lock_guard lock(db_->mutex());
-        if (db_->user_version() < kKgEvidenceSchemaVersion || !sqlite3_get_autocommit(db_->raw())) return {};
+        if (db_->user_version() < kKgEvidenceSchemaVersion || db_->in_transaction()) return {};
         // A new item has nothing to withdraw; it may still be staged below.
         const auto previous = item(in.source, in.ext_id);
         const auto plan = plan_passages(*db_, previous ? previous->id : 0, previous, in);
@@ -3369,7 +3369,7 @@ Status KgStore::stage_passages(const ItemInput& in) {
     long long stage = 0;
     {
         const std::lock_guard lock(db_->mutex());
-        if (db_->user_version() < kKgEvidenceSchemaVersion || !sqlite3_get_autocommit(db_->raw())) return {};
+        if (db_->user_version() < kKgEvidenceSchemaVersion || db_->in_transaction()) return {};
         const auto previous = item(in.source, in.ext_id);
         const auto plan = plan_passages(*db_, previous ? previous->id : 0, previous, in);
         if (plan.inserted() + plan.dropped() <= kStepThreshold) return {};
@@ -3398,7 +3398,7 @@ Status KgStore::stage_passages(const ItemInput& in) {
     for (size_t at = 0; at < pending.size(); at += kWithdrawStep) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         const std::lock_guard lock(db_->mutex());
-        if (!sqlite3_get_autocommit(db_->raw())) return {};
+        if (db_->in_transaction()) return {};
         bool current = false;
         const auto step = db_->transaction([&]() -> Status {
             // A forget, a discard or a newer version may have retired the stage meanwhile.
@@ -3427,7 +3427,7 @@ Status KgStore::finish_item_changes() {
     for (bool first = true;; first = false) {
         if (!first) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         const std::lock_guard lock(db_->mutex());
-        if (db_->user_version() < kKgEvidenceSchemaVersion || !sqlite3_get_autocommit(db_->raw())) return {};
+        if (db_->user_version() < kKgEvidenceSchemaVersion || db_->in_transaction()) return {};
         int removed = 0;
         const auto step = db_->transaction([&]() -> Status {
             if (Status s = db_->exec("DELETE FROM chunks WHERE id IN (" + retired + ")"); !s) return s;
@@ -3456,7 +3456,7 @@ Status KgStore::prepare_item_removal_steps(const std::string& source, const std:
     std::vector<long long> passages;
     {
         const std::lock_guard lock(db_->mutex());
-        if (db_->user_version() < kKgEvidenceSchemaVersion || !sqlite3_get_autocommit(db_->raw())) return {};
+        if (db_->user_version() < kKgEvidenceSchemaVersion || db_->in_transaction()) return {};
         const auto existing = item(source, ext_id);
         if (!existing) return {};
         item_id = existing->id;
@@ -3483,7 +3483,7 @@ Status KgStore::prepare_item_removal_steps(const std::string& source, const std:
     for (const auto& part : steps) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         const std::lock_guard lock(db_->mutex());
-        if (!sqlite3_get_autocommit(db_->raw())) return {};
+        if (db_->in_transaction()) return {};
         const auto step = db_->transaction([&]() -> Status {
             return db_->exec("DELETE FROM knowledge_evidence WHERE id IN (" + id_list(part) + ")");
         });
@@ -3766,7 +3766,7 @@ Status KgStore::purge_recovery_copy() {
     const std::lock_guard lock(db_->mutex());
     // Serialize even standalone callers with a concurrent migration snapshot. Callers that delete knowledge
     // must also hold this writer reservation until their deletion commits.
-    if (sqlite3_get_autocommit(db_->raw()))
+    if (!db_->in_transaction())
         return db_->transaction([&] { return purge_recovery_copy(); });
     auto backup = db_->path();
     backup += ".bak";
@@ -4225,7 +4225,7 @@ Status KgStore::record_extraction(const std::vector<long long>& chunk_ids, const
                          " AND NOT EXISTS(SELECT 1 FROM knowledge_extraction_inputs r"
                          " WHERE r.batch_id=knowledge_extraction_inputs.batch_id AND r.result=1)");
     };
-    return sqlite3_get_autocommit(db_->raw()) ? db_->transaction(write) : write();
+    return !db_->in_transaction() ? db_->transaction(write) : write();
 }
 
 void KgStore::clear_extract_queue() {
@@ -4475,7 +4475,7 @@ long long KgStore::add_relation(long long subject, const std::string& predicate,
         return record_relation_support(*db_, id, subject, predicate, object, valid_from, valid_to, chunk_id);
     };
     // The relation and its evidence are one write; join the caller's transaction when there is one.
-    if (sqlite3_get_autocommit(db_->raw())) return db_->transaction(write) ? id : 0;
+    if (!db_->in_transaction()) return db_->transaction(write) ? id : 0;
     if (write()) return id;
     if (id) {
         auto undo = db_->prepare("DELETE FROM relations WHERE id=?1");

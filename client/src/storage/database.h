@@ -40,7 +40,8 @@ public:
     Statement& bind_null(int idx);
     Statement& bind(int idx, const std::optional<std::string>& v) { return v ? bind(idx, *v) : bind_null(idx); }
 
-    // Returns true while a row is available; false at the end. Errors are recorded and returned by status().
+    // Returns true while a row is available; false at the end. Errors are recorded and returned by status(). A failed
+    // bind is recorded too, and the statement then does not run.
     bool step();
     Status run();  // steps to completion
     void reset();
@@ -55,6 +56,7 @@ public:
 private:
     friend class Database;
     Statement(Database* db, sqlite3_stmt* s) : db_(db), s_(s) {}
+    Statement& check_bind(int rc, int idx);
     Database* db_;
     sqlite3_stmt* s_;
     Status status_;
@@ -80,6 +82,8 @@ public:
     Status transaction(const std::function<Status()>& fn);
     [[nodiscard]] long long last_insert_id() const;
     [[nodiscard]] int changes() const;
+    // True inside an open transaction (BEGIN or a savepoint), i.e. when SQLite is not in autocommit mode.
+    [[nodiscard]] bool in_transaction() const;
     [[nodiscard]] int user_version();
     [[nodiscard]] bool read_only() const { return read_only_; }
     [[nodiscard]] const std::filesystem::path& path() const { return path_; }
