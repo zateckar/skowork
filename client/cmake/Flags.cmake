@@ -1,6 +1,6 @@
 # Compiler and linker flags (add-client-foundation design D9).
 
-option(SKOWORK_WERROR "Treat warnings as errors (off only in the Clang fuzz job, whose warning set differs)" ON)
+option(SKOWORK_WERROR "Treat warnings as errors (off only for the local Clang fuzz build, whose warning set differs)" ON)
 set(SKOWORK_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Wconversion $<$<BOOL:${SKOWORK_WERROR}>:-Werror>)
 set(CMAKE_C_FLAGS_RELEASE "-O2 -DNDEBUG")
 set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG")

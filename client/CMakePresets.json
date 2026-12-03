@@ -42,7 +42,7 @@
     {
       "name": "fuzz-libfuzzer",
       "inherits": "base",
-      "displayName": "Fuzz targets under libFuzzer with ASan/UBSan (Linux, Clang; the CI fuzz job)",
+      "displayName": "Fuzz targets under libFuzzer with ASan/UBSan (Linux, Clang; run locally)",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "SKOWORK_FUZZ": "ON", "SKOWORK_TESTS": "OFF",
                           "SKOWORK_SANITIZE": "ON", "SKOWORK_WERROR": "OFF",
                           "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++" }
