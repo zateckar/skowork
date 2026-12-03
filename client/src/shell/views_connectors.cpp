@@ -39,8 +39,7 @@ void PagePane::load_connectors() {
 void PagePane::build_api_connectors(Node& c) {
     const json* list = connectors_.is_object() ? jobj(connectors_, "connectors") : nullptr;
     if (!list || !list->is_array()) {
-        if (!errors_.contains("connectors")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "connectors");
+        loading_or_error(c, "connectors");
         return;
     }
     std::vector<const json*> apis;

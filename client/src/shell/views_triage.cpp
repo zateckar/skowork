@@ -35,8 +35,7 @@ void PagePane::triage_changed() {
 void PagePane::build_triage(Node& c) {
     text(c, shell_.t("settings.triage.body"), Paint::text_secondary);
     if (!triage_.is_object()) {
-        if (!errors_.contains("triage")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "triage");
+        loading_or_error(c, "triage");
         return;
     }
     const json& s = triage_;

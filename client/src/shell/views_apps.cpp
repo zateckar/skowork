@@ -99,8 +99,7 @@ void PagePane::ask_change_app(const std::string& id, const std::u16string& title
 void PagePane::build_apps() {
     text(*this, shell_.t("apps.body"), Paint::text_secondary, "apps-body");
     if (!apps_.is_object()) {
-        if (!errors_.contains("apps")) text(*this, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(*this, "apps");
+        loading_or_error(*this, "apps");
         return;
     }
     if (const std::string why = jstr(apps_, "unavailable"); !why.empty())

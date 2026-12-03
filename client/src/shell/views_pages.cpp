@@ -236,6 +236,11 @@ void PagePane::error_line(Node& parent, const std::string& id) {
         text(parent, shell_.error_text(it->second), Paint::error, id + "-error");
 }
 
+void PagePane::loading_or_error(Node& parent, const std::string& id) {
+    if (!errors_.contains(id)) text(parent, shell_.t("common.loading"), Paint::text_secondary);
+    error_line(parent, id);
+}
+
 // ---- data ------------------------------------------------------------------------------------------------------
 
 void PagePane::load() {
@@ -1067,8 +1072,7 @@ std::u16string folders_words(Shell& shell, const json& v, std::u16string& tip) {
 void PagePane::build_policy(Node& c) {
     text(c, shell_.t("settings.policy.body"), Paint::text_secondary);
     if (!policy_.is_object()) {
-        if (!errors_.contains("policy")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "policy");
+        loading_or_error(c, "policy");
         return;
     }
     const json empty = json::object();

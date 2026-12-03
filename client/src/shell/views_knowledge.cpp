@@ -124,8 +124,7 @@ void PagePane::ask_forget(const std::string& id, const std::u16string& what, con
 void PagePane::build_knowledge(Node& c) {
     text(c, shell_.t("settings.knowledge.body"), Paint::text_secondary);
     if (!knowledge_.is_object()) {
-        if (!errors_.contains("knowledge")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "knowledge");
+        loading_or_error(c, "knowledge");
         return;
     }
     if (jbool(knowledge_, "deferred"))

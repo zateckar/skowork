@@ -71,8 +71,7 @@ void PagePane::build_speech(Node& c) {
     c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.speech.title"), TextStyle::body_strong)->role = ui::Role::heading;
     text(c, shell_.t("settings.speech.body"), Paint::text_secondary);
     if (!speech_.is_object()) {
-        if (!errors_.contains("speech")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "speech");
+        loading_or_error(c, "speech");
         return;
     }
     const std::string state = jstr(speech_, "state", "idle");

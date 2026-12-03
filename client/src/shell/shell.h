@@ -1047,6 +1047,8 @@ private:
                         std::function<void(bool)> change);
     void act(const std::string& id, const std::string& method, const json& params, std::function<void(const json&)> done = {});
     void error_line(ui::Node& parent, const std::string& id);
+    // A section whose data has not come: "Loading" until it fails, then the failure of action `id`.
+    void loading_or_error(ui::Node& parent, const std::string& id);
 
     Shell& shell_;
     RouteName shown_ = RouteName::inbox;

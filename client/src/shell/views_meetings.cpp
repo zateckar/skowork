@@ -37,8 +37,7 @@ void PagePane::meetings_changed() {
 void PagePane::build_meetings(Node& c) {
     text(c, shell_.t("settings.meetings.body"), Paint::text_secondary);
     if (!meetings_.is_object()) {
-        if (!errors_.contains("meetings")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "meetings");
+        loading_or_error(c, "meetings");
         return;
     }
     // Feature Disabled: no capture controls at all.

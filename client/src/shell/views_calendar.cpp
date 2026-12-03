@@ -318,8 +318,7 @@ void PagePane::build_calendar() {
         range->role = ui::Role::text;
     }
     if (!calendar_.is_object()) {
-        if (!errors_.contains("calendar")) text(*this, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(*this, "calendar");
+        loading_or_error(*this, "calendar");
         return;
     }
     if (!jbool(calendar_, "available")) {
@@ -543,8 +542,7 @@ void PagePane::teams_changed() {
 void PagePane::build_teams(Node& c) {
     text(c, shell_.t("settings.teams.body"), Paint::text_secondary);
     if (!teams_.is_object()) {
-        if (!errors_.contains("teams")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "teams");
+        loading_or_error(c, "teams");
         return;
     }
     if (!jbool(teams_, "available")) {
@@ -647,8 +645,7 @@ void PagePane::daily_report_changed() {
 void PagePane::build_daily_report(Node& c) {
     text(c, shell_.t("settings.daily_report.body"), Paint::text_secondary);
     if (!report_.is_object()) {
-        if (!errors_.contains("daily_report")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "daily_report");
+        loading_or_error(c, "daily_report");
         return;
     }
     if (!jbool(report_, "available")) {

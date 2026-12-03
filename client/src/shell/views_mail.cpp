@@ -52,8 +52,7 @@ void PagePane::mail_changed() {
 void PagePane::build_mail(Node& c) {
     text(c, shell_.t("settings.mail.body"), Paint::text_secondary);
     if (!mail_.is_object()) {
-        if (!errors_.contains("mail")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "mail");
+        loading_or_error(c, "mail");
         return;
     }
     // OAuth Configuration Missing, and policy this build does not accept.

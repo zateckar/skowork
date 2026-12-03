@@ -99,8 +99,7 @@ void PagePane::agenda_changed() {
 void PagePane::build_agenda() {
     text(*this, shell_.t("agenda.body"), Paint::text_secondary, "agenda-body");
     if (!agenda_.is_object()) {
-        if (!errors_.contains("agenda")) text(*this, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(*this, "agenda");
+        loading_or_error(*this, "agenda");
         return;
     }
     const json st = agenda_.value("status", json::object());
@@ -284,8 +283,7 @@ void PagePane::build_agenda() {
 void PagePane::build_agenda_settings(Node& c) {
     text(c, shell_.t("settings.agenda.body"), Paint::text_secondary);
     if (!agenda_status_.is_object()) {
-        if (!errors_.contains("agenda-settings")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "agenda-settings");
+        loading_or_error(c, "agenda-settings");
         return;
     }
     const json& s = agenda_status_;
