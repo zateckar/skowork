@@ -1160,16 +1160,13 @@ std::vector<runtime::ToolDef> browser_tools(std::shared_ptr<BrowserService> serv
     using runtime::ToolDef;
     using runtime::ToolResource;
     std::vector<ToolDef> out;
-    const auto prop = [](const char* type, const char* description) { return json{{"type", type}, {"description", description}}; };
+    using Resources = std::function<std::vector<ToolResource>(const json&)>;
+    const auto prop = runtime::schema_property;
     const auto ref_prop = prop("string", "Element reference from the latest browser.snapshot, for example e12.");
-    const auto add = [&](const char* id, std::string description, json properties, std::vector<std::string> required, Risk max_risk,
-                         ToolOutput (BrowserService::*fn)(ToolContext&, const json&), bool eval = false) {
-        ToolDef t;
-        t.id = id;
-        t.description = std::move(description);
-        t.parameters = {{"type", "object"}, {"properties", std::move(properties)}};
-        if (!required.empty()) t.parameters["required"] = required;
-        t.risk = max_risk;
+    const auto add = [&](const char* id, std::string description, json properties, const std::vector<std::string>& required, Risk max_risk,
+                         ToolOutput (BrowserService::*fn)(ToolContext&, const json&), Resources resources = {}, bool eval = false) {
+        ToolDef t = runtime::basic_tool(id, std::move(description), std::move(properties), required, max_risk);
+        t.resources_of = std::move(resources);
         std::weak_ptr<BrowserService> w = service;
         const std::string tool = id;
         t.risk_in_run = [w, tool](const std::string& run_id, const json& a) {
@@ -1193,7 +1190,6 @@ std::vector<runtime::ToolDef> browser_tools(std::shared_ptr<BrowserService> serv
         };
         t.provenance = runtime::Provenance{"browser", "", "", false};
         out.push_back(std::move(t));
-        return &out.back();
     };
 
     add("browser.snapshot",
@@ -1205,12 +1201,12 @@ std::vector<runtime::ToolDef> browser_tools(std::shared_ptr<BrowserService> serv
         "Take a screenshot of the current page and look at it. Use it when the layout matters or the snapshot is not "
         "enough; prefer browser.snapshot for reading text.",
         {{"full_page", prop("boolean", "The whole page instead of the visible part.")}}, {}, Risk::read, &BrowserService::screenshot);
-    auto* nav = add("browser.navigate",
-                    "Open an http or https URL in the agent browser (Google Chrome with its own profile). Organization sites sign "
-                    "in through the organization identity provider; when a page asks for a password or a certificate choice, the "
-                    "user takes over. Starts the browser when needed.",
-                    {{"url", prop("string", "http:// or https:// URL.")}}, {"url"}, Risk::external, &BrowserService::navigate);
-    nav->resources_of = [](const json& a) { return std::vector<ToolResource>{{ToolResource::Kind::url, jstr(a, "url")}}; };
+    add("browser.navigate",
+        "Open an http or https URL in the agent browser (Google Chrome with its own profile). Organization sites sign "
+        "in through the organization identity provider; when a page asks for a password or a certificate choice, the "
+        "user takes over. Starts the browser when needed.",
+        {{"url", prop("string", "http:// or https:// URL.")}}, {"url"}, Risk::external, &BrowserService::navigate,
+        [](const json& a) { return std::vector<ToolResource>{{ToolResource::Kind::url, jstr(a, "url")}}; });
     add("browser.click", "Click an element of the current page by its reference.", {{"ref", ref_prop}}, {"ref"}, Risk::external,
         &BrowserService::click);
     add("browser.type",
@@ -1236,24 +1232,23 @@ std::vector<runtime::ToolDef> browser_tools(std::shared_ptr<BrowserService> serv
          {"seconds", prop("number", "Seconds to wait, or the limit when waiting for text (default 10, at most 30).")},
          {"user", prop("string", "Why the user has to act in the browser.")}},
         {}, Risk::read, &BrowserService::wait);
-    auto* tabs = add("browser.tabs",
-                     "List, open, switch or close this task's browser tabs. action: list (default), open (optionally with url), "
-                     "switch or close (with index from list).",
-                     {{"action", {{"type", "string"}, {"enum", {"list", "open", "switch", "close"}}}},
-                      {"url", prop("string", "URL for action open.")},
-                      {"index", prop("integer", "Tab index for switch and close.")}},
-                     {}, Risk::external, &BrowserService::tabs);
-    tabs->resources_of = [](const json& a) {
-        std::vector<ToolResource> r;
-        if (!jstr(a, "url").empty()) r.push_back({ToolResource::Kind::url, jstr(a, "url")});
-        return r;
-    };
+    add("browser.tabs",
+        "List, open, switch or close this task's browser tabs. action: list (default), open (optionally with url), "
+        "switch or close (with index from list).",
+        {{"action", {{"type", "string"}, {"enum", {"list", "open", "switch", "close"}}}},
+         {"url", prop("string", "URL for action open.")},
+         {"index", prop("integer", "Tab index for switch and close.")}},
+        {}, Risk::external, &BrowserService::tabs, [](const json& a) {
+            std::vector<ToolResource> r;
+            if (!jstr(a, "url").empty()) r.push_back({ToolResource::Kind::url, jstr(a, "url")});
+            return r;
+        });
     add("browser.back", "Go back to the previous page in the current tab.", json::object(), {}, Risk::external, &BrowserService::back);
     add("browser.eval",
         "Run a JavaScript expression in the current page and return its value (allowed only when the administrator "
         "enabled it).",
         {{"expression", prop("string", "JavaScript expression; promises are awaited.")}}, {"expression"}, Risk::destructive,
-        &BrowserService::eval, true);
+        &BrowserService::eval, {}, true);
     return out;
 }
 

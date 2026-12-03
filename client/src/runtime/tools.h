@@ -190,6 +190,12 @@ struct ToolDef {
     std::function<Reconciliation(const std::string& operation_id, const json& args)> reconcile;
 };
 
+// A JSON Schema property: its type and description.
+json schema_property(const char* type, const char* description);
+// A definition with its id, description, an object schema of `properties` (requiring `required` when not empty) and
+// its Risk class; the caller adds the implementation and the rest.
+ToolDef basic_tool(std::string id, std::string description, json properties, const std::vector<std::string>& required, Risk risk);
+
 // The Risk class of a call: computed from the Run and arguments or from the arguments, else declared, else destructive.
 Risk effective_risk(const ToolDef& tool, const json& args, const std::string& run_id = {});
 // Whether the tool is offered right now (ToolDef::offered); a throwing predicate counts as withdrawn.

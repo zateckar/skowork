@@ -120,6 +120,18 @@ Risk effective_risk(const ToolDef& tool, const json& args, const std::string& ru
     return tool.risk.value_or(Risk::destructive);
 }
 
+json schema_property(const char* type, const char* description) { return json{{"type", type}, {"description", description}}; }
+
+ToolDef basic_tool(std::string id, std::string description, json properties, const std::vector<std::string>& required, Risk risk) {
+    ToolDef t;
+    t.id = std::move(id);
+    t.description = std::move(description);
+    t.parameters = {{"type", "object"}, {"properties", std::move(properties)}};
+    if (!required.empty()) t.parameters["required"] = required;
+    t.risk = risk;
+    return t;
+}
+
 bool tool_offered(const ToolDef& tool) {
     if (!tool.offered) return true;
     try {

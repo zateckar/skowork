@@ -984,20 +984,15 @@ ToolOutput ComputerService::select(ToolContext& ctx, const json& args) {
 std::vector<runtime::ToolDef> computer_tools(const std::shared_ptr<ComputerService>& service) {
     using runtime::ToolDef;
     std::vector<ToolDef> out;
-    const auto prop = [](const char* type, const char* description) { return json{{"type", type}, {"description", description}}; };
+    const auto prop = runtime::schema_property;
     const json ref = prop("string", "Element reference from the latest computer.observe, for example e12.");
     const json x = prop("number", "Horizontal pixel in the latest computer.screenshot (instead of ref).");
     const json y = prop("number", "Vertical pixel in the latest computer.screenshot (instead of ref).");
     const json window = prop("string", "Window id from computer.observe (w3) or a part of its title. Default: the window the task works in.");
     std::weak_ptr<ComputerService> w = service;
-    const auto add = [&](const char* id, std::string description, json properties, std::vector<std::string> required, Risk max_risk,
+    const auto add = [&](const char* id, std::string description, json properties, const std::vector<std::string>& required, Risk max_risk,
                          ToolOutput (ComputerService::*fn)(ToolContext&, const json&), bool screenshot = false) {
-        ToolDef t;
-        t.id = id;
-        t.description = std::move(description);
-        t.parameters = {{"type", "object"}, {"properties", std::move(properties)}};
-        if (!required.empty()) t.parameters["required"] = required;
-        t.risk = max_risk;
+        ToolDef t = runtime::basic_tool(id, std::move(description), std::move(properties), required, max_risk);
         // An action is external, or destructive by its target (classify_action): never lower.
         if (max_risk >= Risk::external) t.min_risk = Risk::external;
         const std::string tool = id;
