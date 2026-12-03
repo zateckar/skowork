@@ -1,8 +1,10 @@
 // A cited source's reference (client/work-inbox Opening Cited Sources): "mail:<id>", "calendar:<id>" and
 // "teams:<conversation>[/<message>]" from the local Outlook and Teams copies, "skowork://thread/<id>", web addresses, or
-// anything else (an indexed file's reference).
+// anything else (an indexed file's reference). The same references name Source items in the user decision log and the
+// evaluation export (client/evaluation), which also use "meeting:<id>".
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -36,5 +38,27 @@ inline SourceRef parse_source_ref(std::string_view ref) {
 inline std::string teams_deep_link(const SourceRef& r) {
     return r.message.empty() ? "msteams:/l/chat/" + r.id + "/0" : "msteams:/l/message/" + r.id + "/" + r.message;
 }
+
+// ---- formatting (the inverse of parse_source_ref) ----
+
+inline std::string mail_ref(const std::string& id) { return "mail:" + id; }
+inline std::string calendar_ref(const std::string& id) { return "calendar:" + id; }
+inline std::string meeting_ref(const std::string& id) { return "meeting:" + id; }
+// A Teams conversation, or one message in it when message is given.
+inline std::string teams_ref(const std::string& conversation, const std::string& message = {}) {
+    return message.empty() ? "teams:" + conversation : "teams:" + conversation + "/" + message;
+}
+
+// A Teams item id as the triage, Agenda and knowledge copies keep it: "<conversation>|<message>" (or, for a knowledge
+// item, "<conversation>|<YYYY-MM-DD>"). Split at the last bar; nullopt when there is none.
+struct TeamsItemId {
+    std::string conversation, part;
+};
+inline std::optional<TeamsItemId> split_teams_item_id(std::string_view id) {
+    const size_t bar = id.rfind('|');
+    if (bar == std::string_view::npos) return std::nullopt;
+    return TeamsItemId{std::string(id.substr(0, bar)), std::string(id.substr(bar + 1))};
+}
+inline std::string teams_item_id(const std::string& conversation, const std::string& message) { return conversation + "|" + message; }
 
 }  // namespace wb

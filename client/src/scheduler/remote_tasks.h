@@ -33,7 +33,7 @@ struct RemoteTasksEnv {
     std::function<Scheduler*()> scheduler;  // null while it is not running
     // A client message to control-plane/task-dispatch through the control channel's outbox; `ref` is the remote-task push.
     std::function<Status(const std::string& type, long long ref, const json& payload)> send;
-    std::function<std::optional<json>(const std::string& key)> policy;
+    PolicyLookup policy;
     // A Thread with this origin (kind "remote", ref {task_id, issuer_id, issuer, issuer_kind, link}).
     std::function<Result<std::string>(const std::string& title, const json& ref)> create_thread;
     // The text of an attachment (document extraction or text decoding), or an error when it cannot be used.

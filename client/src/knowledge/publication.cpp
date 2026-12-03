@@ -29,9 +29,8 @@ std::string sha256_hex(std::string_view s) { return hex_encode(sha256(s)); }
 
 std::vector<std::string> strings_of(const json& j) {
     std::vector<std::string> out;
-    if (j.is_array())
-        for (const auto& v : j)
-            if (v.is_string() && !trim(v.get<std::string>()).empty()) out.push_back(trim(v.get<std::string>()));
+    for (const auto& v : json_strings(j))
+        if (auto t = trim(v); !t.empty()) out.push_back(std::move(t));
     return out;
 }
 

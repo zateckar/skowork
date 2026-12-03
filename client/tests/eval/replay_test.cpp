@@ -13,6 +13,7 @@
 #include "meeting/core.h"
 #include "support/dev_endpoints.h"
 #include "support/graph_mock.h"
+#include "triage/triage.h"
 
 #include <atomic>
 #include <fstream>
@@ -531,6 +532,39 @@ TEST(Replay, TriageSendsContextAndKeepsLapsedItemsAsInformation) {
     for (const auto& l : f.results(*id)) action[jstr(l, "id")] = jstr(l["result"], "action");
     EXPECT_EQ(action["mail:old"], "info");
     EXPECT_EQ(action["mail:new"], "required");
+}
+
+// Review S4: a mail synced without its body is classified on its preview, live and in a replay alike. The replay reads
+// the exported preview and builds the text with the same function as live triage.
+TEST(Replay, AMailWithoutBodyReplaysWithTheTextLiveTriageUsed) {
+    Folder f;
+    const long long at = 1'790'000'000'000LL - 3'600'000LL;
+    {
+        std::ofstream out(f.dir / "mail.jsonl", std::ios::binary);
+        out << json{{"id", "mail:nobody"},
+                    {"item", {{"from", {{"name", "Petra"}, {"address", "petra@example.cz"}}}, {"subject", "Budget"}, {"received_at", at},
+                              {"body", ""}, {"preview", "Please send the budget by Friday"},
+                              {"to", {{{"name", "Me"}, {"address", "me@example.cz"}}}}, {"cc", json::array()}}}}
+                   .dump()
+            << "\n";
+    }
+    ReplayModel model;
+    auto e = env_with(model);
+    e.identity = [] { return agenda::Identity{"me", {"me@example.cz"}}; };
+    eval::Replayer rep(e);
+    auto id = rep.start(triage_request(f));
+    ASSERT_TRUE(id) << id.error().message;
+    rep.wait();
+    const auto data = parse_json(model.last_user);
+    ASSERT_TRUE(data);
+    triage::MailItem live;
+    live.from = {"Petra", "petra@example.cz"};
+    live.subject = "Budget";
+    live.received_at = at;
+    live.preview = "Please send the budget by Friday";
+    live.to = {{"Me", "me@example.cz"}};
+    EXPECT_EQ(jstr((*data)["events"][0], "text"), triage::mail_item_text(live, {"me@example.cz"}, triage::kMaxEventText));
+    EXPECT_NE(jstr((*data)["events"][0], "text").find("Please send the budget by Friday"), std::string::npos);
 }
 
 // add-evaluation-export D10: the replay keeps the text of an invalid answer, so its cause can be seen.

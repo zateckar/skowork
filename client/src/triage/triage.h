@@ -11,9 +11,11 @@
 #include "eval/decision_log.h"
 #include "mail/mail_store.h"
 #include "mail/mail_sync.h"
+#include "report/report_core.h"
 #include "model/types.h"
 #include "runtime/runtime.h"
 #include "storage/database.h"
+#include "storage/kv_state.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -118,6 +120,19 @@ std::string teams_event_text(const std::string& sender, const std::string& conve
 std::string calendar_event_text(const std::string& subject, const mail::Person& organizer, long long start_at, long long end_at,
                                 const std::string& location, bool cancelled, const std::string& body, size_t limit);
 
+// A mail as triage reads it: from the local copy (live) or from an export record (replay).
+struct MailItem {
+    mail::Person from;
+    std::string subject;
+    long long received_at = 0;
+    std::string body, preview;  // a mail synced without its body has only the preview
+    std::vector<mail::Person> to, cc;
+    bool replied = false;
+};
+// The one text triage classifies for a mail, live and in a replay: the addressing context and the body, or the preview
+// when the body is empty.
+std::string mail_item_text(const MailItem& m, const std::vector<std::string>& user_emails, size_t limit);
+
 // The instruction of an automatic preparation Run for an item of this scope (improve-triage-results D2, D6).
 // context: what the client knows that the Run cannot read itself (improve-item-preparation D1), one fact per line.
 std::string prepare_preamble(const std::string& scope, const std::string& item_id, const std::string& context = {});
@@ -181,12 +196,8 @@ public:
     Status thread_deleted(const std::string& thread_id);
 
     // ---- the Daily report (improve-triage-results D3) ----
-    struct DigestItem {
-        std::string thread_id, title, from, at, reason, category, scope, item_id;
-    };
-    struct Digest {
-        std::vector<DigestItem> info, action;
-    };
+    using DigestItem = report::DigestTriage;
+    using Digest = report::TriageDigest;
     // Unreported information items of the last 7 days and the open action items.
     Digest digest();
     // The report included these information items.
@@ -223,6 +234,7 @@ private:
     // Takes in calendar events that came into view; deferred items are queued again. True when any was queued.
     bool take_in_calendar_view(const Settings& s);
     Settings settings();
+    KvState state();  // triage_state
     std::string get(const std::string& key, const std::string& fallback = {});
     long long get_int(const std::string& key, long long fallback = 0);
     Status put(const std::string& key, const std::string& value);

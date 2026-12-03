@@ -39,6 +39,7 @@
 #include "mail/graph_parse.h"
 #include "mail/mail_service.h"
 #include "mail/com_outlook_session.h"
+#include "report/collect.h"
 #include "report/daily_report.h"
 #include "base/source_ref.h"
 #include "teams/teams_service.h"
@@ -1842,7 +1843,7 @@ void App::teams_event(const teams::TeamsEvent& e) {
     }
     auto* a = agenda_live.load();
     if (!a) return;
-    const std::string source_id = e.conversation_id + "|" + e.message_id;
+    const std::string source_id = teams_item_id(e.conversation_id, e.message_id);
     if (e.kind == "teams.deleted") return a->withdraw("teams", source_id);
     if (e.kind != "teams.message") return;
     const auto m = t->message(e.conversation_id, e.message_id);
@@ -1852,109 +1853,54 @@ void App::teams_event(const teams::TeamsEvent& e) {
     a->offer(agenda_teams_item(*m, *c, t->display_name(*c), before, e.addressed));
 }
 
-// What the Daily report is built from (client/daily-report design D7): only the local copies, never excluded or
-// withheld items, never the user's own messages.
+// The Daily report's sources (client/daily-report design D7); report::collect_digest chooses what goes in.
 report::Digest App::collect_digest(long long since, long long now) {
-    report::Digest d;
-    const auto local_iso = [](long long ms) {
-        const std::time_t tt = static_cast<std::time_t>(ms / 1000);
-        std::tm lt{};
-        localtime_s(&lt, &tt);
-        char buf[32];
-        std::snprintf(buf, sizeof buf, "%04d-%02d-%02d %02d:%02d", lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, lt.tm_hour, lt.tm_min);
-        return std::string(buf);
-    };
-    d.since = since ? local_iso(since) : std::string{};
-    std::tm day{};
-    const std::time_t tt = static_cast<std::time_t>(now / 1000);
-    localtime_s(&day, &tt);
-    day.tm_hour = day.tm_min = day.tm_sec = 0;
-    day.tm_isdst = -1;
-    const long long day_start = static_cast<long long>(std::mktime(&day)) * 1000;
-    day.tm_mday += 1;
-    day.tm_isdst = -1;
-    const long long day_end = static_cast<long long>(std::mktime(&day)) * 1000;
-    const std::string me = mail_svc ? to_lower(mail_svc->account()) : std::string{};
+    report::CollectSources src;
+    if (mail_svc) src.user_address = mail_svc->account();
+    if (const auto raw = store ? store->setting("daily_report.settings") : std::nullopt)
+        src.settings = report::parse_settings(parse_json(*raw).value_or(json::object()));
     if (mail_svc && mail_svc->available()) {
-        for (const auto& e : mail_svc->store().events_between(day_start, day_end)) {
-            if (e.cancelled) continue;
-            report::DigestEvent x;
-            x.id = e.id;
-            x.start = local_iso(e.start_at);
-            x.end = local_iso(e.end_at);
-            x.busy_only = e.withheld || e.masked;
-            if (!x.busy_only) {
-                x.subject = e.subject;
-                x.location = e.location;
-                x.organizer = e.organizer.name.empty() ? e.organizer.address : e.organizer.name;
-                x.online = !e.online_url.empty();
-                x.all_day = e.all_day;
+        src.events = [this](long long from, long long to) {
+            std::vector<report::CollectEvent> out;
+            for (const auto& e : mail_svc->store().events_between(from, to))
+                out.push_back({e.id, e.subject, e.location, e.organizer.name, e.organizer.address, e.start_at, e.end_at, e.cancelled,
+                               e.withheld, e.masked, !e.online_url.empty(), e.all_day});
+            return out;
+        };
+        src.mail = [this](long long since_ms) {
+            mail::SearchQuery q;
+            q.since = since_ms;
+            q.limit = 200;
+            std::vector<report::CollectMail> out;
+            for (const auto& m : mail_svc->store().search(q)) {
+                report::CollectMail x{m.id, m.subject, m.from.name, m.from.address, m.body, m.preview, {}, m.received_at,
+                                      m.is_read, m.has_attachments, m.withheld, m.is_draft, false};
+                for (const auto& p : m.to) x.to.push_back(p.address);
+                if (const auto f = mail_svc->store().folder(m.folder_id)) x.own_folder = mail::own_mail_folder(*f);
+                out.push_back(std::move(x));
             }
-            d.events.push_back(std::move(x));
-        }
-        mail::SearchQuery q;
-        q.since = since;
-        q.limit = 200;
-        for (const auto& m : mail_svc->store().search(q)) {
-            if (m.withheld || m.is_draft || (!me.empty() && to_lower(m.from.address) == me)) continue;
-            if (const auto f = mail_svc->store().folder(m.folder_id); f && mail::own_mail_folder(*f)) continue;
-            if (d.mail.size() >= report::kMaxItemsPerList) break;
-            bool to_user = false;
-            for (const auto& p : m.to)
-                if (!me.empty() && to_lower(p.address) == me) to_user = true;
-            d.mail.push_back({m.id, m.subject, m.from.name.empty() ? m.from.address : m.from.name + " <" + m.from.address + ">",
-                              local_iso(m.received_at), m.body.empty() ? m.preview : m.body, m.is_read, m.has_attachments, to_user});
-        }
+            return out;
+        };
     }
     if (auto* t = teams_live.load(); t && t->enabled())
-        for (const auto& m : t->relevant_since(since, now - 14LL * 86'400'000, report::kMaxItemsPerList)) {
-            const auto c = t->conversation(m.conversation_id);
-            d.chats.push_back({m.conversation_id, m.id, c ? t->display_name(*c) : std::string("Teams"), m.sender_name, local_iso(m.at_ms), m.text,
-                               m.mentions_me || (c && c->type == "chat")});
-        }
-    if (auto* a = agenda_live.load(); a && a->active()) {
-        // "Due within two working days": until the end of the second working day after today (the report's working
-        // days; Monday to Friday by default).
-        const auto raw = store ? store->setting("daily_report.settings") : std::nullopt;
-        const report::Settings rs = report::parse_settings(raw ? parse_json(*raw).value_or(json::object()) : json::object());
-        long long soon_until = day_end;
-        {
-            std::tm d2{};
-            localtime_s(&d2, &tt);
-            d2.tm_hour = d2.tm_min = d2.tm_sec = 0;
-            for (int found = 0, step = 0; found < 2 && step < 14; ++step) {
-                d2.tm_mday += 1;
-                d2.tm_isdst = -1;
-                (void)std::mktime(&d2);  // normalises the date and tm_wday
-                std::tm next = d2;
-                next.tm_mday += 1;
-                next.tm_isdst = -1;
-                const std::time_t end = std::mktime(&next);
-                if (rs.days[static_cast<size_t>(d2.tm_wday)]) {
-                    ++found;
-                    soon_until = static_cast<long long>(end) * 1000;
-                }
+        src.chats = [t](long long since_ms, long long floor_ms, size_t limit) {
+            std::vector<report::CollectChat> out;
+            for (const auto& m : t->relevant_since(since_ms, floor_ms, limit)) {
+                const auto c = t->conversation(m.conversation_id);
+                out.push_back({m.conversation_id, m.id, c ? t->display_name(*c) : std::string("Teams"), c ? c->type : std::string{},
+                               m.sender_name, m.text, m.at_ms, m.mentions_me});
             }
-        }
-        const json l = a->list();
-        for (const auto& it : l.value("items", json::array())) {
-            const long long due = jint(it, "due_at"), created = jint(it, "created_at");
-            const bool overdue = due > 0 && due < now;
-            const bool soon = due > 0 && due < soon_until;
-            const bool fresh = created >= since;
-            if (!overdue && !soon && !fresh) continue;
-            d.agenda.push_back({jstr(it, "id"), jstr(it, "title"), due ? local_iso(due) : std::string{}, overdue, fresh, jbool(it, "prepared")});
-        }
-    }
-    if (triage_svc) {
-        // improve-triage-results D3: information items since the last report and the open action items.
-        auto t = triage_svc->digest();
-        for (const auto& x : t.info) d.triage_info.push_back({x.title, x.from, x.at, x.reason, x.category, ""});
-        for (const auto& x : t.action) d.triage_action.push_back({x.title, x.from, x.at, x.reason, x.category, x.thread_id});
-        const std::lock_guard lock(report_info_mx);
-        report_info = std::move(t.info);
-    }
-    return d;
+            return out;
+        };
+    if (auto* a = agenda_live.load(); a && a->active()) src.agenda = [a] { return a->list(); };
+    if (triage_svc)
+        src.triage = [this] {
+            auto t = triage_svc->digest();
+            const std::lock_guard lock(report_info_mx);
+            report_info = t.info;  // marked reported once the report is written
+            return t;
+        };
+    return report::collect_digest(src, since, now);
 }
 
 void App::start_report() {
@@ -2179,9 +2125,9 @@ void App::register_local_sources_rpc() {
             },
             [this](const std::string& sid) -> std::optional<TeamsReplySource> {
                 auto* t = teams_live.load();
-                const size_t bar = sid.rfind('|');
-                if (!t || bar == std::string::npos) return std::nullopt;
-                const auto m = t->message(sid.substr(0, bar), sid.substr(bar + 1));
+                const auto ref = split_teams_item_id(sid);
+                if (!t || !ref) return std::nullopt;
+                const auto m = t->message(ref->conversation, ref->part);
                 if (!m) return std::nullopt;
                 const auto c = t->conversation(m->conversation_id);
                 return TeamsReplySource{*m, c ? t->display_name(*c) : std::string("Teams")};

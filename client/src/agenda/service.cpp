@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "base/encoding.h"
+#include "base/source_ref.h"
 #include "base/strings.h"
 #include "base/time.h"
 #include "platform/crypto.h"
@@ -21,10 +22,14 @@ void log_agenda_decision(const Env& env, const std::string& kind, const Item& be
     d.step = "agenda";
     d.kind = kind;
     const auto ref_of = [](const ItemSource& s) {
-        if (s.kind == "mail") return eval::item_ref_mail(s.source_id);
-        if (s.kind == "calendar") return eval::item_ref_calendar(s.source_id);
-        if (s.kind == "meeting") return eval::item_ref_meeting(s.source_id);
-        if (s.kind == "teams") return eval::item_ref_teams(s.conversation, s.source_id);
+        if (s.kind == "mail") return mail_ref(s.source_id);
+        if (s.kind == "calendar") return calendar_ref(s.source_id);
+        if (s.kind == "meeting") return meeting_ref(s.source_id);
+        // A Teams source id is "<conversation>|<message>"; the reference names the message as the export does.
+        if (s.kind == "teams") {
+            const auto id = split_teams_item_id(s.source_id);
+            return id ? teams_ref(id->conversation, id->part) : teams_ref(s.conversation);
+        }
         return s.kind + ":" + s.source_id;
     };
     // Every source is listed, so forgetting any of them removes the entry (review minor 10).
@@ -339,8 +344,8 @@ void Service::accept(const Candidate& c, const SourceItem& item, const Due& due)
     const auto answered = [&] {
         if (item.kind == "mail") return env_.user_replied && env_.user_replied(item.conversation, item.at_ms);
         if (item.kind != "teams" || item.author_is_user || !env_.teams_replied) return false;
-        const size_t bar = item.id.rfind('|');
-        return bar != std::string::npos && env_.teams_replied(item.id.substr(0, bar), item.id.substr(bar + 1));
+        const auto id = split_teams_item_id(item.id);
+        return id && env_.teams_replied(id->conversation, id->part);
     };
     if (answered()) {
         (void)store_.add_counter("dropped.replied", 1);
@@ -484,9 +489,8 @@ int Service::user_replied(const std::string& conversation, long long sent_at) {
 int Service::user_replied_teams(const std::string& conversation) {
     if (conversation.empty() || !env_.teams_replied) return 0;
     return close_replied([&](const ItemSource& s) {
-        const size_t bar = s.source_id.rfind('|');
-        return s.kind == "teams" && s.conversation == conversation && bar != std::string::npos &&
-               env_.teams_replied(conversation, s.source_id.substr(bar + 1));
+        const auto id = split_teams_item_id(s.source_id);
+        return s.kind == "teams" && s.conversation == conversation && id && env_.teams_replied(conversation, id->part);
     });
 }
 

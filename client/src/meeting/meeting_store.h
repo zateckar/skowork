@@ -6,6 +6,7 @@
 #include "base/json.h"
 #include "base/result.h"
 #include "storage/database.h"
+#include "storage/kv_state.h"
 
 #include <map>
 #include <optional>
@@ -43,7 +44,7 @@ struct MeetingRecord {
 
 class MeetingStore {
 public:
-    explicit MeetingStore(Database& db) : db_(db) {}
+    explicit MeetingStore(Database& db) : db_(db), state_(db, "meeting_state") {}
     Status put(const MeetingRecord& m);
     std::optional<MeetingRecord> get(const std::string& id);
     std::optional<MeetingRecord> by_action(const std::string& action_id);
@@ -68,6 +69,7 @@ public:
 
 private:
     Database& db_;
+    KvState state_;
 };
 
 }  // namespace wb::meeting

@@ -1,7 +1,9 @@
 #include "teams/teams_service.h"
 
+#include "base/source_ref.h"
 #include "base/strings.h"
 #include "platform/log.h"
+#include "storage/kv_state.h"
 #include "teams/indexeddb.h"
 #include "teams/leveldb.h"
 #include "teams/snapshot.h"
@@ -171,16 +173,10 @@ void TeamsService::loop() {
 // ---- settings ----
 
 std::string TeamsService::state(const std::string& key, const std::string& fallback) {
-    const std::lock_guard lock(env_.db->mutex());
-    auto q = env_.db->prepare("SELECT value FROM teams_state WHERE key=?1");
-    q.bind(1, key);
-    return q.step() ? q.col_text(0) : fallback;
+    return KvState(*env_.db, "teams_state").get(key, fallback);
 }
 
-Status TeamsService::put_state(const std::string& key, const std::string& value) {
-    const std::lock_guard lock(env_.db->mutex());
-    return env_.db->prepare("INSERT OR REPLACE INTO teams_state(key, value) VALUES(?1, ?2)").bind(1, key).bind(2, value).run();
-}
+Status TeamsService::put_state(const std::string& key, const std::string& value) { return KvState(*env_.db, "teams_state").put(key, value); }
 
 long long TeamsService::policy_int(const std::string& key, long long fallback, long long min) {
     const auto v = env_.policy ? env_.policy(key) : std::nullopt;
@@ -196,19 +192,12 @@ bool TeamsService::available() {
 bool TeamsService::enabled() { return available() && state("enabled") == "1"; }
 
 std::vector<std::string> TeamsService::excluded_conversations() {
-    std::vector<std::string> out;
-    if (auto j = parse_json(state("excluded", "[]")); j && j->is_array())
-        for (const auto& x : *j)
-            if (x.is_string()) out.push_back(x.get<std::string>());
-    return out;
+    return json_strings(parse_json(state("excluded", "[]")).value_or(json()));
 }
 
 std::vector<std::string> TeamsService::excluded_types() {
-    std::vector<std::string> out;
-    if (const auto v = env_.policy ? env_.policy("teams.excluded_types") : std::nullopt; v && v->is_array())
-        for (const auto& x : *v)
-            if (x.is_string()) out.push_back(x.get<std::string>());
-    return out;
+    const auto v = env_.policy ? env_.policy("teams.excluded_types") : std::nullopt;
+    return v ? json_strings(*v) : std::vector<std::string>{};
 }
 
 std::filesystem::path TeamsService::chosen_profile() {
@@ -443,13 +432,7 @@ Result<TeamsReport> TeamsService::sync_now() {
         const std::string type = type_of(conv);
         return std::find(types.begin(), types.end(), type) != types.end();
     };
-    const auto listed = [](const std::string& json_list) {
-        std::vector<std::string> out;
-        if (auto j = parse_json(json_list); j && j->is_array())
-            for (const auto& x : *j)
-                if (x.is_string()) out.push_back(x.get<std::string>());
-        return out;
-    };
+    const auto listed = [](const std::string& json_list) { return json_strings(parse_json(json_list).value_or(json())); };
 
     TeamsReport r;
     std::vector<TeamsEvent> events;
@@ -707,13 +690,13 @@ std::string TeamsService::day_id(const std::string& conversation_id, long long a
     localtime_s(&local, &t);
     char buf[16];
     std::snprintf(buf, sizeof buf, "%04d-%02d-%02d", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
-    return conversation_id + "|" + buf;
+    return teams_item_id(conversation_id, buf);
 }
 
 std::optional<json> TeamsService::knowledge_item(const std::string& id) {
-    const size_t bar = id.rfind('|');
-    if (bar == std::string::npos || id.size() - bar - 1 != 10) return std::nullopt;
-    const std::string conv = id.substr(0, bar), date = id.substr(bar + 1);
+    const auto parts = split_teams_item_id(id);
+    if (!parts || parts->part.size() != 10) return std::nullopt;
+    const std::string conv = parts->conversation, date = parts->part;
     std::tm tm{};
     if (std::sscanf(date.c_str(), "%4d-%2d-%2d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) != 3) return std::nullopt;
     tm.tm_year -= 1900;

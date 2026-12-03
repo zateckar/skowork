@@ -1,6 +1,7 @@
 #include "triage/triage.h"
 
 #include "base/encoding.h"
+#include "base/source_ref.h"
 #include "base/strings.h"
 #include "mail/mail_sync.h"
 #include "platform/crypto.h"
@@ -29,14 +30,6 @@ std::string time_text(long long ms) {
 std::string person(const mail::Person& p) {
     if (p.name.empty()) return p.address;
     return p.address.empty() ? p.name : p.name + " <" + p.address + ">";
-}
-
-std::vector<std::string> strings_from(const std::string& text) {
-    std::vector<std::string> out;
-    if (const auto j = parse_json(text); j && j->is_array())
-        for (const auto& x : *j)
-            if (x.is_string()) out.push_back(x.get<std::string>());
-    return out;
 }
 
 constexpr const char* kNeutralTitle = "Withdrawn suggestion";
@@ -143,31 +136,17 @@ void TriageService::notify() {
 
 // ---- state ------------------------------------------------------------------------------------------------------------
 
-std::string TriageService::get(const std::string& key, const std::string& fallback) {
-    auto s = env_.db->prepare("SELECT value FROM triage_state WHERE key=?1");
-    s.bind(1, key);
-    return s.step() ? s.col_text(0) : fallback;
-}
+KvState TriageService::state() { return {*env_.db, "triage_state"}; }
 
-long long TriageService::get_int(const std::string& key, long long fallback) {
-    const std::string v = get(key);
-    if (v.empty()) return fallback;
-    try {
-        return std::stoll(v);
-    } catch (...) {
-        return fallback;
-    }
-}
+std::string TriageService::get(const std::string& key, const std::string& fallback) { return state().get(key, fallback); }
 
-Status TriageService::put(const std::string& key, const std::string& value) {
-    auto s = env_.db->prepare("INSERT OR REPLACE INTO triage_state(key, value) VALUES(?1,?2)");
-    s.bind(1, key).bind(2, value);
-    return s.run();
-}
+long long TriageService::get_int(const std::string& key, long long fallback) { return state().get_int(key, fallback); }
 
-Status TriageService::put_int(const std::string& key, long long value) { return put(key, std::to_string(value)); }
+Status TriageService::put(const std::string& key, const std::string& value) { return state().put(key, value); }
 
-Status TriageService::bump(const std::string& key, long long by) { return put_int(key, get_int(key) + by); }
+Status TriageService::put_int(const std::string& key, long long value) { return state().put_int(key, value); }
+
+Status TriageService::bump(const std::string& key, long long by) { return state().bump(key, by); }
 
 TriageService::Settings TriageService::settings() {
     const std::lock_guard lock(env_.db->mutex());
@@ -175,7 +154,7 @@ TriageService::Settings TriageService::settings() {
     s.enabled = get("enabled") == "1";
     s.calendar = get("calendar") == "1";
     s.teams = get("teams") == "1";
-    s.folders = strings_from(get("folders", "[\"inbox\"]"));
+    s.folders = json_strings(parse_json(get("folders", "[\"inbox\"]")).value_or(json()));
     s.responsibilities = get("responsibilities");
     s.auto_prepare = get("auto_prepare", "1") == "1";
     return s;
@@ -184,9 +163,9 @@ TriageService::Settings TriageService::settings() {
 // ---- eligibility and source content ----------------------------------------------------------------------------------
 
 std::optional<TriageChat> TriageService::chat(const std::string& item_id) {
-    const size_t bar = item_id.rfind('|');
-    if (bar == std::string::npos || !env_.teams) return std::nullopt;
-    return env_.teams(item_id.substr(0, bar), item_id.substr(bar + 1));
+    const auto id = split_teams_item_id(item_id);
+    if (!id || !env_.teams) return std::nullopt;
+    return env_.teams(id->conversation, id->part);
 }
 
 bool TriageService::exists(const std::string& scope, const std::string& item_id) {
@@ -234,11 +213,17 @@ std::string TriageService::source_text(const std::string& scope, const std::stri
     }
     const auto m = env_.mail->message(item_id);
     if (!m) return {};
+    MailItem it{m->from, m->subject, m->received_at, m->body, m->preview, m->to, m->cc,
+                env_.mail->user_replied(m->conversation_id, m->received_at)};
+    return mail_item_text(it, env_.user_emails ? env_.user_emails() : std::vector<std::string>{}, kMaxEventText);
+}
+
+std::string mail_item_text(const MailItem& m, const std::vector<std::string>& user_emails, size_t limit) {
     MailContext mc;
-    mc.to_you = mail_addressing(m->to, m->cc, env_.user_emails ? env_.user_emails() : std::vector<std::string>{});
-    mc.recipients = static_cast<int>(m->to.size() + m->cc.size());
-    mc.replied = env_.mail->user_replied(m->conversation_id, m->received_at);
-    return mail_event_text(m->from, m->subject, m->received_at, m->body.empty() ? m->preview : m->body, kMaxEventText, &mc);
+    mc.to_you = mail_addressing(m.to, m.cc, user_emails);
+    mc.recipients = static_cast<int>(m.to.size() + m.cc.size());
+    mc.replied = m.replied;
+    return mail_event_text(m.from, m.subject, m.received_at, m.body.empty() ? m.preview : m.body, limit, &mc);
 }
 
 std::string mail_addressing(const std::vector<mail::Person>& to, const std::vector<mail::Person>& cc,
@@ -503,7 +488,7 @@ Status TriageService::take_in(const std::vector<mail::PageChange>& changes) {
 Status TriageService::take_in_teams(const std::string& kind, const std::string& conversation_id, const std::string& message_id) {
     mail::PageChange c;
     c.scope = "teams";
-    c.id = conversation_id + "|" + message_id;
+    c.id = teams_item_id(conversation_id, message_id);
     c.removed = kind == "teams.deleted";
     c.fresh = true;  // the Teams service publishes no events for its backfill (Teams Backfill Without Events)
     const std::lock_guard lock(env_.db->mutex());
@@ -1003,7 +988,7 @@ bool TriageService::step() {
                 if (next == "open" && suggestion != "open" && r.scope == "mail")
                     if (const auto m = env_.mail->message(r.id); m && env_.mail->user_replied(m->conversation_id, m->received_at)) next = "replied";
                 if (next == "open" && suggestion != "open" && r.scope == "teams" && env_.teams_replied)
-                    if (const size_t bar = r.id.rfind('|'); bar != std::string::npos && env_.teams_replied(r.id.substr(0, bar), r.id.substr(bar + 1)))
+                    if (const auto id = split_teams_item_id(r.id); id && env_.teams_replied(id->conversation, id->part))
                         next = "replied";
             } else if (info) {
                 // For information: no Thread; kept for the Daily report (D3). An earlier open Thread is withdrawn.
@@ -1440,10 +1425,10 @@ void TriageService::log_decision(const std::string& thread_id, const std::string
     d.step = "triage";
     d.kind = kind;
     if (scope == "teams") {
-        const auto bar = item.find('|');
-        d.item_ref = eval::item_ref_teams(item.substr(0, bar), bar == std::string::npos ? std::string{} : item.substr(bar + 1));
+        const auto id = split_teams_item_id(item);
+        d.item_ref = id ? teams_ref(id->conversation, id->part) : teams_ref(item);
     } else {
-        d.item_ref = scope == "calendar" ? eval::item_ref_calendar(item) : eval::item_ref_mail(item);
+        d.item_ref = scope == "calendar" ? calendar_ref(item) : mail_ref(item);
     }
     d.result_ref = "triage:" + scope + "/" + item;
     d.before = {{"outcome", q.col_text(4)}, {"action", q.col_text(2)}, {"category", q.col_text(3)}, {"suggestion", before_suggestion}};

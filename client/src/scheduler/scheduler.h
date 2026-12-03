@@ -56,7 +56,7 @@ struct SchedulerEnv {
     std::string owner;            // the signed-in user's name
     std::string installation_id;  // lease owner
     // A policy value by key without "policy." (nullopt: the default applies).
-    std::function<std::optional<json>(const std::string& key)> policy;
+    PolicyLookup policy;
     std::function<bool()> paused;        // Pause background work (client/desktop-host)
     std::function<int()> runtime_slots;  // the runtime's max_concurrent_runs
     // Threads and Runs.

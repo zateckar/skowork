@@ -266,34 +266,12 @@ Status Store::unqueue_source(const std::string& kind, const std::string& source_
     return s.run();
 }
 
-std::optional<std::string> Store::state(const std::string& key) {
-    const std::lock_guard lock(db_.mutex());
-    auto s = db_.prepare("SELECT value FROM agenda_state WHERE key=?1");
-    s.bind(1, key);
-    if (!s.step()) return std::nullopt;
-    return s.col_text(0);
-}
+std::optional<std::string> Store::state(const std::string& key) { return state_.find(key); }
 
-Status Store::set_state(const std::string& key, const std::string& value) {
-    const std::lock_guard lock(db_.mutex());
-    auto s = db_.prepare("INSERT OR REPLACE INTO agenda_state(key,value) VALUES(?1,?2)");
-    s.bind(1, key).bind(2, value);
-    return s.run();
-}
+Status Store::set_state(const std::string& key, const std::string& value) { return state_.put(key, value); }
 
-long long Store::counter(const std::string& key) {
-    const auto v = state(key);
-    if (!v) return 0;
-    try {
-        return std::stoll(*v);
-    } catch (...) {
-        return 0;
-    }
-}
+long long Store::counter(const std::string& key) { return state_.get_int(key); }
 
-Status Store::add_counter(const std::string& key, long long delta) {
-    const std::lock_guard lock(db_.mutex());
-    return set_state(key, std::to_string(counter(key) + delta));
-}
+Status Store::add_counter(const std::string& key, long long delta) { return state_.bump(key, delta); }
 
 }  // namespace wb::agenda

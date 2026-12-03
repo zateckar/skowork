@@ -1131,7 +1131,7 @@ std::optional<std::pair<std::string, std::string>> category_name_parts(const std
 // Suggested names, stored after their analysis's generation and policy checks: a name like an existing category is
 // dropped, facts with a dismissed name like it are left out, and a name like an open suggestion adds its facts there.
 // At most kMaxCategoryNameSuggestions open names and kMaxCategoryNameFacts facts in each; the rest is dropped.
-Status write_category_names(Database& db, const std::vector<CategoryNameProposal>& names) {
+Status write_category_names(Database& db, const std::vector<CategoryNameProposal>& names, long long now_ms) {
     std::vector<std::string> category_keys;
     {
         auto s = db.prepare("SELECT name FROM knowledge_categories");
@@ -1178,8 +1178,8 @@ Status write_category_names(Database& db, const std::vector<CategoryNameProposal
             for (const auto& o : open) ids.insert(o.first);
             if (static_cast<int>(ids.size()) >= kMaxCategoryNameSuggestions) continue;
             auto insert = db.prepare("INSERT INTO knowledge_category_names(name,name_key,proposed_key,reason,created_at) "
-                                     "VALUES(?1,?2,?2,?3,CAST(strftime('%s','now') AS INTEGER)*1000)");
-            insert.bind(1, parts->first).bind(2, key).bind(3, n.reason);
+                                     "VALUES(?1,?2,?2,?3,?4)");
+            insert.bind(1, parts->first).bind(2, key).bind(3, n.reason).bind(4, now_ms);
             if (auto s = insert.run(); !s) return s;
             id = db.last_insert_id();
             open.emplace_back(id, key);
@@ -1249,11 +1249,11 @@ Status KgStore::dismiss_category_name(long long id) {
     return db_->transaction([&]() -> Status {
         auto remember = db_->prepare(R"sql(
 INSERT OR IGNORE INTO knowledge_category_name_dismissals(fact_id,name_key,dismissed_at)
- SELECT f.fact_id,k.nk,CAST(strftime('%s','now') AS INTEGER)*1000 FROM knowledge_category_name_facts f
+ SELECT f.fact_id,k.nk,?2 FROM knowledge_category_name_facts f
  JOIN knowledge_category_names n ON n.id=f.name_id
  JOIN (SELECT id,name_key AS nk FROM knowledge_category_names UNION SELECT id,proposed_key FROM knowledge_category_names) k ON k.id=n.id
  WHERE n.id=?1)sql");
-        remember.bind(1, id);
+        remember.bind(1, id).bind(2, clock_->unix_millis());
         if (auto s = remember.run(); !s) return s;
         auto remove = db_->prepare("DELETE FROM knowledge_category_names WHERE id=?1");
         remove.bind(1, id);
@@ -1360,7 +1360,7 @@ Status KgStore::apply_analysis(const AnalysisProposals& proposals, long long exp
         }
         if (!proposals.names.empty()) {
             if (db_->user_version() < kKgCategoryNamesSchemaVersion) return make_error("schema", "Category name suggestions are not available yet.");
-            if (Status s = write_category_names(*db_, proposals.names); !s) return s;
+            if (Status s = write_category_names(*db_, proposals.names, clock_->unix_millis()); !s) return s;
         }
         if ((!consistency_checked.empty() || !cleared.empty()) && db_->user_version() < kKgConsistencySchemaVersion)
             return make_error("schema", "Consistency progress is not available yet.");
@@ -1372,10 +1372,10 @@ Status KgStore::apply_analysis(const AnalysisProposals& proposals, long long exp
         }
         if (!consistency_checked.empty()) {
             auto check = db_->prepare("INSERT OR REPLACE INTO knowledge_consistency_checks(fact_id,checked_at) "
-                                      "SELECT id,CAST(strftime('%s','now') AS INTEGER)*1000 FROM knowledge_facts WHERE id=?1");
+                                      "SELECT id,?2 FROM knowledge_facts WHERE id=?1");
             for (long long fact : consistency_checked) {
                 check.reset();
-                check.bind(1, fact);
+                check.bind(1, fact).bind(2, clock_->unix_millis());
                 if (auto recorded = check.run(); !recorded) return recorded;
             }
         }
@@ -1383,10 +1383,10 @@ Status KgStore::apply_analysis(const AnalysisProposals& proposals, long long exp
         if (!categorized.empty()) {
             if (db_->user_version() < kKgCategoryChecksSchemaVersion) return make_error("schema", "Categorization progress is not available yet.");
             auto check = db_->prepare("INSERT OR REPLACE INTO knowledge_category_checks(fact_id,checked_at) "
-                                      "SELECT id,CAST(strftime('%s','now') AS INTEGER)*1000 FROM knowledge_facts WHERE id=?1");
+                                      "SELECT id,?2 FROM knowledge_facts WHERE id=?1");
             for (long long fact : categorized) {
                 check.reset();
-                check.bind(1, fact);
+                check.bind(1, fact).bind(2, clock_->unix_millis());
                 if (auto recorded = check.run(); !recorded) return recorded;
             }
         }

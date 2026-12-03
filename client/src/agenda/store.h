@@ -10,6 +10,7 @@
 #include "base/json.h"
 #include "base/result.h"
 #include "storage/database.h"
+#include "storage/kv_state.h"
 
 namespace wb::agenda {
 
@@ -48,7 +49,7 @@ std::optional<SourceItem> source_item_from(const json& j);
 
 class Store {
 public:
-    explicit Store(Database& db) : db_(db) {}
+    explicit Store(Database& db) : db_(db), state_(db, "agenda_state") {}
 
     Status put(const Item& item);  // the item and its sources, replacing both
     std::optional<Item> get(const std::string& id);
@@ -78,6 +79,7 @@ public:
 private:
     std::vector<ItemSource> sources_of(const std::string& id);
     Database& db_;
+    KvState state_;
 };
 
 }  // namespace wb::agenda

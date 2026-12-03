@@ -118,6 +118,27 @@ TEST(Exporter, WindowAndSources) {
     EXPECT_FALSE(std::filesystem::exists(*folder / "calendar.jsonl"));
 }
 
+// Review S4: the preview is exported with the body, so a replay can use it where live triage did (empty body).
+TEST(Exporter, ExportsThePreviewForAMailWithoutBody) {
+    Rig r;
+    r.message("m1", kT0 + kHour, "f-inbox", "c1", false, "");
+    auto m = r.mail->message("m1");
+    ASSERT_TRUE(m);
+    m->preview = "Please send the budget";
+    m->change_key = "m1k2";  // a new version of the mail
+    r.mail->upsert_message(*m);
+    auto ex = r.exporter();
+    const auto req = r.request({"mail"});
+    auto folder = ex.begin(req);
+    ASSERT_TRUE(folder) << folder.error().message;
+    CancelToken cancel;
+    ASSERT_TRUE(ex.export_mail(*folder, req, cancel));
+    const auto recs = lines(*folder / "mail.jsonl");
+    ASSERT_EQ(recs.size(), 1u);
+    EXPECT_EQ(recs[0]["item"]["body"], "");
+    EXPECT_EQ(recs[0]["item"]["preview"], "Please send the budget");
+}
+
 TEST(Exporter, WithheldOnlyCounted) {
     Rig r;
     r.message("m1", kT0 + kHour);

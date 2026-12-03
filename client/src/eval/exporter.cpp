@@ -122,7 +122,7 @@ Result<ExportCounts> Exporter::export_mail(const std::filesystem::path& folder, 
         bool replied = false;
         if (const auto it = sent_at.find(m.conversation_id); it != sent_at.end() && !own.count(m.folder_id))
             for (const long long t : it->second) replied = replied || t > m.received_at;
-        const std::string ref = item_ref_mail(m.id);
+        const std::string ref = mail_ref(m.id);
         json legacy = nullptr;
         json triage = triage_of("mail", m.id);
         if (triage.is_object() && !jstr(triage, "suggestion").empty())
@@ -131,7 +131,7 @@ Result<ExportCounts> Exporter::export_mail(const std::filesystem::path& folder, 
                     {"item",
                      {{"from", person(m.from)}, {"to", people(m.to)}, {"cc", people(m.cc)}, {"received_at", m.received_at},
                       {"subject", m.subject}, {"folder", names.count(m.folder_id) ? names[m.folder_id] : std::string{}},
-                      {"conversation_id", m.conversation_id}, {"body", m.body}, {"categories", m.categories},
+                      {"conversation_id", m.conversation_id}, {"body", m.body}, {"preview", m.preview}, {"categories", m.categories},
                       {"sent_by_user", own.count(m.folder_id) > 0}, {"user_replied", replied}, {"user_replied_approximate", true}}},
                     {"skowork",
                      {{"triage", triage}, {"agenda", agenda_of("mail", m.id)},
@@ -155,8 +155,8 @@ Result<ExportCounts> Exporter::export_teams(const std::filesystem::path& folder,
         const auto conv = teams->conversation(cid);
         for (const auto& m : teams->messages(cid, r.from_ms, r.to_ms, 1'000'000)) {
             if (m.system) continue;
-            const std::string ref = item_ref_teams(cid, m.id);
-            const std::string triage_id = cid + "|" + m.id;
+            const std::string ref = teams_ref(cid, m.id);
+            const std::string triage_id = teams_item_id(cid, m.id);
             json triage = triage_of("teams", triage_id);
             json legacy = nullptr;
             if (triage.is_object() && !jstr(triage, "suggestion").empty())
@@ -167,7 +167,7 @@ Result<ExportCounts> Exporter::export_teams(const std::filesystem::path& folder,
                           {"topic", conv ? conv->topic : std::string{}}, {"parent_id", m.parent_id},
                           {"sender", {{"name", m.sender_name}, {"email", m.sender_email}}}, {"at", m.at_ms},
                           {"text", m.text}, {"mine", m.mine}, {"mentions_me", m.mentions_me}}},
-                        {"skowork", {{"triage", triage}, {"agenda", agenda_of("teams", m.id)}, {"facts", json::array()}}},
+                        {"skowork", {{"triage", triage}, {"agenda", agenda_of("teams", triage_id)}, {"facts", json::array()}}},
                         {"user", {{"decisions", decisions_of(ref)}, {"legacy", legacy}}}};
             if (Status s = out->write(rec); !s) return s.error();
             ++counts.written;
@@ -189,7 +189,7 @@ Result<ExportCounts> Exporter::export_calendar(const std::filesystem::path& fold
             ++counts.withheld;
             continue;
         }
-        const std::string ref = item_ref_calendar(e.id);
+        const std::string ref = calendar_ref(e.id);
         json rec = {{"id", ref},
                     {"item",
                      {{"subject", e.masked ? std::string{} : e.subject}, {"body", e.masked ? std::string{} : e.body},
@@ -280,7 +280,7 @@ Result<ExportCounts> Exporter::export_meetings(const std::filesystem::path& fold
         } else if (!tracks.empty()) {
             audio = "not_requested";
         }
-        json rec = {{"id", item_ref_meeting(m.id)},
+        json rec = {{"id", meeting_ref(m.id)},
                     {"item",
                      {{"title", m.title}, {"state", m.state}, {"source", m.source}, {"app", m.app},
                       {"started_at", m.started_at}, {"ended_at", m.ended_at}, {"language", m.language},
@@ -288,7 +288,7 @@ Result<ExportCounts> Exporter::export_meetings(const std::filesystem::path& fold
                       {"speakers", speakers}, {"speaker_meta", meta}, {"event", event}, {"audio", audio}}},
                     {"skowork", {{"agenda", agenda_of("meeting", m.id)},
                                  {"facts", env_.facts_of ? env_.facts_of("meetings", m.id) : json::array()}}},
-                    {"user", {{"decisions", decisions_of(item_ref_meeting(m.id))}}}};
+                    {"user", {{"decisions", decisions_of(meeting_ref(m.id))}}}};
         if (Status s = out->write(rec); !s) return s.error();
         ++counts.written;
     }

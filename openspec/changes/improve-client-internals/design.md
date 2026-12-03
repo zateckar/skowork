@@ -55,6 +55,36 @@ Alternatives considered: a typed per-method wrapper layer. That is deferred to M
 
 **D5. Tray Quit counts executing Runs.** The tray's callback had been hard-wired to 0, so the confirmation that client/desktop-host Tray Presence requires never appeared. It now uses the same count as the tray icon (`AgentService::executing_runs`). The window's own `confirm_shutdown` remains, and covers only unsaved generated state. Alternative considered: removing the tray dialog and relying on the window. Rejected, because the window may be closed while Runs are active.
 
+**D6. Foundations (review/foundations).**
+- Shared helpers replace local copies: `trim`, `hex_encode`/`hex_byte`/`hex_u64`, `random_u64`/`random_int` (CSPRNG), `iso8601_utc_ms`/`compact_utc_stamp`, `narrow_strict`.
+- RAII wrappers: `com_init`, `platform/socket.h` (`ensure_winsock`, `unique_socket`), the WinHTTP handle, `make_job`, `Sha256Hasher`.
+- `worker/protocol.h` holds the worker's resource-limit exit code, so the host and the worker share one constant.
+- Storage rejects duplicate or non-positive migration versions before opening the database. A failed bind stops its statement. `Database::in_transaction` replaces raw autocommit checks.
+- `Result`/`Status` assert on misuse.
+- Tests: `skowork_test()` lists every case as its own CTest test (discovered when CTest runs, so the build stays fast). Shared `support/temp_dir.h`, `fake_clock.h` and `files.h` replace local copies.
+- Fixed: a Remote task's `expires_at` now honours its UTC offset. Launching Chrome fails when its job limits cannot be set, instead of ignoring the failure.
+
+**D7. Agent core and tools (review/runtime).**
+- `ToolRegistry` holds `shared_ptr<const ToolDef>`. A replaced definition is freed once the work using it ends, instead of being retired forever.
+- After a hook rewrites arguments, resources and risk are derived again before policy decides (delta: agent-runtime Rewritten Arguments Are Checked Again). Rewrites stay allowed, because the hooks requirement allows them.
+- `runtime/builtin_tools.h` is the one source for the built-in tools' recovery facts. `wb_model` no longer depends on `wb_identity` (`TokenSourceAuth<Tokens>`).
+- Further runtime and tool fixes, recorded in task 4.2, as each lands.
+- Not done (A9): moving the MCP and connector policy pre-filter into the runtime. It would change server-status warnings and denial reasons for no user benefit.
+
+**D8. Domain services (review/domain).**
+- `base/json.h` holds the shared JSON readers and the one `PolicyLookup`. `base/source_ref.h` formats and splits every source reference (`mail_ref`, `teams_ref`, `split_teams_item_id`, ...).
+- `storage/kv_state` is the one key-value state store; every call takes the database lock.
+- Messaging cache writes report failures. A failure stops the catch-up, outbox flush or read update it belongs to, instead of being ignored.
+- Live triage and replay classify the same mail text (`triage::MailItem`). The export gains `preview`; older exports replay as before.
+- Daily report digest collection is portable code in `src/report`, with tests; `App::collect_digest` adapts it.
+- Fixed: knowledge decisions on a Teams day logged a date where a message id belongs, and they now log the conversation ref; Agenda decisions on Teams sources doubled the conversation id; the exporter never matched Teams Agenda items; kg.db times now come from the injected clock.
+
+**D9. Native UI (review/shell).**
+- `Shell::apply_status` is the one path for status changes, both loaded and pushed.
+- Shared building blocks: `ActionRunner`, `widgets.h`, `loading_or_error`, `Shell::confirm`, `Shell::error_text`, `ui::Lifetime`, `ui::ScopedTimer`, portable date formatting and route builders with tests. The shell test harness lives in `tests/support/shell_harness.h`.
+- Visible: `format_bytes` uses the language's units and decimal separator, so Czech shows "kB" and Knowledge sizes show one decimal place.
+- Not done: converting `KnowledgeView::ask_confirm` and `ChatsView::ask_leave` to `Shell::confirm`, because it would change their button order.
+
 ## Proposed Major Changes (not part of this change; each needs the user's approval)
 
 - **M1. Composition root split into capability modules.** Give each capability (mail, Teams, knowledge, meetings, agenda, triage, report, scheduler, tools, MCP, browser and so on) a module with `start(Deps&)`, `register_rpc`, `tick` and `stop`, in its own file. `App` keeps the modules in dependency order and stops them in reverse. This also gives one `ServiceSlot<T>` for every service read from other threads, replacing the mixed `std::atomic<T*>` "live" pointers and plain `unique_ptr`s read from pool and pipe threads (a formal data race today). The pipe starts only after wiring. Features that do not need the agent stop depending on `AgentService` creation.

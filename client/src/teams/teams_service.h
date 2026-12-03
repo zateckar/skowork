@@ -23,7 +23,7 @@
 
 namespace wb::teams {
 
-using PolicyLookup = std::function<std::optional<json>(const std::string& key)>;
+using wb::PolicyLookup;  // base/json.h
 
 struct TeamsEnv {
     Database* db = nullptr;

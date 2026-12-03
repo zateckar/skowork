@@ -122,15 +122,14 @@ Result<std::shared_ptr<WorkerHost::Worker>> WorkerHost::ensure(WorkerRole role) 
     old.reset();
 
     auto w = std::make_shared<Worker>();
-    w->job.reset(::CreateJobObjectW(nullptr, nullptr));
-    if (!w->job) return make_error("worker_start", "CreateJobObject failed: " + error_text(::GetLastError()));
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
     li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PROCESS_MEMORY |
                                           JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
     const auto ov = opt_.budget_override.find(role);
     li.ProcessMemoryLimit = static_cast<SIZE_T>(ov != opt_.budget_override.end() ? ov->second : worker_budget_bytes(role));
-    if (!::SetInformationJobObject(w->job.get(), JobObjectExtendedLimitInformation, &li, sizeof li))
-        return make_error("worker_start", "job limits: " + error_text(::GetLastError()));
+    auto job = make_job(li);
+    if (!job) return make_error("worker_start", job.error().message);
+    w->job = std::move(*job);
     if (role == WorkerRole::index || role == WorkerRole::stt) {
         // Indexing (add-knowledge-graph design D7) and transcription (add-meeting-capture design D4) are background
         // work: CPU rate control caps them at half the machine.
@@ -215,7 +214,7 @@ Result<std::shared_ptr<WorkerHost::Worker>> WorkerHost::ensure(WorkerRole role) 
             if (key == kQuitKey) return;
             if (msg == JOB_OBJECT_MSG_PROCESS_MEMORY_LIMIT || msg == JOB_OBJECT_MSG_JOB_MEMORY_LIMIT) {
                 raw->memory_exceeded = true;
-                ::TerminateProcess(raw->process.get(), kWorkerResourceLimitExit);
+                ::TerminateProcess(raw->process.get(), worker::kResourceLimitExit);
             } else if (msg == JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO) {
                 ::SetEvent(raw->drained.get());
             }
@@ -249,7 +248,7 @@ Result<json> WorkerHost::call(WorkerRole role, const std::string& method, const 
         ::WaitForSingleObject(worker->process.get(), 5000);
         ::WaitForSingleObject(worker->drained.get(), 2000);
         const DWORD code = worker->exit_code();
-        const bool over_budget = worker->memory_exceeded || code == kWorkerResourceLimitExit;
+        const bool over_budget = worker->memory_exceeded || code == worker::kResourceLimitExit;
         {
             std::shared_ptr<Worker> gone;
             const std::lock_guard lock(mx_);

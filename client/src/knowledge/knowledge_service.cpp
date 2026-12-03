@@ -1,6 +1,7 @@
 #include "knowledge/knowledge_service.h"
 #include "eval/registry.h"
 
+#include "base/source_ref.h"
 #include "base/strings.h"
 #include "platform/crypto.h"
 #include "platform/log.h"
@@ -25,12 +26,15 @@ namespace {
 
 // The decision log's item reference for a knowledge item (client/evaluation; add-evaluation-export design D8).
 std::string eval_item_ref(const std::string& source, const std::string& ext_id) {
-    if (source == "mail") return eval::item_ref_mail(ext_id);
-    if (source == "calendar") return eval::item_ref_calendar(ext_id);
-    if (source == "meetings") return eval::item_ref_meeting(ext_id);
+    if (source == "mail") return mail_ref(ext_id);
+    if (source == "calendar") return calendar_ref(ext_id);
+    if (source == "meetings") return meeting_ref(ext_id);
+    // A Teams knowledge item is one day of a conversation ("<conversation>|<YYYY-MM-DD>", TeamsService::day_id), not a
+    // message: its reference is the conversation, the same "teams:<conversation>" the item cites. A date is never a
+    // message id.
     if (source == "teams") {
-        const auto bar = ext_id.find('|');
-        return eval::item_ref_teams(ext_id.substr(0, bar), bar == std::string::npos ? std::string{} : ext_id.substr(bar + 1));
+        const auto id = split_teams_item_id(ext_id);
+        return teams_ref(id ? id->conversation : ext_id);
     }
     return source + ":" + ext_id;
 }
@@ -240,7 +244,9 @@ KnowledgeConfig KnowledgeConfig::from(const PolicyLookup& p) {
     return c;
 }
 
-KnowledgeService::KnowledgeService(KnowledgeEnv env, std::unique_ptr<KgStore> store) : env_(std::move(env)), store_(std::move(store)) {}
+KnowledgeService::KnowledgeService(KnowledgeEnv env, std::unique_ptr<KgStore> store) : env_(std::move(env)), store_(std::move(store)) {
+    if (store_ && env_.clock) store_->set_clock(*env_.clock);
+}
 
 KnowledgeService::~KnowledgeService() { stop(); }
 

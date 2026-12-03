@@ -101,11 +101,4 @@ int DecisionLog::prune(long long now_ms) {
     return db_.changes();
 }
 
-std::string item_ref_mail(const std::string& id) { return "mail:" + id; }
-std::string item_ref_teams(const std::string& conversation, const std::string& message) {
-    return "teams:" + conversation + "/" + message;
-}
-std::string item_ref_calendar(const std::string& id) { return "calendar:" + id; }
-std::string item_ref_meeting(const std::string& id) { return "meeting:" + id; }
-
 }  // namespace wb::eval

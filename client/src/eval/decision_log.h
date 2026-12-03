@@ -5,6 +5,7 @@
 
 #include "base/json.h"
 #include "base/result.h"
+#include "base/source_ref.h"  // item_ref: mail_ref, teams_ref, calendar_ref, meeting_ref
 
 #include <string>
 #include <vector>
@@ -42,10 +43,5 @@ public:
 private:
     Database& db_;
 };
-
-std::string item_ref_mail(const std::string& id);
-std::string item_ref_teams(const std::string& conversation, const std::string& message);
-std::string item_ref_calendar(const std::string& id);
-std::string item_ref_meeting(const std::string& id);
 
 }  // namespace wb::eval

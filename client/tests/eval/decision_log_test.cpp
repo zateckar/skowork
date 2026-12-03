@@ -115,11 +115,26 @@ TEST(DecisionLog, ForgetDuringQuery) {
     EXPECT_EQ(second[0].item_ref, "mail:m2");
 }
 
+// Item references are the cited-source references of base/source_ref.h, and parse back to what they name.
 TEST(DecisionLog, ItemRefs) {
-    EXPECT_EQ(eval::item_ref_mail("m1"), "mail:m1");
-    EXPECT_EQ(eval::item_ref_teams("c1", "x"), "teams:c1/x");
-    EXPECT_EQ(eval::item_ref_calendar("e1"), "calendar:e1");
-    EXPECT_EQ(eval::item_ref_meeting("mtg"), "meeting:mtg");
+    EXPECT_EQ(mail_ref("m1"), "mail:m1");
+    EXPECT_EQ(teams_ref("c1", "x"), "teams:c1/x");
+    EXPECT_EQ(teams_ref("c1"), "teams:c1");
+    EXPECT_EQ(calendar_ref("e1"), "calendar:e1");
+    EXPECT_EQ(meeting_ref("mtg"), "meeting:mtg");
+    const auto r = parse_source_ref(teams_ref("19:abc@thread.v2", "1764500000000"));
+    EXPECT_EQ(r.kind, SourceRef::Kind::teams);
+    EXPECT_EQ(r.id, "19:abc@thread.v2");
+    EXPECT_EQ(r.message, "1764500000000");
+}
+
+TEST(DecisionLog, TeamsItemIdsSplitAtTheLastBar) {
+    const auto id = split_teams_item_id(teams_item_id("19:abc@thread.v2", "1764500000000"));
+    ASSERT_TRUE(id.has_value());
+    EXPECT_EQ(id->conversation, "19:abc@thread.v2");
+    EXPECT_EQ(id->part, "1764500000000");
+    EXPECT_EQ(split_teams_item_id("a|b|c")->conversation, "a|b");
+    EXPECT_FALSE(split_teams_item_id("no-bar").has_value());
 }
 
 // Review minor 10: an Agenda decision is forgotten with any of its item's sources, not only the first.

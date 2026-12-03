@@ -37,7 +37,7 @@ struct Config {
     std::map<std::string, std::string> notice_text;  // language -> text; built-in cs, de, en filled in
 };
 
-using PolicyLookup = std::function<std::optional<json>(const std::string& key)>;
+using wb::PolicyLookup;  // base/json.h
 // Reads policy.meeting_capture.*; a malformed value fails ("policy") and capture stays off.
 Result<Config> parse_config(const PolicyLookup& policy);
 std::optional<AppEntry> parse_app_entry(const std::string& entry);

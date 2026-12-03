@@ -51,8 +51,13 @@ struct DigestAgenda {
     bool overdue = false, is_new = false, prepared = false;
 };
 // A triage result (improve-triage-results D3): an information item since the last report, or an open action item.
+// scope and item_id name the source item (triage marks the information items a report included); not rendered.
 struct DigestTriage {
-    std::string title, from, at, reason, category, thread_id;
+    std::string title, from, at, reason, category, thread_id, scope, item_id;
+};
+// What triage hands the report: information items since the last report and the open action items.
+struct TriageDigest {
+    std::vector<DigestTriage> info, action;
 };
 struct Digest {
     std::string date, since;  // the report's local date, and the previous report's time (ISO) or empty

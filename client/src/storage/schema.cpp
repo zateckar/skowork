@@ -1,11 +1,12 @@
 // app.db schema. Migrations are append-only: never edit a released migration, add a new version instead.
-// Version ranges per roadmap change keep merges simple: 1-99 client-foundation, 100-199 agent-runtime,
-// 200-299 policy-and-sandbox, 300-399 work-inbox, 400-499 core-tools-and-mcp, 500-599 browser-use,
-// 600-699 telemetry, 700-799 computer-use, 800-899 skills, 900-999 scheduler, 1000-1099 mail-calendar,
-// 1100-1199 knowledge (app.db side), 1200-1299 meeting-capture, 1300-1399 skills additions made after them, 1400-1499 user-messaging,
-// 1500-1599 fix-long-thread-model-calls, 1600-1699 agent-created-skills, 1700-1799 improve-meeting-capture-quality,
-// 1800-1899 improve-skowork-and-knowledge-control, 1900-1999 agenda, 2000-2099 proactive durable work,
-// 2100-2199 meeting transcription progress and language, 2800-2899 evaluation export.
+// Versions only need to grow; each migration's comment names the change that added it. Early changes took a range
+// (1-99 client-foundation, 100-199 agent-runtime, 200-299 policy-and-sandbox, 300-399 work-inbox, 900-999 scheduler);
+// since then each change takes the next free hundred: 1100-1199 mail-calendar (mail and calendar copy; kg.db has its
+// own migrations), 1200 meeting-capture, 1300 skills, 1400-1499 user-messaging, 1500 fix-long-thread-model-calls,
+// 1600 agent-created-skills, 1700 improve-meeting-capture-quality, 1800 improve-skowork-and-knowledge-control,
+// 1900 agenda, 2000-2001 proactive durable work and event-triage, 2100 meeting transcription progress and language,
+// 2200 seen file content, 2300 teams-chats, 2400 teams triage, 2500 full-text keys, 2600-2700 triage results,
+// 2800-2899 evaluation export, 2900 close-replied-work.
 #include "storage/app_store.h"
 
 namespace wb {

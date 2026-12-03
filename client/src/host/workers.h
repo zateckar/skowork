@@ -6,6 +6,7 @@
 
 #include "base/json.h"
 #include "base/result.h"
+#include "worker/protocol.h"
 
 #include <array>
 #include <cstdint>
@@ -29,7 +30,6 @@ std::optional<WorkerRole> parse_worker_role(std::string_view name);
 std::uint64_t worker_budget_bytes(WorkerRole r);  // 2 GB, 512 MB, 1 GB
 
 inline constexpr unsigned kWorkerIdleExitSeconds = 60;
-inline constexpr unsigned long kWorkerResourceLimitExit = 0xE0000001;
 
 class WorkerHost {
 public:

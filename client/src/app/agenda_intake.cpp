@@ -1,6 +1,7 @@
 #include "app/agenda_intake.h"
 #include "app/agenda_reply.h"
 
+#include "base/source_ref.h"
 #include "base/strings.h"
 #include "base/time.h"
 
@@ -16,7 +17,7 @@ agenda::SourceItem agenda_teams_item(const teams::StoredTeamsMessage& m, const t
         if (p.id != m.id && p.at_ms <= m.at_ms) context += who(p) + ": " + p.text + "\n";
     agenda::SourceItem s;
     s.kind = "teams";
-    s.id = m.conversation_id + "|" + m.id;
+    s.id = teams_item_id(m.conversation_id, m.id);
     s.conversation = m.conversation_id;
     s.title = conversation_name;
     s.text = utf8_truncate((context.empty() ? std::string{} : "Earlier in this conversation:\n" + context + "\nNew message:\n") + who(m) + ": " + m.text,

@@ -5,6 +5,7 @@
 #include "base/url.h"
 #include "platform/crypto.h"
 #include "platform/log.h"
+#include "storage/kv_state.h"
 
 #include <algorithm>
 #include <map>
@@ -44,20 +45,30 @@ void MessagingService::notify(const std::string& chat) {
 // ---- the cache -------------------------------------------------------------------------------------------------------
 
 std::string MessagingService::state(const std::string& key, const std::string& fallback) {
-    auto st = db_.prepare("SELECT value FROM msg_state WHERE key = ?");
-    st.bind(1, key);
-    return st.step() ? st.col_text(0) : fallback;
+    return KvState(db_, "msg_state").get(key, fallback);
 }
 
-void MessagingService::set_state(const std::string& key, const std::string& value) {
-    auto st = db_.prepare("INSERT INTO msg_state(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
-    st.bind(1, key).bind(2, value);
-    (void)st.run();
+Status MessagingService::set_state(const std::string& key, const std::string& value) {
+    return checked(KvState(db_, "msg_state").put(key, value), "state");
 }
 
-void MessagingService::store_chat(const json& view) {
+Status MessagingService::checked(Status s, const char* what) {
+    if (s) return s;
+    const std::string text = std::string(what) + ": " + s.error().message;
+    log::warn(kLog, "a cache write failed: " + text);
+    const std::lock_guard lock(error_mx_);
+    storage_error_ = text;
+    return s;
+}
+
+std::string MessagingService::last_storage_error() {
+    const std::lock_guard lock(error_mx_);
+    return storage_error_;
+}
+
+Status MessagingService::store_chat(const json& view) {
     const std::string id = jstr(view, "id");
-    if (id.empty()) return;
+    if (id.empty()) return {};
     json data = view;
     const std::lock_guard lock(db_.mutex());
     // A read position not yet sent keeps the local one.
@@ -74,12 +85,12 @@ void MessagingService::store_chat(const json& view) {
     auto st = db_.prepare("INSERT INTO msg_chats(id, data, last_at, read_dirty) VALUES(?, ?, ?, ?) "
                           "ON CONFLICT(id) DO UPDATE SET data = excluded.data, last_at = excluded.last_at");
     st.bind(1, id).bind(2, data.dump()).bind(3, at).bind(4, dirty ? 1 : 0);
-    (void)st.run();
+    return checked(st.run(), "chat");
 }
 
-void MessagingService::store_message(const json& m) {
+Status MessagingService::store_message(const json& m) {
     const std::string chat = jstr(m, "chat"), id = jstr(m, "id");
-    if (chat.empty() || id.empty()) return;
+    if (chat.empty() || id.empty()) return {};
     const std::lock_guard lock(db_.mutex());
     // A queued message the control plane accepted stops being pending; a message seen twice is stored once.
     auto st = db_.prepare("INSERT INTO msg_messages(chat, id, seq, sender, sender_name, text, at, pending, queued_at, error) "
@@ -87,13 +98,13 @@ void MessagingService::store_message(const json& m) {
                           "sender = excluded.sender, sender_name = excluded.sender_name, at = excluded.at, pending = 0, error = ''");
     st.bind(1, chat).bind(2, id).bind(3, jint(m, "seq")).bind(4, jstr(m, "sender")).bind(5, jstr(m, "sender_name"))
         .bind(6, jstr(m, "text")).bind(7, jstr(m, "at"));
-    (void)st.run();
+    if (Status s = checked(st.run(), "message"); !s) return s;
     // The Chat's newest message and sequence number.
     auto cur = db_.prepare("SELECT data FROM msg_chats WHERE id = ?");
     cur.bind(1, chat);
-    if (!cur.step()) return;
+    if (!cur.step()) return {};
     auto data = parse_json(cur.col_text(0));
-    if (!data) return;
+    if (!data) return {};
     const long long seq = jint(m, "seq");
     if (seq >= jint(*data, "last_seq")) {
         (*data)["last_seq"] = seq;
@@ -103,14 +114,15 @@ void MessagingService::store_message(const json& m) {
         if (mine) (*data)["read_seq"] = std::max(jint(*data, "read_seq"), seq);
         auto up = db_.prepare("UPDATE msg_chats SET data = ?, last_at = ? WHERE id = ?");
         up.bind(1, data->dump()).bind(2, jstr(m, "at")).bind(3, chat);
-        (void)up.run();
+        if (Status s = checked(up.run(), "chat"); !s) return s;
         // A colleague's new message brings an archived Chat back to its folder or the Inbox (add-chats-in-inbox D1).
         if (!mine) {
             auto un = db_.prepare("UPDATE chat_inbox SET archived = 0 WHERE chat_id = ?");
             un.bind(1, chat);
-            (void)un.run();
+            return checked(un.run(), "inbox entry");
         }
     }
+    return {};
 }
 
 // The Inbox entries of the Chats (client/work-inbox Chat Entries; add-chats-in-inbox design D1): what each entry shows,
@@ -143,7 +155,7 @@ void MessagingService::refresh_inbox() {
                               "ON CONFLICT(chat_id) DO UPDATE SET kind = excluded.kind, title = excluded.title, preview = excluded.preview, "
                               "presence = excluded.presence, last_activity = excluded.last_activity, unread = excluded.unread");
         st.bind(1, id).bind(2, team ? "team" : "direct").bind(3, title).bind(4, preview).bind(5, presence).bind(6, at).bind(7, jint(c, "unread"));
-        (void)st.run();
+        (void)checked(st.run(), "inbox entry");
     }
     std::vector<std::string> gone;
     {
@@ -154,7 +166,7 @@ void MessagingService::refresh_inbox() {
     for (const auto& id : gone) {
         auto st = db_.prepare("DELETE FROM chat_inbox WHERE chat_id = ?");
         st.bind(1, id);
-        (void)st.run();
+        (void)checked(st.run(), "inbox entry");
     }
 }
 
@@ -163,7 +175,7 @@ void MessagingService::remove_chat(const std::string& id) {
     for (const char* sql : {"DELETE FROM msg_messages WHERE chat = ?", "DELETE FROM msg_chats WHERE id = ?"}) {
         auto st = db_.prepare(sql);
         st.bind(1, id);
-        (void)st.run();
+        (void)checked(st.run(), "removed chat");
     }
 }
 
@@ -172,7 +184,7 @@ void MessagingService::trim_cache(const std::string& chat) {
     auto st = db_.prepare("DELETE FROM msg_messages WHERE chat = ? AND pending = 0 AND seq <= "
                           "(SELECT seq FROM msg_messages WHERE chat = ? AND pending = 0 ORDER BY seq DESC LIMIT 1 OFFSET ?)");
     st.bind(1, chat).bind(2, chat).bind(3, kKeptPerChat);
-    (void)st.run();
+    (void)checked(st.run(), "cache trim");
 }
 
 long long MessagingService::newest_seq(const std::string& chat) {
@@ -275,7 +287,7 @@ Status MessagingService::fetch_after(const std::string& chat, long long after) {
         if (!r) return r.error();
         const json list = r->value("messages", json::array());
         for (const auto& m : list) {
-            store_message(m);
+            if (Status s = store_message(m); !s) return s;
             after = std::max(after, jint(m, "seq"));
         }
         if (list.size() < 500) break;
@@ -293,7 +305,7 @@ Status MessagingService::sync() {
     for (const auto& c : r->value("chats", json::array())) {
         const std::string id = jstr(c, "id");
         listed.insert(id);
-        store_chat(c);
+        if (Status s = store_chat(c); !s) return s;
         const long long have = newest_seq(id), last = jint(c, "last_seq");
         // A Chat seen for the first time loads its last kKeptPerChat messages only.
         if (last > have)
@@ -338,11 +350,13 @@ Status MessagingService::flush_outbox() {
             log::warn(kLog, "a queued message was refused: " + r.error().code);
             auto up = db_.prepare("UPDATE msg_messages SET error = ? WHERE chat = ? AND id = ?");
             up.bind(1, r.error().message.empty() ? r.error().code : r.error().message).bind(2, chat).bind(3, id);
-            (void)up.run();
+            // Unmarked, the refused message would be tried again at once: stop until the next attempt.
+            if (Status s = checked(up.run(), "refused message"); !s) return s;
             notify(chat);
             continue;
         }
-        store_message(*r);
+        // Not stored, it stays pending and is sent again later; the control plane keeps one copy per id.
+        if (Status s = store_message(*r); !s) return s;
         notify(chat);
     }
 }
@@ -360,7 +374,7 @@ void MessagingService::flush_reads() {
         if (!r && transient(r.error())) return;
         auto st = db_.prepare("UPDATE msg_chats SET read_dirty = 0 WHERE id = ?");
         st.bind(1, id);
-        (void)st.run();
+        (void)checked(st.run(), "read position");
     }
 }
 
@@ -424,7 +438,7 @@ void MessagingService::on_push(const std::string& type, const json& payload) {
             return;
         }
         const long long have = newest_seq(chat);
-        store_message(msg);
+        (void)store_message(msg);
         // A gap (a push that never came): fetch what is missing.
         if (have > 0 && jint(msg, "seq") > have + 1 && connected()) {
             const std::lock_guard lock(sync_mx_);
@@ -460,7 +474,7 @@ void MessagingService::on_push(const std::string& type, const json& payload) {
                 changed = true;
                 auto up = db_.prepare("UPDATE msg_chats SET data = ? WHERE id = ?");
                 up.bind(1, d.dump()).bind(2, id);
-                (void)up.run();
+                (void)checked(up.run(), "presence");
             }
         }
         if (changed) notify();
@@ -488,7 +502,7 @@ Status MessagingService::open(const std::string& chat) {
                 (*d)["read_seq"] = last;
                 auto up = db_.prepare("UPDATE msg_chats SET data = ?, read_dirty = 1 WHERE id = ?");
                 up.bind(1, d->dump()).bind(2, chat);
-                (void)up.run();
+                if (Status s = checked(up.run(), "read position"); !s) return s;
             }
     }
     if (connected() && enabled()) flush_reads();
@@ -540,7 +554,7 @@ Result<json> MessagingService::create_direct(const std::string& user) {
     if (!enabled()) return make_error("MESSAGING_OFF", "Messaging is turned off by your organisation's policy.");
     auto r = env_.api("POST", "chats", {{"kind", "direct"}, {"user", trim(user)}}, false);
     if (!r) return r;
-    store_chat(*r);
+    if (!store_chat(*r)) return *r;  // not cached (logged): the control plane's view
     {
         const std::lock_guard lock(sync_mx_);
         (void)fetch_after(jstr(*r, "id"), newest_seq(jstr(*r, "id")));
@@ -553,7 +567,7 @@ Result<json> MessagingService::create_team(const std::string& name, const std::v
     if (!enabled()) return make_error("MESSAGING_OFF", "Messaging is turned off by your organisation's policy.");
     auto r = env_.api("POST", "chats", {{"kind", "team"}, {"name", trim(name)}, {"members", members}}, false);
     if (!r) return r;
-    store_chat(*r);
+    if (!store_chat(*r)) return *r;  // not cached (logged): the control plane's view
     notify(jstr(*r, "id"));
     return chat(jstr(*r, "id"));
 }
@@ -561,7 +575,7 @@ Result<json> MessagingService::create_team(const std::string& name, const std::v
 Result<json> MessagingService::rename(const std::string& id, const std::string& name) {
     auto r = env_.api("PATCH", "chats/" + url_encode(id), {{"name", trim(name)}}, false);
     if (!r) return r;
-    store_chat(*r);
+    if (!store_chat(*r)) return *r;  // not cached (logged): the control plane's view
     notify(id);
     return chat(id);
 }
@@ -569,7 +583,7 @@ Result<json> MessagingService::rename(const std::string& id, const std::string& 
 Result<json> MessagingService::add_members(const std::string& id, const std::vector<std::string>& users) {
     auto r = env_.api("POST", "chats/" + url_encode(id) + "/members", {{"users", users}}, false);
     if (!r) return r;
-    store_chat(*r);
+    if (!store_chat(*r)) return *r;  // not cached (logged): the control plane's view
     notify(id);
     return chat(id);
 }
@@ -583,7 +597,7 @@ Status MessagingService::leave(const std::string& id) {
 }
 
 Status MessagingService::set_busy(bool on) {
-    set_state("busy", on ? "1" : "0");
+    if (Status s = set_state("busy", on ? "1" : "0"); !s) return s;
     if (connected() && enabled())
         if (auto r = env_.api("PUT", "presence", {{"busy", on}}, false); !r) return r.error();
     notify();

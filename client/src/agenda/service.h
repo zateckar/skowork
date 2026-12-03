@@ -26,7 +26,7 @@ struct Preparation {
 
 struct Env {
     // A policy value by dotted key ("agenda.mode"); empty when unset (the client defaults apply).
-    std::function<std::optional<json>(const std::string&)> policy;
+    PolicyLookup policy;
     model::IChatModel* model = nullptr;
     std::function<long long()> now;                  // Unix milliseconds
     std::function<int(long long)> tz_offset_min;     // local offset from UTC at that moment

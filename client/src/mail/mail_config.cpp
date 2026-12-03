@@ -26,12 +26,8 @@ bool boolean(const PolicyLookup& p, const std::string& key, bool fallback) {
 }
 
 std::vector<std::string> list(const PolicyLookup& p, const std::string& key) {
-    std::vector<std::string> out;
     const auto v = p ? p(key) : std::nullopt;
-    if (v && v->is_array())
-        for (const auto& x : *v)
-            if (x.is_string()) out.push_back(x.get<std::string>());
-    return out;
+    return v ? json_strings(*v) : std::vector<std::string>{};
 }
 
 bool loopback_host(const std::string& host) {
