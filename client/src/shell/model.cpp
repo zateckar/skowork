@@ -3,70 +3,20 @@
 #include <algorithm>
 #include <cctype>
 
+#include "base/time.h"
+
 namespace wb::shell {
 
 namespace {
-
-// Days since 1970-01-01 of a civil date (proleptic Gregorian).
-long long days_from_civil(long long y, unsigned m, unsigned d) {
-    y -= m <= 2;
-    const long long era = (y >= 0 ? y : y - 399) / 400;
-    const auto yoe = static_cast<unsigned>(y - era * 400);
-    const unsigned doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
-    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + static_cast<long long>(doe) - 719468;
-}
-
-bool digits(std::string_view s, size_t pos, size_t n, int& out) {
-    if (pos + n > s.size()) return false;
-    int v = 0;
-    for (size_t i = pos; i < pos + n; ++i) {
-        if (!std::isdigit(static_cast<unsigned char>(s[i]))) return false;
-        v = v * 10 + (s[i] - '0');
-    }
-    out = v;
-    return true;
-}
 
 std::string s(const json& j, const char* k) { return jstr(j, k); }
 
 }  // namespace
 
 std::optional<long long> iso_millis(std::string_view t) {
-    int y = 0, mo = 0, d = 0, h = 0, mi = 0, se = 0;
-    if (!digits(t, 0, 4, y) || t.size() < 19 || t[4] != '-' || !digits(t, 5, 2, mo) || t[7] != '-' || !digits(t, 8, 2, d) ||
-        (t[10] != 'T' && t[10] != ' ') || !digits(t, 11, 2, h) || t[13] != ':' || !digits(t, 14, 2, mi) || t[16] != ':' ||
-        !digits(t, 17, 2, se))
-        return std::nullopt;
-    if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 60) return std::nullopt;
-    size_t i = 19;
-    long long ms = 0;
-    if (i < t.size() && t[i] == '.') {
-        ++i;
-        long long scale = 100;
-        while (i < t.size() && std::isdigit(static_cast<unsigned char>(t[i]))) {
-            ms += (t[i] - '0') * scale;
-            scale /= 10;
-            ++i;
-        }
-    }
-    long long offset_min = 0;
-    if (i < t.size()) {
-        if (t[i] == 'Z' || t[i] == 'z') {
-            ++i;
-        } else if (t[i] == '+' || t[i] == '-') {
-            int oh = 0, om = 0;
-            if (!digits(t, i + 1, 2, oh)) return std::nullopt;
-            size_t j = i + 3;
-            if (j < t.size() && t[j] == ':') ++j;
-            if (!digits(t, j, 2, om)) return std::nullopt;
-            offset_min = (oh * 60 + om) * (t[i] == '-' ? -1 : 1);
-            i = j + 2;
-        }
-    }
-    if (i != t.size()) return std::nullopt;
-    const long long days = days_from_civil(y, static_cast<unsigned>(mo), static_cast<unsigned>(d));
-    return ((days * 24 + h) * 60 + mi - offset_min) * 60000LL + se * 1000LL + ms;
+    // A moment to the second: a plain date ("2026-11-26") or a time without seconds is not one here.
+    if (t.size() < 19 || (t[10] != 'T' && t[10] != ' ') || t[16] != ':') return std::nullopt;
+    return parse_iso8601_ms(t);
 }
 
 ThreadEntry entry_from(const json& j) {

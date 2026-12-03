@@ -186,17 +186,17 @@ void Shell::open_palette() {
     auto command = [&](const char* key, const char* keys, std::function<void()> run) {
         items.push_back({t(key), keys ? ui::to_utf16(keys) : std::u16string(), true, std::move(run)});
     };
-    command("shortcuts.commands.new_thread", "Ctrl+N", [this] { navigate("#/threads/new"); });
+    command("shortcuts.commands.new_thread", "Ctrl+N", [this] { navigate(new_thread_hash()); });
     command("shortcuts.commands.search", "Ctrl+F", [this] { open_search(); });
     command("shortcuts.commands.toggle_rail", "Ctrl+B", [this] { toggle_rail(); });
-    command("shortcuts.commands.settings", "Ctrl+,", [this] { navigate("#/settings"); });
+    command("shortcuts.commands.settings", "Ctrl+,", [this] { navigate(settings_hash()); });
     command("shortcuts.commands.help", "Ctrl+/", [this] { show_shortcuts(); });
     for (const char* view : {"unread", "action", "running", "all", "archive"})
         command((std::string("views.") + view).c_str(), nullptr, [this, v = std::string(view)] { navigate(view_hash(v)); });
     if (const json* ag = jobj(status(), "agenda"); ag && jbool(*ag, "available") && jbool(*ag, "enabled"))
-        command("views.agenda", nullptr, [this] { navigate("#/agenda"); });
+        command("views.agenda", nullptr, [this] { navigate(page_hash(RouteName::agenda)); });
     if (const json* cal = jobj(status(), "calendar"); cal && jbool(*cal, "available"))
-        command("views.calendar", nullptr, [this] { navigate("#/calendar"); });
+        command("views.calendar", nullptr, [this] { navigate(page_hash(RouteName::calendar)); });
     for (const char* page : {"knowledge", "apps", "status", "about"})
         command((std::string("nav.") + page).c_str(), nullptr, [this, p = std::string(page)] { navigate("#/" + p); });
     for (const ThreadEntry& e : entries_) {

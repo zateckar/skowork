@@ -749,14 +749,7 @@ void FeedView::update() {
         return (it.type == ItemType::speed && it.speed && (it.speed->waiting_ms >= 0 || it.speed->approximate)) ||
                it.elapsed_ms >= 0;
     });
-    if (ticking && !speed_timer_) {
-        std::weak_ptr<int> alive = alive_;
-        speed_timer_ = shell_.window().set_timer(1000, [this, alive] {
-            if (!alive.lock()) return;
-            speed_timer_ = 0;  // one-shot
-            update();
-        });
-    }
+    if (ticking && !speed_timer_.pending()) speed_timer_.start(1000, [this] { update(); });
     // Keyed reconciliation (Live Feed Updates): an element is kept while its key and content signature stay the same,
     // wherever it sits. A change rebuilds only its own item, so other messages keep their text layout, selection and
     // reading position. Streaming text updates in place.
@@ -827,12 +820,8 @@ void FeedView::jump() {
     highlighted_ = key;
     box->border = Paint::accent;
     box->invalidate();
-    std::weak_ptr<int> alive = alive_;
     // After the layout pass that places the new items (timer messages come after posted ones).
-    if (jump_timer_) shell_.window().cancel_timer(jump_timer_);
-    jump_timer_ = shell_.window().set_timer(1, [this, alive, key, find] {
-        if (!alive.lock()) return;
-        jump_timer_ = 0;
+    jump_timer_.start(1, [this, key, find] {
         Node* n = find(key);
         ui::Tree* t = Node::tree();
         if (!n || !t) return;
@@ -840,10 +829,7 @@ void FeedView::jump() {
         t->scroll_to(*this, y);
         invalidate();
     });
-    if (highlight_timer_) shell_.window().cancel_timer(highlight_timer_);
-    highlight_timer_ = shell_.window().set_timer(kHighlightMs, [this, alive, key, find] {
-        if (!alive.lock()) return;
-        highlight_timer_ = 0;
+    highlight_timer_.start(kHighlightMs, [this, key, find] {
         if (highlighted_ != key) return;
         highlighted_.clear();
         if (ui::Box* b = bubble(find(key))) {
@@ -1067,9 +1053,9 @@ std::unique_ptr<Node> FeedView::build(const FeedItem& it, Slot& slot) {
         // "Thinking · 8 s" while it streams, "Thought for 8 s" once stored with its duration (Streaming Thread Feed).
         std::u16string title = shell_.t(it.streaming ? "feed.thinking" : "feed.reasoning");
         if (it.streaming && it.elapsed_ms >= 1000)
-            title = shell_.t("feed.thinking_for", {{"time", ui::to_utf16(format_elapsed(it.elapsed_ms))}});
+            title = shell_.t("feed.thinking_for", {{"time", format_elapsed(it.elapsed_ms, shell_.ui().strings)}});
         else if (!it.streaming && it.duration_ms >= 1000)
-            title = shell_.t("feed.thought_for", {{"time", ui::to_utf16(format_elapsed(it.duration_ms))}});
+            title = shell_.t("feed.thought_for", {{"time", format_elapsed(it.duration_ms, shell_.ui().strings)}});
         auto card = std::make_unique<ui::Card>(u, id_of("reasoning-", it.key), title, true, expanded_.contains(key));
         card->background = Paint::none;
         card->on_expand = [this, key](bool on) {
@@ -1105,7 +1091,7 @@ std::unique_ptr<Node> FeedView::build(const FeedItem& it, Slot& slot) {
                                               id_of("tool-edited-", it.key));
         // How long the call took, or has been running (Streaming Thread Feed).
         const long long took = it.result ? it.duration_ms : it.elapsed_ms;
-        const std::u16string time = took >= 0 ? ui::to_utf16(format_call_time(took, shell_.decimal())) : std::u16string();
+        const std::u16string time = took >= 0 ? format_call_time(took, shell_.ui().strings, shell_.decimal()) : std::u16string();
         if (!time.empty()) {
             auto* tl = card->header().emplace<ui::Label>(u, time, TextStyle::caption, Paint::text_secondary, false, id_of("tool-time-", it.key));
             tl->role = ui::Role::none;

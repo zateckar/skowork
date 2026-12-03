@@ -13,8 +13,6 @@ using ui::TextStyle;
 
 namespace {
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 // A timestamp in the window's language and local time: the time today, the date and time otherwise (improve-threads-
 // calendar-agenda: Plain Information).
 std::u16string sync_time(Shell& shell, const std::string& iso) {
@@ -33,9 +31,7 @@ std::string joined(const json* list) {
 }  // namespace
 
 void PagePane::load_mail() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("mail.status", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("mail.status", json::object(), guard([this](Result<json> res) {
         if (res) {
             mail_ = *res;
             errors_.erase("mail");
@@ -43,7 +39,7 @@ void PagePane::load_mail() {
             errors_["mail"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::mail_changed() {
@@ -54,8 +50,7 @@ void PagePane::mail_changed() {
 void PagePane::build_mail(Node& c) {
     text(c, shell_.t("settings.mail.body"), Paint::text_secondary);
     if (!mail_.is_object()) {
-        if (!errors_.contains("mail")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "mail");
+        loading_or_error(c, "mail");
         return;
     }
     // OAuth Configuration Missing, and policy this build does not accept.
@@ -99,14 +94,14 @@ void PagePane::build_mail(Node& c) {
     if (state == "disconnected" || state == "interaction_required") {
         button(*actions, "settings-mail-connect", shell_.t("settings.mail.connect"), [this] {
             act("mail", "mail.connect", json::object(), [this](const json&) { shell_.announce(shell_.t("settings.mail.connect_started")); });
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
     } else if (state == "connecting") {
         text(*actions, shell_.t("settings.mail.connecting"), Paint::text_secondary, "settings-mail-connecting");
     }
     if (state == "connected") {
         button(*actions, "settings-mail-sync", shell_.t("settings.mail.sync_now"), [this] {
             act("mail", "mail.sync_now", json::object(), [this](const json&) { shell_.announce(shell_.t("settings.mail.sync_started")); });
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
     }
     if (state == "connected" || state == "interaction_required") {
         button(*actions, "settings-mail-disconnect", shell_.t("settings.mail.disconnect"), [this] {
@@ -114,7 +109,7 @@ void PagePane::build_mail(Node& c) {
                 shell_.announce(shell_.t("settings.mail.disconnected"));
                 load_mail();
             });
-        }, ui::Button::Kind::subtle)->enabled = busy_.empty();
+        }, ui::Button::Kind::subtle)->enabled = !actions_.busy();
     }
 
     // The local copy.
@@ -169,7 +164,7 @@ void PagePane::build_mail(Node& c) {
                 act("mail", "mail.exclusions.remove", {{"kind", kind}, {"value", value}}, [this](const json&) { load_mail(); });
             }, ui::Button::Kind::subtle);
             rm->name = shell_.t("settings.mail.remove_named", {{"name", what}});
-            rm->enabled = busy_.empty();
+            rm->enabled = !actions_.busy();
         }
     }
     if (!any) text(*list, shell_.t("settings.mail.no_exclusions"), Paint::text_secondary, "settings-mail-no-exclusions");
@@ -189,7 +184,7 @@ void PagePane::build_mail(Node& c) {
                 mail_exclusion_.clear();
                 load_mail();
             });
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
     }
     error_line(c, "mail");
 }

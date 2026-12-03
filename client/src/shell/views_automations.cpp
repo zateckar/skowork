@@ -3,6 +3,7 @@
 // (automations.list, .get, .save, .delete, .run_now).
 #include "shell/format.h"
 #include "shell/shell.h"
+#include "shell/widgets.h"
 #include "ui/text16.h"
 #include "ui/textfield.h"
 
@@ -14,8 +15,6 @@ using ui::Sizing;
 using ui::TextStyle;
 
 namespace {
-
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
 
 std::u16string label_or(Shell& s, const std::string& key, const std::string& raw) {
     return s.ui().strings.has(key) ? s.t(key) : u16(raw);
@@ -45,12 +44,12 @@ std::u16string conditions_text(Shell& s, const json& t) {
 }
 
 // The technical form of a schedule, for the tooltip.
-std::u16string conditions_detail(const json& t) {
+std::u16string conditions_detail(Shell& s, const json& t) {
     const json c = t.contains("conditions") ? t["conditions"] : json::object();
     if (jstr(t, "kind") != "schedule") return {};
     const std::string zone = jstr(c, "time_zone");
-    const std::string what = c.contains("interval_minutes") ? std::to_string(jint(c, "interval_minutes")) + " min" : jstr(c, "cron");
-    return u16(what + (zone.empty() ? std::string() : " (" + zone + ")"));
+    const std::u16string what = c.contains("interval_minutes") ? format_minutes(jint(c, "interval_minutes"), s.ui().strings) : u16(jstr(c, "cron"));
+    return what + (zone.empty() ? std::u16string() : u16(" (" + zone + ")"));
 }
 
 // A time the scheduler sends as epoch ms (`at_key`), in the window's format; the scheduler's text otherwise (D1).
@@ -109,7 +108,7 @@ void PagePane::build_automations(Node& c) {
             head->axis = ui::Axis::row;
             head->gap = 8;
             // The name opens the Trigger's page with its history (Plain Settings Details).
-            auto* open = button(*head, "automation-open-" + id, u16(tname), [this, id] { shell_.navigate("#/automations/" + id); },
+            auto* open = button(*head, "automation-open-" + id, u16(tname), [this, id] { shell_.navigate(automation_hash(id)); },
                                 ui::Button::Kind::subtle);
             open->role = ui::Role::link;
             open->name = shell_.t("settings.automations.history_named", {{"name", u16(tname)}});
@@ -131,7 +130,7 @@ void PagePane::build_automations(Node& c) {
                 item->emplace<ui::Label>(shell_.ui(), s, TextStyle::caption, Paint::text_secondary, true, cid);
             };
             caption(conditions_text(shell_, t), "automation-conditions-" + id);
-            if (Node* last_caption = item->children().back().get(); !conditions_detail(t).empty()) last_caption->help = conditions_detail(t);
+            if (Node* last_caption = item->children().back().get(); !conditions_detail(shell_, t).empty()) last_caption->help = conditions_detail(shell_, t);
             if (!disabled.empty())
                 caption(shell_.t("settings.automations.disabled", {{"reason", u16(disabled)}}), "automation-disabled-" + id);
             else if (active && !jstr(t, "next_fire_text").empty())
@@ -153,7 +152,7 @@ void PagePane::build_automations(Node& c) {
                            });
             auto* more = actions->emplace<ui::IconButton>(shell_.ui(), "automation-more-" + id, ui::icon::more,
                                                           shell_.t("settings.automations.more_named", {{"name", u16(tname)}}));
-            more->enabled = busy_.empty();
+            more->enabled = !actions_.busy();
             ui::IconButton* mp = more;
             const bool can_run = disabled.empty();
             more->on_click = [this, id, tname, mp, can_run] {
@@ -166,14 +165,14 @@ void PagePane::build_automations(Node& c) {
                         });
                     });
                 menu->add_item(shell_.ui(), "automation-edit-" + id, shell_.t("settings.automations.edit"),
-                               [this, id] { shell_.navigate("#/automations/edit/" + id); });
+                               [this, id] { shell_.navigate(automation_edit_hash(id)); });
                 shell_.window().overlay().show(std::move(menu), mp->frame(), true);
                 shell_.window().render();
             };
         }
     }
     error_line(c, "automations");
-    button(c, "settings-automations-new", shell_.t("settings.automations.new"), [this] { shell_.navigate("#/automations/new"); });
+    button(c, "settings-automations-new", shell_.t("settings.automations.new"), [this] { shell_.navigate(new_automation_hash()); });
 
     // Remote task history.
     c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.automations.remote_title"), TextStyle::body_strong)->role = ui::Role::heading;
@@ -237,8 +236,8 @@ void PagePane::build_automation() {
     auto* run = button(*actions, "automation-run", shell_.t("settings.automations.run_now"), [this, id] {
         act("automation", "automations.run_now", {{"id", id}}, [this](const json&) { load(); });
     });
-    run->enabled = jstr(t, "disabled_reason").empty() && busy_.empty();
-    button(*actions, "automation-edit", shell_.t("settings.automations.edit"), [this, id] { shell_.navigate("#/automations/edit/" + id); },
+    run->enabled = jstr(t, "disabled_reason").empty() && !actions_.busy();
+    button(*actions, "automation-edit", shell_.t("settings.automations.edit"), [this, id] { shell_.navigate(automation_edit_hash(id)); },
            ui::Button::Kind::subtle);
     error_line(*c, "automation");
 
@@ -390,7 +389,7 @@ AutomationEditor::AutomationEditor(Shell& shell, const Route& route)
     save_->on_click = [this] { save(); };
     auto* back = actions->emplace<ui::Button>(shell_.ui(), "automation-back", shell_.t("automation.back"));
     back->width = Sizing::fit;
-    back->on_click = [this] { shell_.navigate("#/settings/automations"); };
+    back->on_click = [this] { shell_.navigate(settings_hash("automations")); };
     delete_ = actions->emplace<ui::Button>(shell_.ui(), "automation-delete", shell_.t("automation_editor.delete"), ui::Button::Kind::subtle);
     delete_->width = Sizing::fit;
     delete_->on_click = [this] { ask_delete(); };
@@ -409,10 +408,7 @@ void AutomationEditor::show_status(const std::u16string& text, Paint color) {
 
 void AutomationEditor::menu(ui::Button* anchor, const std::string& id, std::vector<std::pair<std::string, std::u16string>> options,
                             std::function<void(const std::string&)> pick) {
-    auto m = std::make_unique<ui::Menu>(id + "-menu", anchor->name);
-    for (const auto& [value, text] : options) m->add_item(shell_.ui(), id + "-" + value, text, [pick, value] { pick(value); });
-    shell_.window().overlay().show(std::move(m), anchor->frame(), true);
-    shell_.window().render();
+    show_choice_menu(shell_.window(), anchor, id, options, std::move(pick));
 }
 
 void AutomationEditor::show_kind() {
@@ -450,7 +446,7 @@ void AutomationEditor::load() {
     if (id_.empty()) return;
     shell_.call("automations.get", {{"id", id_}}, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
-        if (!r) return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+        if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
         fill(*r);
     });
 }
@@ -510,9 +506,9 @@ void AutomationEditor::save() {
         if (!alive.lock()) return;
         busy_ = false;
         show_kind();
-        if (!r) return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+        if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
         shell_.announce(shell_.t("automation_editor.saved", {{"name", u16(jstr(*r, "name"))}}));
-        shell_.navigate("#/automations/" + jstr(*r, "id"));
+        shell_.navigate(automation_hash(jstr(*r, "id")));
     });
 }
 
@@ -526,9 +522,9 @@ void AutomationEditor::ask_delete() {
         dp->close();
         shell_.call("automations.delete", {{"id", id_}}, [this, alive, title](Result<json> r) {
             if (!alive.lock()) return;
-            if (!r) return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+            if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
             shell_.announce(shell_.t("automation_editor.deleted", {{"name", title}}));
-            shell_.navigate("#/settings/automations");
+            shell_.navigate(settings_hash("automations"));
         });
     });
     ui::Button* cancel = d->add_button("automation-delete-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });

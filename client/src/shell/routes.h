@@ -49,6 +49,17 @@ inline const char* const kSmartViews[] = {"unread", "action", "running", "all", 
 
 std::string view_hash(const ViewId& view);
 std::string thread_hash(const std::string& thread_id, const std::optional<MessageRef>& msg = std::nullopt);
+// The hashes of the other places the views open, in the formats listed above.
+std::string new_thread_hash();                                 // #/threads/new
+std::string chat_hash(const std::string& chat_id);             // #/chats/<id>
+std::string settings_hash(const std::string& section = {});    // #/settings, #/settings/<section>
+std::string skill_edit_hash(const std::string& name);          // #/skills/edit/<name>
+std::string new_skill_hash(const std::string& thread_id = {}); // #/skills/new[?thread=<id>]
+std::string automation_hash(const std::string& id);            // #/automations/<id>
+std::string automation_edit_hash(const std::string& id);       // #/automations/edit/<id>
+std::string new_automation_hash();                             // #/automations/new
+// A page without parameters: #/status, #/about, #/knowledge, #/apps, #/agenda, #/calendar; #/inbox for any other.
+std::string page_hash(RouteName page);
 // Accepts "#/about", "/about", "about", with an optional query string or trailing slash; nullopt if unknown.
 std::optional<Route> parse_route(std::string_view input);
 Route default_route();

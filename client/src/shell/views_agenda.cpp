@@ -18,8 +18,6 @@ namespace {
 
 constexpr long long kDayMs = 86'400'000;
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 long long local_day(long long ms, long long tz_min) {
     const long long local = ms + tz_min * 60'000;
     return local >= 0 ? local / kDayMs : (local - kDayMs + 1) / kDayMs;
@@ -40,9 +38,7 @@ const char* group_of(long long due, bool has_time, long long now, long long tz) 
 }  // namespace
 
 void PagePane::load_agenda() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("agenda.list", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("agenda.list", json::object(), guard([this](Result<json> res) {
         if (res) {
             agenda_ = *res;
             errors_.erase("agenda");
@@ -51,7 +47,7 @@ void PagePane::load_agenda() {
         }
         rebuild();
         focus_agenda_item();
-    });
+    }));
 }
 
 // #/agenda/<item id> (improve-chat-content D11): the item's card scrolled into view and its first control focused. An item
@@ -80,9 +76,7 @@ void PagePane::focus_agenda_item() {
 }
 
 void PagePane::load_agenda_status() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("agenda.status", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("agenda.status", json::object(), guard([this](Result<json> res) {
         if (res) {
             agenda_status_ = *res;
             errors_.erase("agenda-settings");
@@ -90,7 +84,7 @@ void PagePane::load_agenda_status() {
             errors_["agenda-settings"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::agenda_changed() {
@@ -101,14 +95,13 @@ void PagePane::agenda_changed() {
 void PagePane::build_agenda() {
     text(*this, shell_.t("agenda.body"), Paint::text_secondary, "agenda-body");
     if (!agenda_.is_object()) {
-        if (!errors_.contains("agenda")) text(*this, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(*this, "agenda");
+        loading_or_error(*this, "agenda");
         return;
     }
     const json st = agenda_.value("status", json::object());
     if (!jbool(st, "enabled")) {
         text(*this, shell_.t("agenda.disabled"), Paint::text_secondary, "agenda-disabled");
-        button(*this, "agenda-open-settings", shell_.t("agenda.open_settings"), [this] { shell_.navigate("#/settings/agenda"); });
+        button(*this, "agenda-open-settings", shell_.t("agenda.open_settings"), [this] { shell_.navigate(settings_hash("agenda")); });
         error_line(*this, "agenda");
         return;
     }
@@ -224,7 +217,7 @@ void PagePane::build_agenda() {
                     auto* d = button(*actions, "agenda-draft-" + id, shell_.t(draft_item_ == id ? "agenda.draft.close" : "agenda.draft.open"),
                                      [this, id] { open_draft(id); });
                     d->name = shell_.t("agenda.draft.open_named", {{"title", title}});
-                    d->enabled = busy_.empty();
+                    d->enabled = !actions_.busy();
                 }
             } else {
                 auto* prep = button(*actions, "agenda-prepare-" + id, shell_.t("agenda.prepare"), [this, id] {
@@ -233,7 +226,7 @@ void PagePane::build_agenda() {
                     });
                 }, ui::Button::Kind::primary);
                 prep->name = shell_.t("agenda.prepare_named", {{"title", title}});
-                prep->enabled = busy_.empty() && shell_.runs_blocked().empty();
+                prep->enabled = !actions_.busy() && shell_.runs_blocked().empty();
             }
             if (!link.empty()) {
                 auto* src = button(*actions, "agenda-source-" + id, shell_.t("agenda.open_source"), [this, link] {
@@ -248,11 +241,11 @@ void PagePane::build_agenda() {
                 });
             });
             done->name = shell_.t("agenda.done_named", {{"title", title}});
-            done->enabled = busy_.empty();
+            done->enabled = !actions_.busy();
             const std::u16string initial = u16(timed ? local.substr(0, 16) : local.substr(0, 10));
             auto* more = actions->emplace<ui::IconButton>(shell_.ui(), "agenda-more-" + id, ui::icon::more,
                                                           shell_.t("agenda.more_named", {{"title", title}}));
-            more->enabled = busy_.empty();
+            more->enabled = !actions_.busy();
             ui::IconButton* mp = more;
             more->on_click = [this, id, title, initial, mp] {
                 auto menu = std::make_unique<ui::Menu>("agenda-menu-" + id, shell_.t("agenda.more_named", {{"title", title}}));
@@ -286,8 +279,7 @@ void PagePane::build_agenda() {
 void PagePane::build_agenda_settings(Node& c) {
     text(c, shell_.t("settings.agenda.body"), Paint::text_secondary);
     if (!agenda_status_.is_object()) {
-        if (!errors_.contains("agenda-settings")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "agenda-settings");
+        loading_or_error(c, "agenda-settings");
         return;
     }
     const json& s = agenda_status_;
@@ -342,7 +334,7 @@ void PagePane::build_agenda_settings(Node& c) {
         shell_.window().modal().show(std::move(d));
         shell_.window().render();
     }, ui::Button::Kind::subtle);
-    del->enabled = busy_.empty();
+    del->enabled = !actions_.busy();
     error_line(c, "agenda-settings");
 }
 

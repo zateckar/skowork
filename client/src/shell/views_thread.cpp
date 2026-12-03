@@ -419,7 +419,7 @@ void ThreadPane::build_recovery(Node& banner) {
     if (!stopped && unanswered > 0) {
         auto* open = actions->emplace<ui::Button>(shell_.ui(), "recovery-open-actions", shell_.t("thread.recovery.open_actions"));
         open->role = ui::Role::link;
-        open->on_click = [this] { shell_.navigate("#/inbox/action"); };
+        open->on_click = [this] { shell_.navigate(view_hash("action")); };
     }
     if (!stopped && continuable) {
         auto* go = actions->emplace<ui::Button>(shell_.ui(), "recovery-continue", shell_.t("thread.recovery.continue"), ui::Button::Kind::primary);
@@ -495,7 +495,7 @@ void RailPane::rebuild() {
                     state += u" · " + shell_.t("feed.working_tools", {{"count", ui::to_utf16(std::to_string(re.active_tools))}});
                 else if (re.model_active)
                     state += u" · " + shell_.t("feed.working_model");
-                const std::u16string elapsed = ui::to_utf16(format_elapsed(re.duration_ms));
+                const std::u16string elapsed = format_elapsed(re.duration_ms, shell_.ui().strings);
                 entry->header().emplace<ui::Label>(shell_.ui(), state + u" · " + elapsed, TextStyle::caption, Paint::text_secondary,
                                                    false, eid + "-state");
                 // The header's name is what a screen reader reads for the collapsed entry.
@@ -553,7 +553,7 @@ void RailPane::fill(const std::string& run_id) {
     if (!t->second.loaded) {
         body.emplace<ui::Label>(u, shell_.t("common.loading"), TextStyle::caption, Paint::text_secondary, false, eid + "-loading");
     } else if (!t->second.error.empty()) {
-        body.emplace<ui::Label>(u, shell_.t("common.error_prefix") + u" " + t->second.error, TextStyle::caption, Paint::error, true,
+        body.emplace<ui::Label>(u, shell_.error_text(t->second.error), TextStyle::caption, Paint::error, true,
                                 eid + "-error");
     } else if (t->second.lines.empty()) {
         body.emplace<ui::Label>(u, shell_.t("rail.no_transcript"), TextStyle::caption, Paint::text_secondary, true, eid + "-empty");

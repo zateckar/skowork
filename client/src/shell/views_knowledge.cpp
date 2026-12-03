@@ -16,8 +16,6 @@ using ui::TextStyle;
 
 namespace {
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 // A timestamp in the window's language and local time: the time today, the date and time otherwise (improve-threads-
 // calendar-agenda: Plain Information).
 std::u16string when(Shell& shell, const std::string& iso) {
@@ -46,9 +44,7 @@ Node* row_box(Node& parent, const std::string& id = {}) {
 }  // namespace
 
 void PagePane::load_knowledge() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.status", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("knowledge.status", json::object(), guard([this](Result<json> res) {
         if (res) {
             knowledge_ = *res;
             errors_.erase("knowledge");
@@ -57,7 +53,7 @@ void PagePane::load_knowledge() {
             errors_["knowledge"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::knowledge_changed() {
@@ -95,12 +91,10 @@ void PagePane::find_knowledge(bool entities) {
 }
 
 void PagePane::open_entity(long long id) {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.entity", {{"id", id}}, [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("knowledge.entity", {{"id", id}}, guard([this](Result<json> res) {
         knowledge_entity_ = res ? *res : json(nullptr);
         rebuild();
-    });
+    }));
 }
 
 // Forgetting cannot be undone: ask first.
@@ -126,8 +120,7 @@ void PagePane::ask_forget(const std::string& id, const std::u16string& what, con
 void PagePane::build_knowledge(Node& c) {
     text(c, shell_.t("settings.knowledge.body"), Paint::text_secondary);
     if (!knowledge_.is_object()) {
-        if (!errors_.contains("knowledge")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "knowledge");
+        loading_or_error(c, "knowledge");
         return;
     }
     if (jbool(knowledge_, "deferred"))
@@ -202,7 +195,7 @@ void PagePane::build_knowledge(Node& c) {
             if (policy_on || can_forget) {
                 auto* more = actions->emplace<ui::IconButton>(shell_.ui(), "knowledge-source-more-" + kind, ui::icon::more,
                                                               shell_.t("settings.knowledge.more_named", {{"name", label}}));
-                more->enabled = busy_.empty();
+                more->enabled = !actions_.busy();
                 ui::IconButton* mp = more;
                 more->on_click = [this, kind, label, user_on, paused, policy_on, can_forget, mp] {
                     auto menu = std::make_unique<ui::Menu>("knowledge-source-menu-" + kind, shell_.t("settings.knowledge.more_named", {{"name", label}}));
@@ -252,7 +245,7 @@ void PagePane::build_knowledge(Node& c) {
                 act("knowledge", "knowledge.folder.remove", {{"path", path}}, [this](const json&) { load_knowledge(); });
             }, ui::Button::Kind::subtle);
             rm->name = shell_.t("settings.mail.remove_named", {{"name", u16(path)}});
-            rm->enabled = busy_.empty();
+            rm->enabled = !actions_.busy();
         }
     if (!any_folder) text(*folders, shell_.t("settings.knowledge.no_folders"), Paint::text_secondary, "settings-knowledge-no-folders");
     kept_field(shell_, c, "settings-knowledge-folder", shell_.t("settings.knowledge.folder_path"), knowledge_folder_);
@@ -262,7 +255,7 @@ void PagePane::build_knowledge(Node& c) {
             knowledge_folder_.clear();
             load_knowledge();
         });
-    })->enabled = busy_.empty();
+    })->enabled = !actions_.busy();
 
     // ---- Exclusions: policy's first (fixed), then the user's (removable) ----
     c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.mail.exclusions"), TextStyle::body_strong)->role = ui::Role::heading;
@@ -305,7 +298,7 @@ void PagePane::build_knowledge(Node& c) {
                 act("knowledge", "knowledge.exclusion.remove", {{"kind", kind}, {"value", value}}, [this](const json&) { load_knowledge(); });
             }, ui::Button::Kind::subtle);
             rm->name = shell_.t("settings.mail.remove_named", {{"name", what}});
-            rm->enabled = busy_.empty();
+            rm->enabled = !actions_.busy();
         }
     if (!any_ex) text(*user, shell_.t("settings.mail.no_exclusions"), Paint::text_secondary, "settings-knowledge-no-exclusions");
     kept_field(shell_, c, "settings-knowledge-exclusion", shell_.t("settings.knowledge.exclusion_value"), knowledge_exclusion_);
@@ -318,14 +311,14 @@ void PagePane::build_knowledge(Node& c) {
                        knowledge_exclusion_.clear();
                        load_knowledge();
                    });
-               })->enabled = busy_.empty();
+               })->enabled = !actions_.busy();
     }
     // Individual files, picked: excluded before they are indexed, and removed from the store if they were.
     button(*adds, "settings-knowledge-exclude-file", shell_.t("settings.knowledge.exclude_file"), [this] {
         std::vector<std::string> paths;
         for (const auto& p : shell_.pick_files()) paths.push_back(narrow(p));
         exclude_knowledge_files(std::move(paths));
-    })->enabled = busy_.empty();
+    })->enabled = !actions_.busy();
 
     // ---- Status: backlog, budget, embedding model ----
     c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.knowledge.status"), TextStyle::body_strong)->role = ui::Role::heading;
@@ -357,7 +350,7 @@ void PagePane::build_knowledge(Node& c) {
     // ---- Forget an item ----
     c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.knowledge.items"), TextStyle::body_strong)->role = ui::Role::heading;
     kept_field(shell_, c, "settings-knowledge-item-query", shell_.t("settings.knowledge.item_query"), knowledge_item_query_);
-    button(c, "settings-knowledge-find-items", shell_.t("settings.knowledge.find"), [this] { find_knowledge(false); })->enabled = busy_.empty();
+    button(c, "settings-knowledge-find-items", shell_.t("settings.knowledge.find"), [this] { find_knowledge(false); })->enabled = !actions_.busy();
     if (knowledge_items_.is_array()) {
         auto* items = c.emplace<Node>("settings-knowledge-items");
         items->role = ui::Role::list;
@@ -379,7 +372,7 @@ void PagePane::build_knowledge(Node& c) {
                 ask_forget("knowledge", what, "knowledge.item.forget", {{"item_id", id}}, [this] { find_knowledge(false); });
             }, ui::Button::Kind::subtle);
             f->name = shell_.t("settings.knowledge.forget_named", {{"name", what}});
-            f->enabled = busy_.empty();
+            f->enabled = !actions_.busy();
         }
     }
 
@@ -387,7 +380,7 @@ void PagePane::build_knowledge(Node& c) {
     c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.knowledge.entities"), TextStyle::body_strong)->role = ui::Role::heading;
     text(c, shell_.t("settings.knowledge.entities_body"), Paint::text_secondary);
     kept_field(shell_, c, "settings-knowledge-entity-query", shell_.t("settings.knowledge.entity_query"), knowledge_entity_query_);
-    button(c, "settings-knowledge-find-entities", shell_.t("settings.knowledge.find"), [this] { find_knowledge(true); })->enabled = busy_.empty();
+    button(c, "settings-knowledge-find-entities", shell_.t("settings.knowledge.find"), [this] { find_knowledge(true); })->enabled = !actions_.busy();
     if (knowledge_merge_from_)
         text(c, shell_.t("settings.knowledge.merging", {{"name", knowledge_merge_name_}}), Paint::text_secondary, "settings-knowledge-merging");
     if (knowledge_entities_.is_array()) {
@@ -410,13 +403,13 @@ void PagePane::build_knowledge(Node& c) {
                 l->padding.top = 6;  // fills the row, so the action sits at its end (Settings Row Layout); in line with the button's text
             }
             button(*item, "knowledge-entity-open-" + sid, shell_.t("settings.knowledge.details"), [this, id] { open_entity(id); }, ui::Button::Kind::subtle)
-                ->enabled = busy_.empty();
+                ->enabled = !actions_.busy();
             if (!knowledge_merge_from_) {
                 button(*item, "knowledge-entity-merge-" + sid, shell_.t("settings.knowledge.merge"), [this, id, what] {
                     knowledge_merge_from_ = id;
                     knowledge_merge_name_ = what;
                     rebuild();
-                }, ui::Button::Kind::subtle)->enabled = busy_.empty();
+                }, ui::Button::Kind::subtle)->enabled = !actions_.busy();
             } else if (knowledge_merge_from_ != id) {
                 auto* into = button(*item, "knowledge-entity-merge-into-" + sid, shell_.t("settings.knowledge.merge_here"), [this, id] {
                     const long long from = knowledge_merge_from_;
@@ -428,7 +421,7 @@ void PagePane::build_knowledge(Node& c) {
                     });
                 });
                 into->name = shell_.t("settings.knowledge.merge_into", {{"from", knowledge_merge_name_}, {"into", what}});
-                into->enabled = busy_.empty();
+                into->enabled = !actions_.busy();
             } else {
                 button(*item, "knowledge-entity-merge-cancel", shell_.t("settings.cancel"), [this] {
                     knowledge_merge_from_ = 0;
@@ -442,7 +435,7 @@ void PagePane::build_knowledge(Node& c) {
                 });
             }, ui::Button::Kind::subtle);
             f->name = shell_.t("settings.knowledge.forget_named", {{"name", what}});
-            f->enabled = busy_.empty();
+            f->enabled = !actions_.busy();
         }
     }
     // The chosen entity: what is known, and its aliases to split off.
@@ -476,7 +469,7 @@ void PagePane::build_knowledge(Node& c) {
                     });
                 }, ui::Button::Kind::subtle);
                 sp->name = shell_.t("settings.knowledge.split_named", {{"name", u16(alias)}});
-                sp->enabled = busy_.empty();
+                sp->enabled = !actions_.busy();
             }
     }
     error_line(c, "knowledge");

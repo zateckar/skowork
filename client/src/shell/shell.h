@@ -10,12 +10,14 @@
 #include <vector>
 
 #include "api_connectors/token_draft.h"
+#include "shell/action_runner.h"
 #include "shell/feed.h"
 #include "shell/host_link.h"
 #include "shell/inbox_model.h"
 #include "shell/main_window.h"
 #include "shell/routes.h"
 #include "ui/elements.h"
+#include "ui/lifetime.h"
 #include "ui/generated_surface_state.h"
 #include "ui/list.h"
 #include "ui/richtext.h"
@@ -25,6 +27,8 @@
 namespace wb::ui { class GeneratedSaveQueue; }
 
 namespace wb::shell {
+
+using ui::u16;
 
 class NavPane;
 class ThreadListPane;
@@ -59,7 +63,7 @@ public:
         return ui().strings.count(key, n, std::move(params));
     }
     long long now() const;
-    char decimal() const { return language_ == "cs" || language_ == "de" ? ',' : '.'; }  // the language's separator
+    char decimal();  // the decimal separator of the window's language, from the same source as number()
 
     // --- navigation
     void navigate(const std::string& hash);  // unknown routes go to the Inbox
@@ -145,6 +149,14 @@ public:
     // non-empty text.
     void ask_text_value(const std::string& id, const std::u16string& title, const std::u16string& label,
                         const std::u16string& initial, std::function<void(const std::string&)> save);
+    // A dialog that asks before a destructive action: the body text, then the confirm button (primary) and Cancel.
+    // Cancel has the focus, as a destructive action is never the default; `confirmed` runs after the dialog closed.
+    struct Confirmation {
+        std::string dialog_id, confirm_id, cancel_id;
+        std::string body_id;  // optional
+        std::u16string title, body, confirm, cancel;
+    };
+    void confirm(const Confirmation& c, std::function<void()> confirmed);
     // The folder's own menu (Rename, Delete), from the Thread list's header in a folder view.
     void show_folder_menu(const std::string& folder_id, const ui::Rect& anchor);
     void ask_rename_folder(const std::string& folder_id);
@@ -192,11 +204,20 @@ public:
     // their Thread instead of being refused.
     bool offline() const;
     // The width of the Knowledge view's list pane, kept while the window is open (improve-knowledge-view D1).
-    float knowledge_list_w = 360;
-    std::string knowledge_section = "sources";  // the Knowledge view's last section in this window
-    // Save as note (add-save-as-note D3, D4): the draft the Chats view hands to the Knowledge view, which opens it in
-    // the editor.
-    json knowledge_draft = nullptr;
+    float knowledge_list_width() const { return knowledge_list_w_; }
+    void set_knowledge_list_width(float w) { knowledge_list_w_ = w; }
+    // The Knowledge view's last section in this window.
+    const std::string& knowledge_section() const { return knowledge_section_; }
+    void set_knowledge_section(const std::string& section) { knowledge_section_ = section; }
+    // Save as note (add-save-as-note D3, D4): the draft the Chats view hands to the Knowledge view, which takes it once
+    // and opens it in the editor. take_knowledge_draft() is null when no draft waits.
+    void hand_knowledge_draft(json draft) { knowledge_draft_ = std::move(draft); }
+    json take_knowledge_draft() {
+        if (!knowledge_draft_.is_object()) return nullptr;
+        json d = std::move(knowledge_draft_);
+        knowledge_draft_ = nullptr;
+        return d;
+    }
     // The files the user picks for the composer (the system Open dialog, or the tests' picker).
     std::vector<std::wstring> pick_files();
     // The system folder picker; empty when cancelled. Tests replace it (Options::pick_folder).
@@ -216,8 +237,11 @@ public:
     void show_image(const FileRef& file);  // Open: the image at full size in a dialog
     void save_image(const FileRef& file);  // Save as
     void announce(const std::u16string& text) { window_->announce(text); }
+    // An error message as the views show it, after the "Error:" prefix of the window's language.
+    std::u16string error_text(std::u16string_view message) { return t("common.error_prefix") + u" " + std::u16string(message); }
+    std::u16string error_text(std::string_view utf8_message) { return error_text(ui::to_utf16(utf8_message)); }
     // A host call failed: announced like the web UI's alert region.
-    void alert(const Error& e) { announce(t("common.error_prefix") + u" " + ui::to_utf16(e.message)); }
+    void alert(const Error& e) { announce(error_text(e.message)); }
     // The views rebuild what changed.
     void refresh_nav();
     void refresh_list();
@@ -291,6 +315,9 @@ private:
     std::string language_;
     bool show_work_details_ = false;
     std::map<std::string, std::shared_ptr<LoadedImage>> images_;
+    float knowledge_list_w_ = 360;
+    std::string knowledge_section_ = "sources";
+    json knowledge_draft_ = nullptr;
 
     NavPane* nav_ = nullptr;
     BannerArea* banners_ = nullptr;
@@ -426,8 +453,8 @@ private:
     size_t rebuilt_total_ = 0;
     std::optional<MessageRef> jumped_;
     std::string highlighted_;
-    UINT_PTR jump_timer_ = 0, highlight_timer_ = 0;
-    UINT_PTR speed_timer_ = 0;  // counts the waiting time and the speed estimate on (Generation Speed Under Answers)
+    ui::ScopedTimer jump_timer_{shell_.window()}, highlight_timer_{shell_.window()};
+    ui::ScopedTimer speed_timer_{shell_.window()};  // counts the waiting time and the speed estimate on (Generation Speed Under Answers)
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 
@@ -875,8 +902,9 @@ private:
     long long note_id_ = 0;    // the note being edited (0: new)
     json note_origin_ = nullptr;  // the origin of a Save as note draft, stored with the new note
     bool save_as_note_ = false;   // knowledge.save_as_note
-    bool busy_ = false;
     std::u16string error_, notice_, file_source_error_;
+    ActionRunner actions_{shell_, [this] { rebuild(); },
+                          [this](const std::string&, std::optional<std::u16string> e) { error_ = e.value_or(u""); }};
     size_t file_status_request_ = 0;
     size_t sharing_request_ = 0;
     size_t item_request_ = 0;
@@ -939,7 +967,8 @@ private:
     std::map<std::string, std::u16string> drafts_;  // by Chat
     ui::TextField* composer_ = nullptr;              // the open Chat's message field
     bool save_as_note_ = false;                     // knowledge.save_as_note
-    bool busy_ = false;
+    ActionRunner actions_{shell_, [this] { rebuild(); },
+                          [this](const std::string&, std::optional<std::u16string> e) { error_ = e.value_or(u""); }};
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 
@@ -1043,6 +1072,8 @@ private:
                         std::function<void(bool)> change);
     void act(const std::string& id, const std::string& method, const json& params, std::function<void(const json&)> done = {});
     void error_line(ui::Node& parent, const std::string& id);
+    // A section whose data has not come: "Loading" until it fails, then the failure of action `id`.
+    void loading_or_error(ui::Node& parent, const std::string& id);
 
     Shell& shell_;
     RouteName shown_ = RouteName::inbox;
@@ -1051,7 +1082,10 @@ private:
     std::u16string usage_error_, version_error_, telemetry_error_, copied_;
     size_t telemetry_shown_ = 100;  // records listed in the Telemetry viewer
     std::map<std::string, std::u16string> errors_;  // by action
-    std::string busy_;                              // the action in progress
+    ActionRunner actions_{shell_, [this] { rebuild(); }, [this](const std::string& id, std::optional<std::u16string> e) {
+                              if (e) errors_[id] = std::move(*e);
+                              else errors_.erase(id);
+                          }};
     long long verbose_minutes_ = 60;
     long long verbose_until_ = 0;  // unix seconds, until the host reports diagnostics in its status
     bool wiped_ = false;
@@ -1106,7 +1140,9 @@ private:
     std::string draft_item_;              // the Agenda item whose draft form is open
     json draft_ = nullptr;                // agenda.draft: to, cc, subject, body, reply_to, outlook, can_send
     std::u16string draft_to_, draft_cc_, draft_subject_, draft_body_;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
+    template <class F>
+    auto guard(F fn) const { return alive_.guard(std::move(fn)); }
 };
 
 class StatusBarView : public ui::Box {

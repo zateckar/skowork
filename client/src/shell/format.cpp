@@ -7,51 +7,68 @@
 #include <vector>
 
 #include "shell/model.h"
+#include "ui/text16.h"
 
 namespace wb::shell {
 
-std::string format_bytes(double bytes, char decimal) {
-    static const char* const units[] = {"B", "KB", "MB", "GB", "TB"};
-    if (!std::isfinite(bytes) || bytes < 0) return "\xE2\x80\x94";
+namespace {
+
+std::u16string unit(const ui::Strings& s, const char* key, const std::string& n) {
+    return s.get(key, {{"n", ui::to_utf16(n)}});
+}
+
+}  // namespace
+
+std::u16string format_bytes(double bytes, const ui::Strings& s, char decimal) {
+    static const char* const units[] = {"common.size.b", "common.size.kb", "common.size.mb", "common.size.gb", "common.size.tb"};
+    if (!std::isfinite(bytes) || bytes < 0) return u"\u2014";
     double value = bytes;
-    size_t unit = 0;
-    while (value >= 1024 && unit < 4) {
+    size_t unit_index = 0;
+    while (value >= 1024 && unit_index < 4) {
         value /= 1024;
-        ++unit;
+        ++unit_index;
     }
     // Whole bytes need no decimals; 100+ needs none either; otherwise one decimal.
-    const int digits = unit == 0 || value >= 100 ? 0 : 1;
+    const int digits = unit_index == 0 || value >= 100 ? 0 : 1;
     char buf[48];
-    std::snprintf(buf, sizeof buf, "%.*f %s", digits, value, units[unit]);
-    std::string out = buf;
+    std::snprintf(buf, sizeof buf, "%.*f", digits, value);
+    std::string n = buf;
     if (decimal != '.')
-        if (const auto dot = out.find('.'); dot != std::string::npos) out[dot] = decimal;
-    return out;
+        if (const auto dot = n.find('.'); dot != std::string::npos) n[dot] = decimal;
+    return unit(s, units[unit_index], n);
 }
 
-std::string format_duration(double seconds) {
-    if (!std::isfinite(seconds) || seconds <= 0) return "0 s";
-    const auto s = static_cast<long long>(std::ceil(seconds));
-    if (s < 60) return std::to_string(s) + " s";
-    const long long total_minutes = (s + 59) / 60;
+std::u16string format_minutes(long long minutes, const ui::Strings& s) {
+    return unit(s, "common.duration.minutes_short", std::to_string(minutes));
+}
+
+std::u16string format_duration(double seconds, const ui::Strings& s) {
+    const auto sec = [&](long long n) { return unit(s, "common.duration.seconds", std::to_string(n)); };
+    const auto hours = [&](long long n) { return unit(s, "common.duration.hours_short", std::to_string(n)); };
+    if (!std::isfinite(seconds) || seconds <= 0) return sec(0);
+    const auto whole = static_cast<long long>(std::ceil(seconds));
+    if (whole < 60) return sec(whole);
+    const long long total_minutes = (whole + 59) / 60;
     const long long h = total_minutes / 60, m = total_minutes % 60;
-    if (h == 0) return std::to_string(m) + " min";
-    return m == 0 ? std::to_string(h) + " h" : std::to_string(h) + " h " + std::to_string(m) + " min";
+    if (h == 0) return format_minutes(m, s);
+    return m == 0 ? hours(h) : hours(h) + u" " + format_minutes(m, s);
 }
 
-std::string format_elapsed(long long ms) {
-    const long long s = std::max(0LL, (ms + 500) / 1000);
-    if (s < 60) return std::to_string(s) + " s";
-    const long long m = s / 60;
-    if (m < 60) return s % 60 ? std::to_string(m) + " min " + std::to_string(s % 60) + " s" : std::to_string(m) + " min";
-    return m % 60 ? std::to_string(m / 60) + " h " + std::to_string(m % 60) + " min" : std::to_string(m / 60) + " h";
+std::u16string format_elapsed(long long ms, const ui::Strings& s) {
+    const auto sec = [&](long long n) { return unit(s, "common.duration.seconds", std::to_string(n)); };
+    const auto hours = [&](long long n) { return unit(s, "common.duration.hours_short", std::to_string(n)); };
+    const long long total = std::max(0LL, (ms + 500) / 1000);
+    if (total < 60) return sec(total);
+    const long long m = total / 60;
+    if (m < 60) return total % 60 ? format_minutes(m, s) + u" " + sec(total % 60) : format_minutes(m, s);
+    return m % 60 ? hours(m / 60) + u" " + format_minutes(m % 60, s) : hours(m / 60);
 }
 
-std::string format_call_time(long long ms, char decimal) {
+std::u16string format_call_time(long long ms, const ui::Strings& s, char decimal) {
     ms = std::max(0LL, ms);
-    if (ms >= 9950) return format_elapsed(ms);
+    if (ms >= 9950) return format_elapsed(ms, s);
     const long long tenths = (ms + 50) / 100;
-    return std::to_string(tenths / 10) + decimal + std::to_string(tenths % 10) + " s";
+    return unit(s, "common.duration.seconds", std::to_string(tenths / 10) + decimal + std::to_string(tenths % 10));
 }
 
 std::vector<int> whole_shares(const std::vector<long long>& parts, long long capacity) {
@@ -92,6 +109,58 @@ std::u16string format_relative(const std::string& iso, long long now_ms, const u
         return days <= 1 ? s.get("time.yesterday") : s.count("time.days_ago", days);
     }
     return date ? date(*at) : std::u16string{};
+}
+
+std::u16string format_hh_mm(const LocalTime& t) {
+    char buf[8];
+    std::snprintf(buf, sizeof buf, "%02u:%02u", static_cast<unsigned>(t.hour) % 24, static_cast<unsigned>(t.minute) % 60);
+    return ui::to_utf16(buf);
+}
+
+std::u16string format_d_m_y(const LocalTime& t) {
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "%u.%u.%u", static_cast<unsigned>(t.day) % 32, static_cast<unsigned>(t.month) % 13,
+                  static_cast<unsigned>(t.year) % 10000);
+    return ui::to_utf16(buf);
+}
+
+std::u16string format_clock(long long unix_ms, const ToLocalTime& local) {
+    const auto t = local(unix_ms);
+    return t ? format_hh_mm(*t) : u"\u2014";
+}
+
+std::u16string format_day(long long unix_ms, const ToLocalTime& local) {
+    const auto t = local(unix_ms);
+    return t ? format_d_m_y(*t) : std::u16string();
+}
+
+std::u16string format_moment(long long unix_ms, long long now_ms, const ToLocalTime& local) {
+    const auto t = local(unix_ms);
+    if (!t) return {};
+    const auto now = local(now_ms);
+    if (now && now->year == t->year && now->month == t->month && now->day == t->day) return format_hh_mm(*t);
+    return format_d_m_y(*t) + u" " + format_hh_mm(*t);
+}
+
+std::u16string format_date_of(const std::string& iso, const ToLocalTime& local) {
+    if (iso.size() == 10 && iso[4] == '-' && iso[7] == '-') {
+        LocalTime t;
+        try {
+            t.year = std::stoi(iso.substr(0, 4));
+            t.month = std::stoi(iso.substr(5, 2));
+            t.day = std::stoi(iso.substr(8, 2));
+        } catch (...) {
+            return ui::to_utf16(iso);
+        }
+        return format_d_m_y(t);
+    }
+    if (const auto ms = iso_millis(iso)) return format_day(*ms, local);
+    return ui::to_utf16(iso);
+}
+
+std::u16string format_moment_of(const std::string& iso, long long now_ms, const ToLocalTime& local) {
+    if (const auto ms = iso_millis(iso)) return format_moment(*ms, now_ms, local);
+    return ui::to_utf16(iso);
 }
 
 std::string format_percent(double fraction, char decimal) {

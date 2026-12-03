@@ -13,8 +13,6 @@ using ui::TextStyle;
 
 namespace {
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 // A timestamp in the window's language and local time: the time today, the date and time otherwise (improve-threads-
 // calendar-agenda: Plain Information).
 std::u16string set_time(Shell& shell, const std::string& iso) {
@@ -25,9 +23,7 @@ std::u16string set_time(Shell& shell, const std::string& iso) {
 }  // namespace
 
 void PagePane::load_connectors() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("connectors.list", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("connectors.list", json::object(), guard([this](Result<json> res) {
         if (res) {
             connectors_ = *res;
             errors_.erase("connectors");
@@ -35,14 +31,13 @@ void PagePane::load_connectors() {
             errors_["connectors"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::build_api_connectors(Node& c) {
     const json* list = connectors_.is_object() ? jobj(connectors_, "connectors") : nullptr;
     if (!list || !list->is_array()) {
-        if (!errors_.contains("connectors")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "connectors");
+        loading_or_error(c, "connectors");
         return;
     }
     std::vector<const json*> apis;
@@ -141,7 +136,7 @@ void PagePane::build_api_connectors(Node& c) {
                        connector_editing_ = id;
                        rebuild();
                    })
-                ->enabled = busy_.empty();
+                ->enabled = !actions_.busy();
             if (has)
                 button(*actions, "settings-connector-token-remove-" + id, shell_.t("settings.connectors.api.remove_token"),
                        [this, id] {
@@ -151,7 +146,7 @@ void PagePane::build_api_connectors(Node& c) {
                            });
                        },
                        ui::Button::Kind::subtle)
-                    ->enabled = busy_.empty();
+                    ->enabled = !actions_.busy();
             continue;
         }
         ui::TextField::Options o;
@@ -162,7 +157,7 @@ void PagePane::build_api_connectors(Node& c) {
         ui::TextField* fp = field;
         field->on_change = [this, fp] { connector_token_.set(fp->text()); };
         button(*actions, "settings-connector-token-save-" + id, shell_.t("settings.connectors.api.save_token"), [this, id, fp] {
-            if (!busy_.empty()) return;
+            if (actions_.busy()) return;
             // The draft is taken before the call: the token is held by the request only, and the field is cleared.
             const std::string token = ui::to_utf8(connector_token_.take());
             fp->set_text(u"");
@@ -176,7 +171,7 @@ void PagePane::build_api_connectors(Node& c) {
                 shell_.announce(shell_.t("settings.connectors.api.token_saved"));
                 load_connectors();
             });
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
         button(*actions, "settings-connector-token-cancel-" + id, shell_.t("settings.connectors.api.cancel_token"), [this] {
             connector_token_.clear();
             connector_editing_.clear();

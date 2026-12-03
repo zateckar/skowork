@@ -520,6 +520,8 @@ TEST(ShellModel, IsoTimestamps) {
     EXPECT_FALSE(iso_millis(""));
     EXPECT_FALSE(iso_millis("2026-13-01T00:00:00Z"));
     EXPECT_FALSE(iso_millis("2026-10-23T10:00:00Zjunk"));
+    EXPECT_FALSE(iso_millis("2026-10-23"));        // a plain date is a day, not a moment
+    EXPECT_FALSE(iso_millis("2026-10-23T10:00Z"));  // nor is a time without seconds
 }
 
 // ---- Thread list (inbox-model.test.ts) ----
@@ -770,20 +772,32 @@ TEST(ShellFormat, PercentSnippetsAndAboutText) {
 }
 
 TEST(ShellFormat, SizesDurationsAndRelativeTimes) {
-    EXPECT_EQ(format_bytes(1536), "1.5 KB");
-    EXPECT_EQ(format_bytes(1536, ','), "1,5 KB");
-    EXPECT_EQ(format_bytes(512), "512 B");
-    EXPECT_EQ(format_bytes(200.0 * 1024 * 1024), "200 MB");
-    EXPECT_EQ(format_duration(45), "45 s");
-    EXPECT_EQ(format_duration(61), "2 min");
-    EXPECT_EQ(format_duration(3900), "1 h 5 min");
-    EXPECT_EQ(format_elapsed(185000), "3 min 5 s");
-    EXPECT_EQ(format_elapsed(3720000), "1 h 2 min");
-    EXPECT_EQ(format_call_time(1440), "1.4 s");
-    EXPECT_EQ(format_call_time(1440, ','), "1,4 s");
-    EXPECT_EQ(format_call_time(30), "0.0 s");
-    EXPECT_EQ(format_call_time(9940), "9.9 s");
-    EXPECT_EQ(format_call_time(12000), "12 s");
+    {
+        const ui::Strings en = ui::load_bundle("en"), cs = ui::load_bundle("cs"), de = ui::load_bundle("de");
+        EXPECT_EQ(format_bytes(1536, en), u"1.5 KB");
+        EXPECT_EQ(format_bytes(1536, de, ','), u"1,5 KB");
+        EXPECT_EQ(format_bytes(1536, cs, ','), u"1,5 kB");  // the Czech unit symbol
+        EXPECT_EQ(format_bytes(512, en), u"512 B");
+        EXPECT_EQ(format_bytes(200.0 * 1024 * 1024, en), u"200 MB");
+        EXPECT_EQ(format_bytes(3.0 * 1024 * 1024 * 1024, cs, ','), u"3,0 GB");
+        EXPECT_EQ(format_duration(45, en), u"45 s");
+        EXPECT_EQ(format_duration(61, en), u"2 min");
+        EXPECT_EQ(format_duration(3900, en), u"1 h 5 min");
+        EXPECT_EQ(format_elapsed(185000, en), u"3 min 5 s");
+        EXPECT_EQ(format_elapsed(3720000, en), u"1 h 2 min");
+        EXPECT_EQ(format_call_time(1440, en), u"1.4 s");
+        EXPECT_EQ(format_call_time(1440, en, ','), u"1,4 s");
+        EXPECT_EQ(format_call_time(30, en), u"0.0 s");
+        EXPECT_EQ(format_call_time(9940, en), u"9.9 s");
+        EXPECT_EQ(format_call_time(12000, en), u"12 s");
+        EXPECT_EQ(format_minutes(15, en), u"15 min");
+        // The short units read the same in every language.
+        for (const ui::Strings* s : {&cs, &de}) {
+            EXPECT_EQ(format_duration(3900, *s), u"1 h 5 min");
+            EXPECT_EQ(format_elapsed(185000, *s), u"3 min 5 s");
+            EXPECT_EQ(format_call_time(1440, *s, ','), u"1,4 s");
+        }
+    }
     // Context shares add up to 100 with the free rest (Status Bar context breakdown).
     EXPECT_EQ(whole_shares({40, 120, 460}, 1000), (std::vector<int>{4, 12, 46, 38}));
     EXPECT_EQ(whole_shares({1, 1, 1}, 3), (std::vector<int>{34, 33, 33, 0}));
@@ -806,6 +820,53 @@ TEST(ShellFormat, SizesDurationsAndRelativeTimes) {
     EXPECT_EQ(format_relative("2026-10-20T15:00:00Z", now, cs, date), u"před 3 dny");
     EXPECT_EQ(format_relative("2026-09-01T15:00:00Z", now, en, date), u"DATE");
     EXPECT_EQ(format_relative("bad", now, en, date), u"");
+}
+
+namespace {
+
+// The local time of a moment in UTC (the tests' time zone), or of UTC+2 for `offset_min` 120.
+ToLocalTime fixed_zone(int offset_min) {
+    return [offset_min](long long ms) -> std::optional<LocalTime> {
+        if (ms <= 0) return std::nullopt;
+        const long long local = ms / 1000 + offset_min * 60LL;
+        long long z = local / 86400 + 719468;
+        const long long era = z / 146097, doe = z - era * 146097;
+        const long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        const long long mp = (5 * doy + 2) / 153, d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9;
+        const long long secs = local % 86400;
+        return LocalTime{static_cast<int>(yoe + era * 400 + (m <= 2)), static_cast<int>(m), static_cast<int>(d),
+                         static_cast<int>(secs / 3600), static_cast<int>(secs / 60 % 60)};
+    };
+}
+
+}  // namespace
+
+// client/work-inbox Local Dates And Numbers: 24-hour time and day.month.year in every language.
+TEST(Formatting, DatesAndTimesAre24HourAndDayMonthYearInEveryLanguage) {
+    const ToLocalTime utc = fixed_zone(0), cest = fixed_zone(120);
+    const long long now = *iso_millis("2026-11-27T15:00:00Z");
+    const long long afternoon = *iso_millis("2026-11-27T13:05:00Z"), morning = *iso_millis("2026-03-04T07:09:00Z");
+    EXPECT_EQ(format_clock(afternoon, utc), u"13:05");
+    EXPECT_EQ(format_clock(morning, utc), u"07:09");
+    EXPECT_EQ(format_clock(afternoon, cest), u"15:05");
+    EXPECT_EQ(format_clock(0, utc), u"\u2014");
+    EXPECT_EQ(format_day(morning, utc), u"4.3.2026");
+    EXPECT_EQ(format_day(*iso_millis("2026-12-31T23:30:00Z"), cest), u"1.1.2027");
+    EXPECT_EQ(format_day(0, utc), u"");
+    EXPECT_EQ(format_moment(afternoon, now, utc), u"13:05");             // today: the time
+    EXPECT_EQ(format_moment(morning, now, utc), u"4.3.2026 07:09");      // another day: the date and time
+    EXPECT_EQ(format_moment(*iso_millis("2026-11-26T23:30:00Z"), now, cest), u"01:30");  // today in local time
+    EXPECT_EQ(format_moment_of("2026-03-04T07:09:00Z", now, utc), u"4.3.2026 07:09");
+    EXPECT_EQ(format_moment_of("next week", now, utc), u"next week");
+    EXPECT_EQ(format_date_of("2026-11-26", cest), u"26.11.2026");  // a calendar date: no time zone applies
+    EXPECT_EQ(format_date_of("2026-12-31T23:30:00Z", cest), u"1.1.2027");
+    EXPECT_EQ(format_date_of("soon", utc), u"soon");
+    // The same text in Czech, German and English: an old list entry shows its date.
+    for (const char* lang : {"cs", "de", "en"}) {
+        const ui::Strings s = ui::load_bundle(lang);
+        EXPECT_EQ(format_relative("2026-03-04T07:09:00Z", now, s, [&](long long ms) { return format_day(ms, utc); }), u"4.3.2026")
+            << lang;
+    }
 }
 
 // fix-cited-source-links: what a citation's reference names.
@@ -855,6 +916,39 @@ TEST(Routes, AutomationPages) {
     EXPECT_EQ(edit->hash, "#/automations/edit/trg_A-1");
     EXPECT_FALSE(parse_route("#/automations"));
     EXPECT_FALSE(parse_route("#/automations/bad id"));
+}
+
+// The hash builders the views navigate with: each gives the canonical hash of the route it names.
+TEST(Routes, BuildersGiveTheCanonicalHashOfTheirRoute) {
+    const auto parses_to = [](const std::string& hash, RouteName name) {
+        const auto r = parse_route(hash);
+        return r && r->name == name && r->hash == hash;
+    };
+    EXPECT_EQ(new_thread_hash(), "#/threads/new");
+    EXPECT_TRUE(parses_to(new_thread_hash(), RouteName::new_thread));
+    EXPECT_EQ(chat_hash("ch_1"), "#/chats/ch_1");
+    EXPECT_EQ(parse_route(chat_hash("ch_1"))->thread_id, "ch_1");
+    EXPECT_EQ(settings_hash(), "#/settings");
+    EXPECT_TRUE(parses_to(settings_hash(), RouteName::settings));
+    EXPECT_EQ(settings_hash("automations"), "#/settings/automations");
+    EXPECT_EQ(parse_route(settings_hash("automations"))->section, "automations");
+    EXPECT_EQ(settings_hash("telemetry"), "#/settings/telemetry");
+    EXPECT_EQ(skill_edit_hash("weekly-report"), "#/skills/edit/weekly-report");
+    EXPECT_EQ(parse_route(skill_edit_hash("weekly-report"))->skill, "weekly-report");
+    EXPECT_EQ(new_skill_hash(), "#/skills/new");
+    EXPECT_TRUE(parses_to(new_skill_hash(), RouteName::skill_editor));
+    EXPECT_EQ(new_skill_hash("thr_9"), "#/skills/new?thread=thr_9");
+    EXPECT_EQ(parse_route(new_skill_hash("thr_9"))->thread_id, "thr_9");
+    EXPECT_EQ(automation_hash("trg_A-1"), "#/automations/trg_A-1");
+    EXPECT_TRUE(parses_to(automation_hash("trg_A-1"), RouteName::automation));
+    EXPECT_EQ(automation_edit_hash("trg_A-1"), "#/automations/edit/trg_A-1");
+    EXPECT_TRUE(parses_to(automation_edit_hash("trg_A-1"), RouteName::automation_editor));
+    EXPECT_EQ(new_automation_hash(), "#/automations/new");
+    EXPECT_TRUE(parses_to(new_automation_hash(), RouteName::automation_editor));
+    for (RouteName page : {RouteName::status, RouteName::about, RouteName::knowledge, RouteName::apps, RouteName::agenda,
+                           RouteName::calendar})
+        EXPECT_TRUE(parses_to(page_hash(page), page)) << page_hash(page);
+    EXPECT_EQ(page_hash(RouteName::thread), "#/inbox");
 }
 
 // ==== fix-feed-live-updates: Live Feed Updates (design D2) and Cited Sources In The Feed (design D7) ==================

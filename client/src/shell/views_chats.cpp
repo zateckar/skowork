@@ -9,6 +9,7 @@
 #include "base/strings.h"
 #include "base/time.h"
 #include "shell/shell.h"
+#include "shell/widgets.h"
 #include "ui/richtext.h"
 #include "ui/text16.h"
 #include "ui/textfield.h"
@@ -20,8 +21,6 @@ using ui::Paint;
 using ui::TextStyle;
 
 namespace {
-
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
 
 bool blank(const std::u16string& s) { return s.find_first_not_of(u" \t\r\n") == std::u16string::npos; }
 
@@ -160,7 +159,7 @@ private:
     void build_results() {
         results_->clear_children();
         if (!error_.empty()) {
-            results_->emplace<ui::Label>(shell_.ui(), shell_.t("common.error_prefix") + u" " + error_, TextStyle::body, Paint::error, true, id_ + "-error");
+            results_->emplace<ui::Label>(shell_.ui(), shell_.error_text(error_), TextStyle::body, Paint::error, true, id_ + "-error");
         } else if (text().size() < 2) {
             results_->emplace<ui::Label>(shell_.ui(), shell_.t("chats.picker_hint"), TextStyle::caption, Paint::text_secondary, true, id_ + "-hint");
         } else if (users_.empty() && !in_flight_) {
@@ -226,10 +225,8 @@ ChatsView::ChatsView(Shell& shell, std::string chat) : Node("chats-view"), shell
 
 ui::Button* ChatsView::button(Node& parent, const std::string& id, const std::u16string& label, std::function<void()> f,
                               ui::Button::Kind kind, char16_t glyph) {
-    auto* b = parent.emplace<ui::Button>(shell_.ui(), id, label, kind, glyph);
-    b->width = ui::Sizing::fit;
-    b->on_click = std::move(f);
-    b->enabled = !busy_;
+    auto* b = add_button(parent, shell_.ui(), id, label, std::move(f), kind, glyph);
+    b->enabled = !actions_.busy();
     return b;
 }
 
@@ -253,23 +250,7 @@ std::u16string ChatsView::when(const std::string& iso) {
 // ---- data ------------------------------------------------------------------------------------------------------------
 
 void ChatsView::act(const std::string& method, const json& params, std::function<void(const json&)> done) {
-    if (busy_) return;
-    busy_ = true;
-    error_.clear();
-    std::weak_ptr<int> alive = alive_;
-    shell_.call(method, params, [this, alive, done = std::move(done)](Result<json> r) {
-        if (!alive.lock()) return;
-        busy_ = false;
-        if (!r) {
-            error_ = u16(r.error().message);
-            shell_.announce(shell_.t("common.error_prefix") + u" " + error_);
-        } else if (done) {
-            done(*r);
-            if (!alive.lock()) return;  // done may leave the view (Save as note opens the Knowledge view)
-        }
-        rebuild();
-    });
-    rebuild();
+    actions_.run({}, method, params, std::move(done));
 }
 
 void ChatsView::load_list() {
@@ -356,10 +337,10 @@ void Shell::ask_new_chat() {
         dp->close();
         call("messaging.create", params, [this](Result<json> r) {
             if (!r) {
-                announce(t("common.error_prefix") + u" " + ui::to_utf16(r.error().message));
+                announce(error_text(r.error().message));
                 return;
             }
-            navigate("#/chats/" + jstr(*r, "id"));  // the new Chat in the reading pane
+            navigate(chat_hash(jstr(*r, "id")));  // the new Chat in the reading pane
         });
     });
     start->enabled = false;
@@ -374,7 +355,7 @@ void Shell::ask_new_chat() {
 void Shell::set_busy(bool busy) {
     call("messaging.busy", {{"busy", busy}}, [this, busy](Result<json> r) {
         if (!r) {
-            announce(t("common.error_prefix") + u" " + ui::to_utf16(r.error().message));
+            announce(error_text(r.error().message));
             return;
         }
         if (status_.is_object() && status_.contains("messaging") && status_["messaging"].is_object())
@@ -432,8 +413,8 @@ void ChatsView::ask_save_note(const std::string& chat) {
         b->on_click = [this, dp, chat, pr] {
             dp->close();
             act("knowledge.note.draft_from_chat", {{"chat", chat}, {"period", pr}}, [this](const json& r) {
-                shell_.knowledge_draft = r;
-                shell_.navigate("#/knowledge");
+                shell_.hand_knowledge_draft(r);
+                shell_.navigate(page_hash(RouteName::knowledge));
             });
         };
     }
@@ -488,7 +469,7 @@ void ChatsView::rebuild() {
         if (!jbool(status_, "connected"))
             emplace<ui::Label>(shell_.ui(), shell_.t("chats.offline"), TextStyle::body, Paint::warning, true, "chats-offline");
         if (!error_.empty())
-            emplace<ui::Label>(shell_.ui(), shell_.t("common.error_prefix") + u" " + error_, TextStyle::body, Paint::error, true, "chats-error");
+            emplace<ui::Label>(shell_.ui(), shell_.error_text(error_), TextStyle::body, Paint::error, true, "chats-error");
         build_conversation(*this);
     }
     if (Node::tree()) {

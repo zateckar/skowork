@@ -13,6 +13,7 @@
 #include "base/encoding.h"
 
 #include "shell/derive.h"
+#include "shell/format.h"
 #include "shell/shortcuts.h"
 #include "ui/bundles.h"
 #include "ui/generated_save_queue.h"
@@ -306,7 +307,7 @@ void Shell::apply_layout(ui::Size viewport) {
 void Shell::show_calendar_event(const std::string& event_id, long long at_ms) {
     page_->show_calendar_event(event_id, at_ms);
     if (route_.name == RouteName::calendar) page_->load_calendar();
-    else navigate("#/calendar");
+    else navigate(page_hash(RouteName::calendar));
 }
 
 void Shell::navigate(const std::string& hash) {
@@ -533,63 +534,40 @@ namespace {
 
 // A moment (unix ms) as local wall time with the UTC offset in effect at that moment (client/work-inbox Local Dates And
 // Numbers). FileTimeToLocalFileTime would apply today's daylight-saving offset to every date.
-bool local_system_time(long long unix_ms, SYSTEMTIME& out) {
-    if (unix_ms <= 0) return false;
+std::optional<LocalTime> local_time(long long unix_ms) {
+    if (unix_ms <= 0) return std::nullopt;
     const unsigned long long ticks = static_cast<unsigned long long>(unix_ms) * 10000ULL + 116444736000000000ULL;
     const FILETIME ft{static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
-    SYSTEMTIME utc;
-    return ::FileTimeToSystemTime(&ft, &utc) && ::SystemTimeToTzSpecificLocalTime(nullptr, &utc, &out);
+    SYSTEMTIME utc, st;
+    if (!::FileTimeToSystemTime(&ft, &utc) || !::SystemTimeToTzSpecificLocalTime(nullptr, &utc, &st)) return std::nullopt;
+    return LocalTime{st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute};
 }
 
-// The window's one date and time format, in every language (client/work-inbox Local Dates And Numbers): 24-hour time
-// ("15:00") and day.month.year ("27.11.2026").
-std::u16string hh_mm(const SYSTEMTIME& st) {
-    char buf[8];
-    std::snprintf(buf, sizeof buf, "%02u:%02u", static_cast<unsigned>(st.wHour % 24), static_cast<unsigned>(st.wMinute % 60));
-    return ui::to_utf16(buf);
-}
-
-std::u16string d_m_y(const SYSTEMTIME& st) {
-    char buf[16];
-    std::snprintf(buf, sizeof buf, "%u.%u.%u", static_cast<unsigned>(st.wDay % 32), static_cast<unsigned>(st.wMonth % 13),
-                  static_cast<unsigned>(st.wYear % 10000));
-    return ui::to_utf16(buf);
+// The separators of a language's numbers ("," and " " in Czech), as Windows knows them.
+struct Separators {
+    wchar_t decimal[8]{}, thousand[8]{};
+};
+Separators separators_of(const std::string& lang) {
+    const std::wstring locale(lang.begin(), lang.end());
+    Separators s;
+    ::GetLocaleInfoEx(locale.c_str(), LOCALE_SDECIMAL, s.decimal, 8);
+    ::GetLocaleInfoEx(locale.c_str(), LOCALE_STHOUSAND, s.thousand, 8);
+    return s;
 }
 
 }  // namespace
 
-std::u16string Shell::clock(long long unix_seconds) {
-    SYSTEMTIME st;
-    if (!local_system_time(unix_seconds * 1000, st)) return u"—";
-    return hh_mm(st);
-}
+std::u16string Shell::clock(long long unix_seconds) { return format_clock(unix_seconds * 1000, local_time); }
 
-std::u16string Shell::day(long long unix_ms) {
-    SYSTEMTIME st;
-    if (!local_system_time(unix_ms, st)) return {};
-    return d_m_y(st);
-}
+std::u16string Shell::day(long long unix_ms) { return format_day(unix_ms, local_time); }
 
-std::u16string Shell::moment_of(const std::string& iso) {
-    if (const auto ms = iso_millis(iso)) return moment(*ms);
-    return ui::to_utf16(iso);
-}
+std::u16string Shell::moment_of(const std::string& iso) { return format_moment_of(iso, now(), local_time); }
 
-std::u16string Shell::date_of(const std::string& iso) {
-    // A calendar date ("2026-11-26") is a day, not a moment: no time zone applies.
-    if (iso.size() == 10 && iso[4] == '-' && iso[7] == '-') {
-        SYSTEMTIME st{};
-        try {
-            st.wYear = static_cast<WORD>(std::stoi(iso.substr(0, 4)));
-            st.wMonth = static_cast<WORD>(std::stoi(iso.substr(5, 2)));
-            st.wDay = static_cast<WORD>(std::stoi(iso.substr(8, 2)));
-        } catch (...) {
-            return ui::to_utf16(iso);
-        }
-        return d_m_y(st);
-    }
-    if (const auto ms = iso_millis(iso)) return day(*ms);
-    return ui::to_utf16(iso);
+std::u16string Shell::date_of(const std::string& iso) { return format_date_of(iso, local_time); }
+
+char Shell::decimal() {
+    const wchar_t d = separators_of(ui().strings.lang()).decimal[0];
+    return d > 0 && d < 0x80 ? static_cast<char>(d) : '.';
 }
 
 std::u16string Shell::number(long long n) {
@@ -597,9 +575,9 @@ std::u16string Shell::number(long long n) {
     const std::wstring locale(lang.begin(), lang.end());
     const std::wstring digits = std::to_wstring(n);
     NUMBERFMTW fmt{};
-    wchar_t decimal[8]{}, thousand[8]{};
-    ::GetLocaleInfoEx(locale.c_str(), LOCALE_SDECIMAL, decimal, 8);
-    ::GetLocaleInfoEx(locale.c_str(), LOCALE_STHOUSAND, thousand, 8);
+    Separators sep = separators_of(lang);
+    wchar_t* decimal = sep.decimal;
+    wchar_t* thousand = sep.thousand;
     fmt.NumDigits = 0;
     fmt.LeadingZero = 1;
     fmt.Grouping = 3;
@@ -622,12 +600,7 @@ std::u16string Shell::tool_words(const std::string& tool) {
     return ui::to_utf16(tool);
 }
 
-std::u16string Shell::moment(long long unix_ms) {
-    SYSTEMTIME st;
-    if (!local_system_time(unix_ms, st)) return {};
-    if (local_day_start(unix_ms, 0) == local_day_start(now(), 0)) return hh_mm(st);
-    return d_m_y(st) + u" " + hh_mm(st);
-}
+std::u16string Shell::moment(long long unix_ms) { return format_moment(unix_ms, now(), local_time); }
 
 bool Shell::copy_text(const std::string& utf8) {
     if (options_.copy_text) return options_.copy_text(utf8);
@@ -875,7 +848,7 @@ void Shell::save_image(const FileRef& file) {
 
 void Shell::open_thread(const std::string& id) {
     // A Chat entry opens its conversation in the reading pane (add-chats-in-inbox D3).
-    if (id.starts_with("chat:")) navigate("#/chats/" + id.substr(5));
+    if (id.starts_with("chat:")) navigate(chat_hash(id.substr(5)));
     else navigate(thread_hash(id));
 }
 
@@ -1090,20 +1063,29 @@ void Shell::move_to(const std::string& id, const std::string& folder_id) {
     });
 }
 
-void Shell::ask_delete(const std::string& id) {
-    auto d = std::make_unique<ui::Dialog>(ui(), "delete-dialog", t("thread.delete_title"));
-    d->body().emplace<ui::Label>(ui(), t("thread.delete_body"));
+void Shell::confirm(const Confirmation& c, std::function<void()> confirmed) {
+    auto d = std::make_unique<ui::Dialog>(ui(), c.dialog_id, c.title);
+    d->body().emplace<ui::Label>(ui(), c.body, ui::TextStyle::body, ui::Paint::text, true, c.body_id);
     ui::Dialog* dp = d.get();
-    d->add_button("delete-confirm", t("thread.delete_confirm"), ui::Button::Kind::primary, [this, dp, id] {
+    d->add_button(c.confirm_id, c.confirm, ui::Button::Kind::primary, [dp, confirmed = std::move(confirmed)] {
         dp->close();
-        call("threads.delete", {{"thread_id", id}, {"confirm", true}}, [this](Result<json> r) {
-            if (r) announce(t("thread.deleted"));
-        });
+        confirmed();
     });
-    ui::Button* cancel = d->add_button("delete-cancel", t("thread.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
+    ui::Button* cancel = d->add_button(c.cancel_id, c.cancel, ui::Button::Kind::standard, [dp] { dp->close(); });
     window_->modal().show(std::move(d));
     window_->tree().set_focus(cancel);  // a destructive action is never the default
     window_->render();
+}
+
+void Shell::ask_delete(const std::string& id) {
+    confirm({.dialog_id = "delete-dialog", .confirm_id = "delete-confirm", .cancel_id = "delete-cancel", .body_id = {},
+             .title = t("thread.delete_title"), .body = t("thread.delete_body"), .confirm = t("thread.delete_confirm"),
+             .cancel = t("thread.cancel")},
+            [this, id] {
+                call("threads.delete", {{"thread_id", id}, {"confirm", true}}, [this](Result<json> r) {
+                    if (r) announce(t("thread.deleted"));
+                });
+            });
 }
 
 namespace {
@@ -1188,22 +1170,17 @@ void Shell::ask_delete_folder(const std::string& folder_id) {
     std::u16string name;
     for (const auto& f : folders_)
         if (f.id == folder_id) name = ui::to_utf16(f.name);
-    auto d = std::make_unique<ui::Dialog>(ui(), "folder-delete-dialog", t("folder.delete_title", {{"folder", name}}));
-    d->body().emplace<ui::Label>(ui(), t("folder.delete_body"));
-    ui::Dialog* dp = d.get();
-    d->add_button("folder-delete-confirm", t("folder.delete"), ui::Button::Kind::primary, [this, dp, folder_id] {
-        dp->close();
-        call("folders.delete", {{"id", folder_id}}, [this, folder_id](Result<json> r) {
-            if (!r) return alert(r.error());
-            announce(t("folder.deleted"));
-            if (view_ == "folder:" + folder_id) navigate("#/inbox");
-            load_folders();
-        });
-    });
-    ui::Button* cancel = d->add_button("folder-delete-cancel", t("thread.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
-    window_->modal().show(std::move(d));
-    window_->tree().set_focus(cancel);  // a destructive action is never the default
-    window_->render();
+    confirm({.dialog_id = "folder-delete-dialog", .confirm_id = "folder-delete-confirm", .cancel_id = "folder-delete-cancel",
+             .body_id = {}, .title = t("folder.delete_title", {{"folder", name}}), .body = t("folder.delete_body"),
+             .confirm = t("folder.delete"), .cancel = t("thread.cancel")},
+            [this, folder_id] {
+                call("folders.delete", {{"id", folder_id}}, [this, folder_id](Result<json> r) {
+                    if (!r) return alert(r.error());
+                    announce(t("folder.deleted"));
+                    if (view_ == "folder:" + folder_id) navigate(view_hash("inbox"));
+                    load_folders();
+                });
+            });
 }
 
 void Shell::show_thread_menu(const std::string& id, const ui::Rect& anchor) {
@@ -1236,7 +1213,7 @@ void Shell::show_thread_menu(const std::string& id, const ui::Rect& anchor) {
                    ui::icon::pin);
     menu->add_item(ui(), "menu-rename", t("thread.rename"), [this, id] { ask_rename(id); });
     // Save Thread As Skill: the editor opens with a draft from this Thread.
-    menu->add_item(ui(), "menu-save-skill", t("thread.save_as_skill"), [this, id] { navigate("#/skills/new?thread=" + id); });
+    menu->add_item(ui(), "menu-save-skill", t("thread.save_as_skill"), [this, id] { navigate(new_skill_hash(id)); });
     if (!te.folder_id.empty())
         menu->add_item(ui(), "menu-move-inbox", t("thread.move_to") + u": " + t("thread.no_folder"),
                        [this, id] { move_to(id, ""); }, ui::icon::folder);
@@ -1254,21 +1231,15 @@ void Shell::ask_leave_chat(const std::string& entry_id) {
     if (!e || !e->is_chat()) return;
     const std::string chat = e->chat_id();
     const std::u16string title = ui::to_utf16(e->title);
-    auto d = std::make_unique<ui::Dialog>(ui(), "chat-leave-dialog", t("chats.leave_title"));
-    d->body().emplace<ui::Label>(ui(), t("chats.leave_body", {{"name", title}}), ui::TextStyle::body, ui::Paint::text, true,
-                                 "chat-leave-dialog-body");
-    ui::Dialog* dp = d.get();
-    d->add_button("chat-leave-dialog-confirm", t("chats.leave"), ui::Button::Kind::primary, [this, dp, chat, title] {
-        dp->close();
-        call("messaging.leave", {{"chat", chat}}, [this, title](Result<json> r) {
-            if (!r) return alert(r.error());
-            announce(t("chats.left", {{"name", title}}));
-        });
-    });
-    ui::Button* cancel = d->add_button("chat-leave-dialog-cancel", t("chats.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
-    window_->modal().show(std::move(d));
-    window_->tree().set_focus(cancel);
-    window_->render();
+    confirm({.dialog_id = "chat-leave-dialog", .confirm_id = "chat-leave-dialog-confirm", .cancel_id = "chat-leave-dialog-cancel",
+             .body_id = "chat-leave-dialog-body", .title = t("chats.leave_title"), .body = t("chats.leave_body", {{"name", title}}),
+             .confirm = t("chats.leave"), .cancel = t("chats.cancel")},
+            [this, chat, title] {
+                call("messaging.leave", {{"chat", chat}}, [this, title](Result<json> r) {
+                    if (!r) return alert(r.error());
+                    announce(t("chats.left", {{"name", title}}));
+                });
+            });
 }
 
 // ---- keyboard ----------------------------------------------------------------------------------------------------
@@ -1290,11 +1261,11 @@ bool Shell::on_key(const ui::KeyEvent& e) {
     const std::string target = ctx.on_list_entry ? list_->selected_thread() : open_id_;
     const bool chat = target.starts_with("chat:");  // read when opened, never deleted (add-chats-in-inbox D3)
     switch (*cmd) {
-        case Command::new_thread: navigate("#/threads/new"); return true;
+        case Command::new_thread: navigate(new_thread_hash()); return true;
         case Command::search: open_search(); return true;
         case Command::palette: open_palette(); return true;
         case Command::toggle_rail: toggle_rail(); return true;
-        case Command::settings: navigate("#/settings"); return true;
+        case Command::settings: navigate(settings_hash()); return true;
         case Command::help: show_shortcuts(); return true;
         case Command::archive: {
             const ThreadEntry* te = entry(target);

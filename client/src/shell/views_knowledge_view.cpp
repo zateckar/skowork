@@ -8,7 +8,9 @@
 // readers opened from one another.
 #include "base/strings.h"
 #include "platform/win.h"
+#include "shell/format.h"
 #include "shell/shell.h"
+#include "shell/widgets.h"
 #include "ui/text16.h"
 #include "ui/textfield.h"
 
@@ -26,8 +28,6 @@ using ui::TextStyle;
 namespace {
 
 const char* const kTabs[] = {"files", "notes", "threads", "mail", "calendar", "meetings", "teams"};
-
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
 
 bool blank(const std::u16string& s) { return s.find_first_not_of(u" \t\r\n") == std::u16string::npos; }
 
@@ -212,7 +212,7 @@ KnowledgeView::KnowledgeView(Shell& shell) : Node("knowledge-view"), shell_(shel
     list_pane_->role = ui::Role::pane;
     list_pane_->name = shell_.t("knowledge.list");
     list_pane_->width = Sizing::fixed;
-    list_pane_->fixed_w = std::clamp(shell_.knowledge_list_w, kListMin, kListMax);
+    list_pane_->fixed_w = std::clamp(shell_.knowledge_list_width(), kListMin, kListMax);
     list_pane_->height = Sizing::fill;
     list_pane_->gap = 6;
     list_head_ = list_pane_->emplace<Node>("knowledge-list-head");
@@ -222,7 +222,7 @@ KnowledgeView::KnowledgeView(Shell& shell) : Node("knowledge-view"), shell_(shel
     list_->height = Sizing::fill;
     list_->role = ui::Role::list;
     split_->splitter = split_->emplace<ui::Splitter>("knowledge-splitter", shell_.t("knowledge.list_width"), *list_pane_, kListMin, kListMax);
-    split_->splitter->on_resized = [this](float w) { shell_.knowledge_list_w = w; };
+    split_->splitter->on_resized = [this](float w) { shell_.set_knowledge_list_width(w); };
     reader_ = split_->emplace<ui::ScrollView>("knowledge-reader");
     reader_->scrolls = true;
     reader_->height = Sizing::fill;
@@ -231,15 +231,11 @@ KnowledgeView::KnowledgeView(Shell& shell) : Node("knowledge-view"), shell_(shel
     reader_->padding = ui::Insets::xy(20, 4);
     reader_->gap = 10;
 
-    section_ = shell_.knowledge_section;
+    section_ = shell_.knowledge_section();
     rebuild();
     changed();
     // Save as note from a Chat (add-save-as-note D3): the Chats view handed over a draft.
-    if (shell_.knowledge_draft.is_object()) {
-        const json d = std::move(shell_.knowledge_draft);
-        shell_.knowledge_draft = nullptr;
-        open_draft(d);
-    }
+    if (const json d = shell_.take_knowledge_draft(); d.is_object()) open_draft(d);
 }
 
 void KnowledgeView::changed() {
@@ -264,51 +260,25 @@ void KnowledgeView::changed() {
 }
 
 ui::Label* KnowledgeView::text(Node& parent, const std::u16string& s, Paint color, const std::string& id) {
-    return parent.emplace<ui::Label>(shell_.ui(), s, TextStyle::body, color, true, id);
+    return add_text(parent, shell_.ui(), s, color, id);
 }
 
 ui::Button* KnowledgeView::button(Node& parent, const std::string& id, const std::u16string& label, std::function<void()> f,
                                   ui::Button::Kind kind, char16_t glyph) {
-    auto* b = parent.emplace<ui::Button>(shell_.ui(), id, label, kind, glyph);
-    b->width = Sizing::fit;
-    b->on_click = std::move(f);
-    b->enabled = !busy_;
+    auto* b = add_button(parent, shell_.ui(), id, label, std::move(f), kind, glyph);
+    b->enabled = !actions_.busy();
     return b;
 }
 
 std::u16string KnowledgeView::size_text(long long n) {
-    if (n < 1024) return shell_.t("knowledge.bytes", {{"n", u16(std::to_string(n))}});
-    if (n < 1024 * 1024) return shell_.t("knowledge.kb", {{"n", u16(std::to_string((n + 512) / 1024))}});
-    const long long tenths = (n * 10 + 512 * 1024) / (1024 * 1024);
-    std::u16string v = u16(std::to_string(tenths / 10)) + std::u16string(1, static_cast<char16_t>(shell_.decimal())) + u16(std::to_string(tenths % 10));
-    return shell_.t("knowledge.mb", {{"n", v}});
+    return format_bytes(static_cast<double>(n), shell_.ui().strings, shell_.decimal());
 }
 
 // ---- data ----------------------------------------------------------------------------------------------------------
 
 void KnowledgeView::act(const std::string& method, const json& params, std::function<void(const json&)> done,
                         std::function<bool()> current) {
-    if (busy_) return;
-    busy_ = true;
-    error_.clear();
-    std::weak_ptr<int> alive = alive_;
-    shell_.call(method, params, [this, alive, done = std::move(done), current = std::move(current)](Result<json> r) {
-        if (!alive.lock()) return;
-        busy_ = false;
-        if (current && !current()) {
-            rebuild();
-            return;
-        }
-        if (!r) {
-            error_ = u16(r.error().message);
-            shell_.announce(shell_.t("common.error_prefix") + u" " + error_);
-        } else if (done) {
-            done(*r);
-            if (!alive.lock()) return;  // done may leave the view (Save as note opens the Knowledge view)
-        }
-        rebuild();
-    });
-    rebuild();
+    actions_.run({}, method, params, std::move(done), std::move(current));
 }
 
 void KnowledgeView::load_list() {
@@ -444,7 +414,7 @@ void KnowledgeView::save_mail_as_note(long long item_id) {
 
 void KnowledgeView::open_origin(const json& origin) {
     if (jstr(origin, "kind") == "chat") {
-        shell_.navigate("#/chats/" + jstr(origin, "ref"));
+        shell_.navigate(chat_hash(jstr(origin, "ref")));
         return;
     }
     const long long id = jint(origin, "item_id");
@@ -452,7 +422,8 @@ void KnowledgeView::open_origin(const json& origin) {
     ++search_request_;
     results_ = nullptr;
     shown_query_.clear();
-    section_ = shell_.knowledge_section = "sources";
+    shell_.set_knowledge_section("sources");
+    section_ = "sources";
     if (tab_ != "mail") {
         tab_ = "mail";
         items_ = nullptr;
@@ -501,7 +472,7 @@ void KnowledgeView::search() {
         clear_search();
         return;
     }
-    if (busy_) return;
+    if (actions_.busy()) return;
     const std::u16string q = query_;
     const size_t request = ++search_request_;
     act("knowledge.search", {{"query", ui::to_utf8(q)}, {"limit", 20}}, [this, q](const json& r) {
@@ -887,7 +858,7 @@ void KnowledgeView::confirm_preview() {
                     if (!r) {
                         preview_->confirming = false;
                         preview_->problem = u16(r.error().message);
-                        shell_.announce(shell_.t("common.error_prefix") + u" " + preview_->problem);
+                        shell_.announce(shell_.error_text(preview_->problem));
                         fill_preview();
                         return;
                     }
@@ -1133,7 +1104,7 @@ void KnowledgeView::preview_publish() {
         publish_->busy = false;
         if (!r) {
             publish_->problem = u16(r.error().message);
-            shell_.announce(shell_.t("common.error_prefix") + u" " + publish_->problem);
+            shell_.announce(shell_.error_text(publish_->problem));
         } else {
             publish_->problem.clear();
             publish_->preview = *r;
@@ -1168,7 +1139,7 @@ void KnowledgeView::confirm_publish() {
         }
         if (!r) {
             publish_->problem = u16(r.error().message);
-            shell_.announce(shell_.t("common.error_prefix") + u" " + publish_->problem);
+            shell_.announce(shell_.error_text(publish_->problem));
             fill_publish();
             return;
         }
@@ -1242,7 +1213,7 @@ void KnowledgeView::rebuild_messages() {
         text(*messages_, shell_.t("knowledge.file_source_warning", {{"reason", file_source_error_}}), Paint::warning,
              "knowledge-source-warning-files");
     if (!notice_.empty()) messages_->emplace<ui::Label>(shell_.ui(), notice_, TextStyle::caption, Paint::text_secondary, true, "knowledge-notice");
-    if (!error_.empty()) text(*messages_, shell_.t("common.error_prefix") + u" " + error_, Paint::error, "knowledge-error");
+    if (!error_.empty()) text(*messages_, shell_.error_text(error_), Paint::error, "knowledge-error");
     messages_->visible = !messages_->children().empty();
 }
 
@@ -1637,7 +1608,7 @@ void KnowledgeView::build_item(Node& parent) {
     }
     more_ = actions->emplace<ui::IconButton>(u, "knowledge-item-more", ui::icon::more, shell_.t("knowledge.more"));
     more_->on_click = [this] { show_more_menu(); };
-    more_->enabled = !busy_;
+    more_->enabled = !actions_.busy();
     build_item_jumps(*box);
 
     // Sharing in one line.
@@ -1811,7 +1782,7 @@ void KnowledgeView::set_section(const std::string& section) {
     results_ = nullptr;
     shown_query_.clear();
     section_ = section;
-    shell_.knowledge_section = section;
+    shell_.set_knowledge_section(section);
     load_section();
     rebuild();
 }

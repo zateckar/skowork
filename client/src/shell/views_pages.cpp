@@ -5,6 +5,7 @@
 #include "shell/derive.h"
 #include "shell/format.h"
 #include "shell/shell.h"
+#include "shell/widgets.h"
 #include "ui/bundles.h"
 #include "ui/text16.h"
 #include "ui/textfield.h"
@@ -39,8 +40,6 @@ const Section kSections[] = {
     {"privacy", "settings.privacy.title", false},
     {"policy", "settings.policy.title", false},          {"about", "settings.about_section.title", false},
 };
-
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
 
 // The groups of the Settings list (client/work-inbox Settings Navigation), in kSections ids.
 struct SectionGroup {
@@ -162,15 +161,12 @@ void PagePane::row(Node& parent, const std::string& id, const std::u16string& ke
 }
 
 ui::Label* PagePane::text(Node& parent, const std::u16string& s, Paint color, const std::string& id) {
-    return parent.emplace<ui::Label>(shell_.ui(), s, TextStyle::body, color, true, id);
+    return add_text(parent, shell_.ui(), s, color, id);
 }
 
 ui::Button* PagePane::button(Node& parent, const std::string& id, const std::u16string& label, std::function<void()> f,
                              ui::Button::Kind kind, char16_t glyph) {
-    auto* b = parent.emplace<ui::Button>(shell_.ui(), id, label, kind, glyph);
-    b->width = Sizing::fit;
-    b->on_click = std::move(f);
-    return b;
+    return add_button(parent, shell_.ui(), id, label, std::move(f), kind, glyph);
 }
 
 // A choice from a short list: a button showing the current value that opens a menu of the options.
@@ -205,7 +201,7 @@ void PagePane::setting_switch(Node& parent, const std::string& id, const std::u1
     r->gap = 12;
     auto* c = r->emplace<ui::Checkbox>(shell_.ui(), id, label, on);
     c->width = Sizing::fit;
-    c->enabled = !managed && busy_.empty();
+    c->enabled = !managed && !actions_.busy();
     c->on_change = std::move(change);
     if (managed) {
         c->help = shell_.t("settings.managed");
@@ -217,27 +213,17 @@ void PagePane::setting_switch(Node& parent, const std::string& id, const std::u1
 
 // Runs a host call as the page's one action in progress; errors show under the page's sections.
 void PagePane::act(const std::string& id, const std::string& method, const json& params, std::function<void(const json&)> done) {
-    if (!busy_.empty()) return;
-    busy_ = id;
-    errors_.erase(id);
-    std::weak_ptr<int> alive = alive_;
-    shell_.call(method, params, [this, alive, id, done = std::move(done)](Result<json> r) {
-        if (!alive.lock()) return;
-        busy_.clear();
-        if (!r) {
-            errors_[id] = ui::to_utf16(r.error().message);
-            shell_.announce(shell_.t("common.error_prefix") + u" " + errors_[id]);
-        } else if (done) {
-            done(*r);
-        }
-        rebuild();
-    });
-    rebuild();
+    actions_.run(id, method, params, std::move(done));
 }
 
 void PagePane::error_line(Node& parent, const std::string& id) {
     if (const auto it = errors_.find(id); it != errors_.end())
-        text(parent, shell_.t("common.error_prefix") + u" " + it->second, Paint::error, id + "-error");
+        text(parent, shell_.error_text(it->second), Paint::error, id + "-error");
+}
+
+void PagePane::loading_or_error(Node& parent, const std::string& id) {
+    if (!errors_.contains(id)) text(parent, shell_.t("common.loading"), Paint::text_secondary);
+    error_line(parent, id);
 }
 
 // ---- data ------------------------------------------------------------------------------------------------------
@@ -365,7 +351,7 @@ void PagePane::rebuild() {
     } else if (r.name == RouteName::settings) {
         build_settings();
     } else if (r.name == RouteName::telemetry) {
-        button(*head, "telemetry-back", shell_.t("telemetry.back"), [this] { shell_.navigate("#/settings/privacy"); });
+        button(*head, "telemetry-back", shell_.t("telemetry.back"), [this] { shell_.navigate(settings_hash("privacy")); });
         button(*head, "telemetry-refresh", shell_.t("telemetry.refresh"), [this] { load(); });
         build_telemetry();
     } else if (r.name == RouteName::about) {
@@ -377,7 +363,7 @@ void PagePane::rebuild() {
         if (!e || e->key() != r.hash) e = std::make_unique<SkillEditor>(shell_, r);
         editor_ = static_cast<SkillEditor*>(add(std::move(e)));
     } else if (r.name == RouteName::automation) {
-        button(*head, "automation-back", shell_.t("automation.back"), [this] { shell_.navigate("#/settings/automations"); });
+        button(*head, "automation-back", shell_.t("automation.back"), [this] { shell_.navigate(settings_hash("automations")); });
         build_automation();
     } else if (r.name == RouteName::automation_editor) {
         std::unique_ptr<AutomationEditor> e = std::move(kept_auto_editor_);
@@ -485,7 +471,7 @@ void PagePane::build_status() {
     if (as == "sign_in_required") {
         button(*id, "status-sign-in", shell_.t("status.identity.sign_in"), [this] { act("sign-in", "identity.sign_in", json::object()); },
                ui::Button::Kind::primary)
-            ->enabled = busy_.empty();
+            ->enabled = !actions_.busy();
         error_line(*id, "sign-in");
     }
 
@@ -497,7 +483,7 @@ void PagePane::build_status() {
     const bool paused = until > now_s;
     text(*b,
          paused ? shell_.t("status.background.paused",
-                           {{"until", shell_.clock(until)}, {"remaining", u16(format_duration(static_cast<double>(until - now_s)))}})
+                           {{"until", shell_.clock(until)}, {"remaining", format_duration(static_cast<double>(until - now_s), shell_.ui().strings)}})
                 : shell_.t("status.background.running"),
          paused ? Paint::warning : Paint::text, "status-background-state");
     auto* pause = b->emplace<Node>("status-pause");
@@ -508,7 +494,7 @@ void PagePane::build_status() {
     // One Pause button with the durations in its menu; while paused, only Resume now (Plain Information).
     if (!paused) {
         auto* p = button(*pause, "status-pause-button", shell_.t("status.background.pause"), [] {});
-        p->enabled = busy_.empty();
+        p->enabled = !actions_.busy();
         ui::Button* pp = p;
         p->on_click = [this, pp] {
             auto menu = std::make_unique<ui::Menu>("status-pause-menu", shell_.t("status.background.pause_group"));
@@ -532,7 +518,7 @@ void PagePane::build_status() {
                 shell_.announce(shell_.t("status.background.resumed"));
                 shell_.refresh_app_status();
             });
-        }, ui::Button::Kind::primary)->enabled = busy_.empty();
+        }, ui::Button::Kind::primary)->enabled = !actions_.busy();
     error_line(*b, "pause");
     b->emplace<ui::Label>(shell_.ui(), shell_.t("status.background.deferred_title"), TextStyle::body_strong)->role = ui::Role::heading;
     const auto reasons = deferral_reasons(s);
@@ -556,13 +542,13 @@ void PagePane::build_status() {
         const double total = static_cast<double>(jint(usage_, "total")), max = static_cast<double>(jint(usage_, "max"));
         const char d = shell_.decimal();
         const double used = max > 0 ? total / max : 0;
-        const std::u16string line = max > 0 ? shell_.t("status.storage.used", {{"used", u16(format_bytes(total, d))}, {"max", u16(format_bytes(max, d))}}) +
+        const std::u16string line = max > 0 ? shell_.t("status.storage.used", {{"used", format_bytes(total, shell_.ui().strings, d)}, {"max", format_bytes(max, shell_.ui().strings, d)}}) +
                                                   u" (" + u16(format_percent(used, d)) + u")"
-                                            : u16(format_bytes(total, d));
+                                            : format_bytes(total, shell_.ui().strings, d);
         text(*sc, line, Paint::text, "status-storage-used");
         if (max > 0) {
             auto* bar = sc->emplace<UsageBar>(usage_segments(usage_["categories"], max), used >= 0.9);
-            bar->name = shell_.t("status.storage.bar_label", {{"used", u16(format_bytes(total, d))}, {"max", u16(format_bytes(max, d))},
+            bar->name = shell_.t("status.storage.bar_label", {{"used", format_bytes(total, shell_.ui().strings, d)}, {"max", format_bytes(max, shell_.ui().strings, d)},
                                                              {"pct", u16(format_percent(used, d))}});
         }
         if (used >= 0.9) text(*sc, shell_.t("status.storage.nearly_full"), Paint::warning, "status-storage-nearly-full");
@@ -576,7 +562,7 @@ void PagePane::build_status() {
             for (const UsageSegment& g : segs) {
                 const std::string key = "status.storage.category." + g.name;
                 row(*list, "status-storage-" + g.name, shell_.ui().strings.has(key) ? shell_.t(key) : u16(g.name),
-                    u16(format_bytes(static_cast<double>(g.bytes), d)));
+                    format_bytes(static_cast<double>(g.bytes), shell_.ui().strings, d));
             }
             for (const auto& item : list->children()) item->role = ui::Role::list_item;
         }
@@ -622,7 +608,7 @@ void PagePane::build_settings() {
                 if (std::string(s.id) == id) {
                     const std::string sid = id;
                     nav->emplace<SectionItem>(shell_.ui(), "settings-jump-" + sid, shell_.t(s.title), settings_section_ == sid,
-                                              [this, sid] { shell_.navigate("#/settings/" + sid); });
+                                              [this, sid] { shell_.navigate(settings_hash(sid)); });
                 }
     }
     auto* content = layout->emplace<Node>("settings-content");
@@ -659,7 +645,7 @@ void PagePane::build_settings() {
                            shell_.apply_language(v);
                        });
                    },
-                   settings_.is_object() && !jbool(lang, "managed") && busy_.empty());
+                   settings_.is_object() && !jbool(lang, "managed") && !actions_.busy());
             if (jbool(lang, "managed"))
                 c->emplace<ui::Label>(shell_.ui(), shell_.t("settings.managed"), TextStyle::caption, Paint::text_secondary, true,
                                       "settings-language-managed");
@@ -703,7 +689,7 @@ void PagePane::build_settings() {
                                shell_.announce(shell_.t("settings.general.saved"));
                            });
                        },
-                       busy_.empty());
+                       !actions_.busy());
                 c->emplace<ui::Label>(shell_.ui(), shell_.t("settings.general.dictation_language_hint"), TextStyle::caption,
                                       Paint::text_secondary);
             }
@@ -760,7 +746,7 @@ void PagePane::build_settings() {
             build_files(*c);
         } else if (id == "about") {
             text(*c, shell_.t("settings.about_section.body"), Paint::text_secondary);
-            button(*c, "settings-open-about", shell_.t("settings.about_section.open"), [this] { shell_.navigate("#/about"); });
+            button(*c, "settings-open-about", shell_.t("settings.about_section.open"), [this] { shell_.navigate(page_hash(RouteName::about)); });
         }
     }
 }
@@ -848,9 +834,7 @@ void PagePane::build_connections(Node& c) {
 }
 
 void PagePane::load_skills(bool reload) {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("skills.catalog", json{{"reload", reload}}, [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("skills.catalog", json{{"reload", reload}}, guard([this](Result<json> res) {
         if (res) {
             skills_ = *res;
             errors_.erase("skills");
@@ -858,7 +842,7 @@ void PagePane::load_skills(bool reload) {
             errors_["skills"] = ui::to_utf16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 // The Skills section (client/skills Skill Load Tiers, Skill Tool Scope, Skill MCP Requirements): every name with the
@@ -954,7 +938,7 @@ void PagePane::build_skills(Node& c) {
                 }, ui::Button::Kind::subtle);
             // Skill Authoring: the user's own Skills open in the editor.
             if (tier_id == "private")
-                button(*acts, "skill-edit-" + skill, shell_.t("settings.skills.edit"), [this, skill] { shell_.navigate("#/skills/edit/" + skill); },
+                button(*acts, "skill-edit-" + skill, shell_.t("settings.skills.edit"), [this, skill] { shell_.navigate(skill_edit_hash(skill)); },
                        ui::Button::Kind::subtle)
                     ->name = shell_.t("settings.skills.edit_named", {{"name", u16(skill)}});
             // Details (Plain Settings Details): where the Skill comes from, its version and its other copies.
@@ -987,14 +971,12 @@ void PagePane::build_skills(Node& c) {
     auto* actions = c.emplace<Node>();
     actions->axis = ui::Axis::row;
     actions->gap = 8;
-    button(*actions, "settings-skills-new", shell_.t("settings.skills.new"), [this] { shell_.navigate("#/skills/new"); });
+    button(*actions, "settings-skills-new", shell_.t("settings.skills.new"), [this] { shell_.navigate(new_skill_hash()); });
     button(*actions, "settings-skills-reload", shell_.t("settings.skills.reload"), [this] { load_skills(true); }, ui::Button::Kind::subtle);
 }
 
 void PagePane::load_policy() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("policy.summary", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("policy.summary", json::object(), guard([this](Result<json> res) {
         if (res) {
             policy_ = *res;
             errors_.erase("policy");
@@ -1002,7 +984,7 @@ void PagePane::load_policy() {
             errors_["policy"] = ui::to_utf16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 namespace {
@@ -1071,8 +1053,7 @@ std::u16string folders_words(Shell& shell, const json& v, std::u16string& tip) {
 void PagePane::build_policy(Node& c) {
     text(c, shell_.t("settings.policy.body"), Paint::text_secondary);
     if (!policy_.is_object()) {
-        if (!errors_.contains("policy")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "policy");
+        loading_or_error(c, "policy");
         return;
     }
     const json empty = json::object();
@@ -1169,7 +1150,7 @@ void PagePane::build_policy(Node& c) {
             shell_.announce(shell_.t("settings.policy.refreshed"));
             load_policy();
         });
-    })->enabled = busy_.empty();
+    })->enabled = !actions_.busy();
     error_line(c, "policy");
 }
 
@@ -1225,7 +1206,7 @@ void PagePane::build_files(Node& c) {
                 shell_.announce(shell_.t("settings.files.granted"));
                 load_policy();
             });
-        })->enabled = busy_.empty() && !grantable.empty();
+        })->enabled = !actions_.busy() && !grantable.empty();
     }
     error_line(c, "files");
 }
@@ -1247,7 +1228,7 @@ void PagePane::build_privacy(Node& c) {
     text(c, shell_.t("settings.privacy.telemetry_body"), Paint::text_secondary);
     if (const json* tel = jobj(shell_.status(), "telemetry"))
         row(c, "settings-telemetry-level", shell_.t("telemetry.level.level"), shell_.t("telemetry.levels." + jstr(*tel, "level", "metadata")));
-    button(c, "settings-open-telemetry", shell_.t("settings.privacy.telemetry_open"), [this] { shell_.navigate("#/settings/telemetry"); });
+    button(c, "settings-open-telemetry", shell_.t("settings.privacy.telemetry_open"), [this] { shell_.navigate(settings_hash("telemetry")); });
 
     // Diagnostics.
     c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.diagnostics.title"), TextStyle::body_strong)->role = ui::Role::heading;
@@ -1273,7 +1254,7 @@ void PagePane::build_privacy(Node& c) {
                verbose_minutes_ = std::stoll(v);
                rebuild();
            },
-           !on && busy_.empty());
+           !on && !actions_.busy());
     error_line(c, "verbose");
 
     // Delete everything.
@@ -1422,7 +1403,7 @@ void PagePane::build_telemetry() {
             const char d = shell_.decimal();
             std::u16string detail = shell_.t("telemetry.crashes.detail", {{"code", u16(jstr(sum, "exception_code"))},
                                                                           {"module", u16(jstr(sum, "module"))},
-                                                                          {"size", u16(format_bytes(static_cast<double>(jint(cr, "size")), d))}});
+                                                                          {"size", format_bytes(static_cast<double>(jint(cr, "size")), shell_.ui().strings, d)}});
             item->emplace<ui::Label>(shell_.ui(), detail, TextStyle::caption, Paint::text_secondary, true, "telemetry-crash-detail-" + id)->role = ui::Role::none;
             std::string modules;
             if (sum.contains("modules") && sum["modules"].is_array())
@@ -1439,7 +1420,7 @@ void PagePane::build_telemetry() {
                         telemetry_ = r;
                         shell_.announce(shell_.t("telemetry.crashes.deleted"));
                     });
-                })->enabled = busy_.empty();
+                })->enabled = !actions_.busy();
         }
         error_line(*cc, "crash");
     }

@@ -288,7 +288,7 @@ void ComposerView::attach(const std::vector<std::wstring>& paths) {
         std::error_code ec;
         const auto size = std::filesystem::file_size(path, ec);
         if (ec) {
-            show_error(shell_.t("common.error_prefix") + u" " + ui::to_utf16(ec.message()));
+            show_error(shell_.error_text(ec.message()));
             continue;
         }
         if (static_cast<long long>(size) > kMaxBytes) {
@@ -298,7 +298,7 @@ void ComposerView::attach(const std::vector<std::wstring>& paths) {
         std::ifstream in(path, std::ios::binary);
         const std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (!in && !in.eof()) {
-            show_error(shell_.t("common.error_prefix") + u" " + name16);
+            show_error(shell_.error_text(name16));
             continue;
         }
         ++attaching_;
@@ -324,7 +324,7 @@ void ComposerView::rebuild_attachments() {
         const std::u16string name16 = ui::to_utf16(a.name);
         auto* chip = attachments_->emplace<ui::Box>("attachment-" + a.id, Paint::surface, 12, Paint::border);
         chip->role = ui::Role::list_item;
-        chip->name = name16 + u", " + ui::to_utf16(format_bytes(static_cast<double>(a.size), shell_.decimal()));
+        chip->name = name16 + u", " + format_bytes(static_cast<double>(a.size), shell_.ui().strings, shell_.decimal());
         chip->axis = ui::Axis::row;
         chip->width = Sizing::fit;
         chip->gap = 6;

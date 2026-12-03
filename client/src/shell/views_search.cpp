@@ -160,7 +160,7 @@ void SearchView::query(const std::string& q) {
         status_->visible = true;
         if (!r) {
             status_->color = Paint::error;
-            status_->set_text(shell_.t("common.error_prefix") + u" " + ui::to_utf16(r.error().message));
+            status_->set_text(shell_.error_text(r.error().message));
             shell_.announce(status_->text());
             relayout();
             return;

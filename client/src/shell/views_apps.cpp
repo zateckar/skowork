@@ -15,8 +15,6 @@ using ui::TextStyle;
 
 namespace {
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 std::u16string join(const json& list) {
     std::u16string s;
     if (list.is_array())
@@ -28,9 +26,7 @@ std::u16string join(const json& list) {
 }  // namespace
 
 void PagePane::load_apps() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("apps.list", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("apps.list", json::object(), guard([this](Result<json> res) {
         if (res) {
             apps_ = *res;
             errors_.erase("apps");
@@ -38,7 +34,7 @@ void PagePane::load_apps() {
             errors_["apps"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::apps_changed() {
@@ -86,23 +82,20 @@ void PagePane::ask_change_app(const std::string& id, const std::u16string& title
     shell_.ask_text_value("apps-change-dialog", shell_.t("apps.change_title", {{"name", title}}), shell_.t("apps.change_label"), u"",
                           [this, id, title](const std::string& request) {
                               const std::string text = ui::to_utf8(shell_.t("apps.change_message", {{"name", title}, {"id", u16(id)}, {"request", u16(request)}}));
-                              std::weak_ptr<int> alive = alive_;
-                              shell_.call("inbox.send", {{"thread_key", "new"}, {"text", text}, {"mode", "queue"}}, [this, alive](Result<json> r) {
-                                  if (!alive.lock()) return;
+                                                        shell_.call("inbox.send", {{"thread_key", "new"}, {"text", text}, {"mode", "queue"}}, guard([this](Result<json> r) {
                                   if (!r) {
                                       errors_["apps"] = u16(r.error().message);
                                       return rebuild();
                                   }
                                   if (const std::string thread = jstr(*r, "thread_id"); !thread.empty()) shell_.navigate(thread_hash(thread));
-                              });
+                              }));
                           });
 }
 
 void PagePane::build_apps() {
     text(*this, shell_.t("apps.body"), Paint::text_secondary, "apps-body");
     if (!apps_.is_object()) {
-        if (!errors_.contains("apps")) text(*this, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(*this, "apps");
+        loading_or_error(*this, "apps");
         return;
     }
     if (const std::string why = jstr(apps_, "unavailable"); !why.empty())
@@ -136,7 +129,7 @@ void PagePane::build_apps() {
             const std::string used = jstr(a, "last_used");
             const std::u16string when = used.empty() ? shell_.t("apps.never")
                                                      : format_relative(used, shell_.now(), shell_.ui().strings, [this](long long ms) { return shell_.day(ms); });
-            text(*item, shell_.t("apps.meta", {{"size", u16(format_bytes(static_cast<double>(jint(a, "size")), decimal))}, {"when", when}}),
+            text(*item, shell_.t("apps.meta", {{"size", format_bytes(static_cast<double>(jint(a, "size")), shell_.ui().strings, decimal)}, {"when", when}}),
                  Paint::text_secondary, "app-meta-" + id);
             if (const std::string p = jstr(a, "problem"); !p.empty()) text(*item, u16(p), Paint::warning, "app-problem-" + id);
             auto* actions = item->emplace<Node>();
@@ -145,9 +138,9 @@ void PagePane::build_apps() {
             actions->padding.top = 4;
             auto* open = button(*actions, "app-open-" + id, shell_.t("apps.open"), [this, id, title] { open_app(id, title); });
             open->name = shell_.t("apps.open_named", {{"name", title}});
-            open->enabled = busy_.empty() && can_run && jstr(a, "problem").empty();
+            open->enabled = !actions_.busy() && can_run && jstr(a, "problem").empty();
             auto* more = actions->emplace<ui::IconButton>(shell_.ui(), "app-more-" + id, ui::icon::more, shell_.t("apps.more_named", {{"name", title}}));
-            more->enabled = busy_.empty();
+            more->enabled = !actions_.busy();
             ui::IconButton* mp = more;
             const bool can_change = shell_.runs_blocked().empty();
             more->on_click = [this, id, title, running, can_change, mp] {

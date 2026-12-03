@@ -12,19 +12,10 @@ using ui::Node;
 using ui::Paint;
 using ui::TextStyle;
 
-namespace {
-
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
-
-}  // namespace
-
 // ---- Settings > Triage --------------------------------------------------------------------------------------------------
 
 void PagePane::load_triage() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("triage.status", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("triage.status", json::object(), guard([this](Result<json> res) {
         if (res) {
             triage_ = *res;
             errors_.erase("triage");
@@ -32,7 +23,7 @@ void PagePane::load_triage() {
             errors_["triage"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::triage_changed() {
@@ -42,8 +33,7 @@ void PagePane::triage_changed() {
 void PagePane::build_triage(Node& c) {
     text(c, shell_.t("settings.triage.body"), Paint::text_secondary);
     if (!triage_.is_object()) {
-        if (!errors_.contains("triage")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "triage");
+        loading_or_error(c, "triage");
         return;
     }
     const json& s = triage_;
@@ -88,7 +78,7 @@ void PagePane::build_triage(Node& c) {
                 configure({{"folders", rest}}, "settings.triage.saved");
             }, ui::Button::Kind::subtle);
             rm->name = shell_.t("settings.mail.remove_named", {{"name", what}});
-            rm->enabled = busy_.empty();
+            rm->enabled = !actions_.busy();
         }
         if (folders.empty()) text(*list, shell_.t("settings.triage.no_folders"), Paint::text_secondary, "triage-no-folders");
         auto* field = c.emplace<ui::TextField>(shell_.ui(), "triage-folder-name", shell_.t("settings.triage.folder_name"));
@@ -103,7 +93,7 @@ void PagePane::build_triage(Node& c) {
             all.push_back(value);
             triage_folder_.clear();
             configure({{"folders", all}}, "settings.triage.saved");
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
         setting_switch(c, "triage-calendar", shell_.t("settings.triage.calendar"), jbool(s, "calendar"), false,
                        [configure](bool v) { configure({{"calendar", v}}, "settings.triage.saved"); });
         setting_switch(c, "triage-teams", shell_.t("settings.triage.teams"), jbool(s, "teams"), false,
@@ -126,7 +116,7 @@ void PagePane::build_triage(Node& c) {
             const std::string value = ui::to_utf8(triage_duties_.value_or(u""));
             triage_duties_.reset();
             configure({{"responsibilities", value}}, "settings.triage.saved");
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
 
         // Status.
         // improve-item-preparation D5: series the user stopped preparing, each with Resume.
@@ -141,7 +131,7 @@ void PagePane::build_triage(Node& c) {
                         shell_.announce(shell_.t("settings.triage.series_resumed"));
                         load_triage();
                     });
-                })->enabled = busy_.empty();
+                })->enabled = !actions_.busy();
             }
         }
         c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.triage.status"), TextStyle::body_strong)->role = ui::Role::heading;
@@ -172,7 +162,7 @@ void PagePane::build_triage(Node& c) {
                     shell_.announce(shell_.t("settings.triage.resumed"));
                     load_triage();
                 });
-            })->enabled = busy_.empty();
+            })->enabled = !actions_.busy();
         }
     }
     auto* del = button(c, "triage-delete", shell_.t("settings.triage.delete"), [this] {
@@ -190,7 +180,7 @@ void PagePane::build_triage(Node& c) {
         shell_.window().modal().show(std::move(d));
         shell_.window().render();
     }, ui::Button::Kind::subtle);
-    del->enabled = busy_.empty();
+    del->enabled = !actions_.busy();
     error_line(c, "triage");
 }
 

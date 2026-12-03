@@ -21,8 +21,6 @@ namespace {
 
 constexpr long long kDayMs = 86'400'000;
 
-std::u16string u16(const std::string& s) { return ui::to_utf16(s); }
-
 std::tm local_tm(long long ms) {
     const std::time_t t = static_cast<std::time_t>(ms / 1000);
     std::tm lt{};
@@ -320,13 +318,12 @@ void PagePane::build_calendar() {
         range->role = ui::Role::text;
     }
     if (!calendar_.is_object()) {
-        if (!errors_.contains("calendar")) text(*this, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(*this, "calendar");
+        loading_or_error(*this, "calendar");
         return;
     }
     if (!jbool(calendar_, "available")) {
         text(*this, shell_.t("calendar.unavailable"), Paint::text_secondary, "calendar-unavailable");
-        button(*this, "calendar-open-settings", shell_.t("calendar.open_settings"), [this] { shell_.navigate("#/settings/mail"); });
+        button(*this, "calendar-open-settings", shell_.t("calendar.open_settings"), [this] { shell_.navigate(settings_hash("mail")); });
         return;
     }
     // Offline: the local copy, marked with the last sync (Calendar Page).
@@ -428,11 +425,11 @@ void PagePane::build_calendar_details(const json& events) {
             act("calendar", "calendar.ask", {{"id", id}}, [this](const json& r) {
                 if (const std::string t = jstr(r, "thread_id"); !t.empty()) shell_.navigate(thread_hash(t));
             });
-        })->enabled = busy_.empty() && shell_.runs_blocked().empty();
+        })->enabled = !actions_.busy() && shell_.runs_blocked().empty();
         if (jstr(calendar_, "backend") == "outlook")
             button(*actions, "calendar-open-outlook", shell_.t("calendar.open_in_outlook"), [this, id] {
                 act("calendar", "calendar.open_in_outlook", {{"id", id}});
-            }, ui::Button::Kind::subtle)->enabled = busy_.empty();
+            }, ui::Button::Kind::subtle)->enabled = !actions_.busy();
     }
 }
 
@@ -545,8 +542,7 @@ void PagePane::teams_changed() {
 void PagePane::build_teams(Node& c) {
     text(c, shell_.t("settings.teams.body"), Paint::text_secondary);
     if (!teams_.is_object()) {
-        if (!errors_.contains("teams")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "teams");
+        loading_or_error(c, "teams");
         return;
     }
     if (!jbool(teams_, "available")) {
@@ -574,7 +570,7 @@ void PagePane::build_teams(Node& c) {
             if (k == jstr(teams_, "profile")) current = v;
         choice(c, "settings-teams-profile", shell_.t("settings.teams.profile"), current, opts, [this](const std::string& v) {
             act("teams", "teams.configure", {{"profile", v}}, [this](const json&) { load_teams(); });
-        }, busy_.empty());
+        }, !actions_.busy());
     }
     if (!on) {
         error_line(c, "teams");
@@ -594,10 +590,10 @@ void PagePane::build_teams(Node& c) {
     actions->gap = 8;
     button(*actions, "settings-teams-sync", shell_.t("settings.teams.read_now"), [this] {
         act("teams", "teams.sync", json::object(), [this](const json&) { shell_.announce(shell_.t("settings.teams.read_started")); });
-    })->enabled = busy_.empty();
+    })->enabled = !actions_.busy();
     button(*actions, "settings-teams-forget", shell_.t("settings.teams.forget"), [this] {
         ask_forget("teams", shell_.t("settings.teams.forget_what"), "teams.forget", json::object(), [this] { load_teams(); });
-    }, ui::Button::Kind::subtle)->enabled = busy_.empty();
+    }, ui::Button::Kind::subtle)->enabled = !actions_.busy();
 
     // Teams Exclusions: the user's excluded conversations.
     c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.teams.exclusions"), TextStyle::body_strong)->role = ui::Role::heading;
@@ -629,9 +625,7 @@ void PagePane::build_teams(Node& c) {
 // ---- Daily report section -------------------------------------------------------------------------------------------
 
 void PagePane::load_daily_report() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("daily_report.status", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("daily_report.status", json::object(), guard([this](Result<json> res) {
         if (res) {
             report_ = *res;
             errors_.erase("daily_report");
@@ -639,7 +633,7 @@ void PagePane::load_daily_report() {
             errors_["daily_report"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::daily_report_changed() {
@@ -649,8 +643,7 @@ void PagePane::daily_report_changed() {
 void PagePane::build_daily_report(Node& c) {
     text(c, shell_.t("settings.daily_report.body"), Paint::text_secondary);
     if (!report_.is_object()) {
-        if (!errors_.contains("daily_report")) text(c, shell_.t("common.loading"), Paint::text_secondary);
-        error_line(c, "daily_report");
+        loading_or_error(c, "daily_report");
         return;
     }
     if (!jbool(report_, "available")) {
@@ -686,7 +679,7 @@ void PagePane::build_daily_report(Node& c) {
     time->on_change = [this, tp] { report_time_ = tp->text(); };
     button(*time_row, "settings-report-time-save", shell_.t("settings.daily_report.save_time"), [this, configure] {
         configure({{"time", ui::to_utf8(report_time_)}});
-    })->enabled = busy_.empty();
+    })->enabled = !actions_.busy();
     c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.daily_report.days"), TextStyle::body_strong)->role = ui::Role::heading;
     const json days = report_.value("days", json::array());
     auto* day_row = c.emplace<Node>("settings-report-days");
@@ -714,7 +707,7 @@ void PagePane::build_daily_report(Node& c) {
         act("daily_report", "daily_report.write_now", json::object(), [this](const json& r) {
             if (const std::string t = jstr(r, "thread_id"); !t.empty()) shell_.navigate(thread_hash(t));
         });
-    })->enabled = busy_.empty() && shell_.runs_blocked().empty();
+    })->enabled = !actions_.busy() && shell_.runs_blocked().empty();
     if (const std::string t = jstr(report_, "last_thread"); !t.empty())
         button(*actions, "settings-report-open", shell_.t("settings.daily_report.open_last"), [this, t] { shell_.navigate(thread_hash(t)); },
                ui::Button::Kind::subtle);
@@ -786,11 +779,11 @@ void PagePane::build_draft(Node& parent) {
     }, ui::Button::Kind::primary);
     // The fields change without a rebuild, so an empty To or body is refused by the host (agenda.send_draft) and shown
     // as the error line, not decided here once at build time.
-    send->enabled = busy_.empty() && jbool(draft_, "can_send");
+    send->enabled = !actions_.busy() && jbool(draft_, "can_send");
     if (jbool(draft_, "outlook"))
         button(*actions, "agenda-draft-outlook", shell_.t("agenda.draft.open_in_outlook"), [this, params] {
             act("agenda", "agenda.open_draft_in_outlook", params(), [this](const json&) { shell_.announce(shell_.t("agenda.draft.opened")); });
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
     button(*actions, "agenda-draft-cancel", shell_.t("agenda.draft.cancel"), [this] {
         draft_ = nullptr;
         draft_item_.clear();
