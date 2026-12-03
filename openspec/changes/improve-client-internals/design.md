@@ -87,6 +87,8 @@ Alternatives considered: a typed per-method wrapper layer. That is deferred to M
 
 Suggested order: M3, M1 with M2, M6 with M7, M4, then M5. M8 can go at any time.
 
+On 2026-12-03 the user approved M3, and M1 with M2. They are carried out in restructure-client-composition after this change. M4 to M8 remain proposals.
+
 ## Risks / Trade-offs
 
 - [The boundary guard hides programming errors that used to crash visibly] -> Every caught failure is logged at error level with the method name, and the crash-report path stays for failures outside the boundaries.

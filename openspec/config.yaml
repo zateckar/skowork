@@ -253,6 +253,7 @@ context: |
   63 fix-surface-fallback             [Hardening]
   64 fix-cited-source-links           [Productivity]
   65 improve-client-internals        [Hardening]
+  66 restructure-client-composition  [Hardening]
 
 rules:
   proposal:
