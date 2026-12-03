@@ -54,6 +54,7 @@ Alternatives considered:
 - **Rules.**
   - Handlers must not block. Work goes to the pool, as today's lambdas already do.
   - A handler that throws is logged and skipped. The other handlers still run.
+  - Once a `Subscription` is reset or destroyed, its handler is never called again. The reset waits for calls of that handler that are running on other threads, so a module's `stop()` may free what the handler uses right after it unsubscribes. No lock is held while a handler runs. A handler may reset its own subscription, but must not wait for a thread that is resetting it. (Found by the improve-client-internals re-review: copying the list alone would let a handler run after its module was released.)
 - **Events** are plain structs in `client/src/app/events.h`, for example:
   - `MailChanged`, `MailEventSeen{mail::MailEvent}` and `MailSent{conversation, at}`;
   - `TeamsEventSeen`, `ChatMessage{payload}`, `RunEventEmitted{json}` and `ThreadFinished{thread_id}`;

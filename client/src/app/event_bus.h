@@ -1,15 +1,21 @@
 // The host's typed in-process event bus (restructure-client-composition D2). A capability publishes a plain struct; the
 // capabilities that subscribed to that type receive it synchronously, on the publisher's thread, in the order they
 // subscribed. Handlers must not block: work that takes time goes to a thread pool. A handler that throws is logged and
-// skipped, and the other handlers still run. Portable, so it is unit-tested without Win32.
+// skipped, and the other handlers still run. Once Subscription::reset() (or its destructor) returns, the handler is
+// never called again: reset waits for calls of that handler running on other threads, so a module may free what its
+// handler uses right after it unsubscribes. A handler may reset its own subscription. A handler must not wait for a
+// thread that is resetting that same handler's subscription. Portable, so it is unit-tested without Win32.
 #pragma once
 
+#include <algorithm>
+#include <condition_variable>
 #include <cstdint>
 #include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <typeindex>
 #include <unordered_map>
 #include <utility>
@@ -57,8 +63,10 @@ public:
 
     template <class E>
     [[nodiscard]] Subscription subscribe(std::function<void(const E&)> handler) {
-        auto erased = std::make_shared<Handler>([h = std::move(handler)](const void* e) { h(*static_cast<const E*>(e)); });
+        auto erased = std::make_shared<Handler>();
+        erased->fn = [h = std::move(handler)](const void* e) { h(*static_cast<const E*>(e)); };
         const std::type_index type(typeid(E));
+        const std::weak_ptr<Handler> held = erased;
         std::uint64_t id = 0;
         {
             const std::lock_guard lock(state_->mx);
@@ -66,12 +74,20 @@ public:
             state_->handlers[type].push_back(Entry{id, std::move(erased)});
         }
         // The subscription may outlive the bus (a module destroyed after it): it then does nothing.
-        return Subscription([weak = std::weak_ptr<State>(state_), type, id] {
-            const auto state = weak.lock();
-            if (!state) return;
-            const std::lock_guard lock(state->mx);
-            auto& list = state->handlers[type];
-            std::erase_if(list, [id](const Entry& e) { return e.id == id; });
+        return Subscription([weak = std::weak_ptr<State>(state_), type, id, handler = held] {
+            if (const auto state = weak.lock()) {
+                const std::lock_guard lock(state->mx);
+                auto& list = state->handlers[type];
+                std::erase_if(list, [id](const Entry& e) { return e.id == id; });
+            }
+            // A publish may have taken this handler before it left the list: stop later calls and wait for calls running
+            // on other threads (a call on this thread is the handler resetting its own subscription).
+            if (const auto h = handler.lock()) {
+                std::unique_lock lock(h->mx);
+                h->active = false;
+                const auto self = std::this_thread::get_id();
+                h->idle.wait(lock, [&] { return std::ranges::all_of(h->running, [self](auto t) { return t == self; }); });
+            }
         });
     }
 
@@ -87,8 +103,15 @@ public:
         }
         // Outside the lock: a handler may subscribe, unsubscribe or publish.
         for (const auto& h : targets) {
+            {
+                const std::lock_guard lock(h->mx);
+                if (!h->active) continue;
+                h->running.push_back(std::this_thread::get_id());
+            }
+            // No lock is held while the handler runs: handlers may run on several threads at once, publish and subscribe.
+            const Running done{*h};
             try {
-                (*h)(&event);
+                h->fn(&event);
             } catch (const std::exception& ex) {
                 fail(typeid(E).name(), ex.what());
             } catch (...) {
@@ -106,7 +129,23 @@ public:
     }
 
 private:
-    using Handler = std::function<void(const void*)>;
+    struct Handler {
+        std::function<void(const void*)> fn;
+        std::mutex mx;
+        std::condition_variable idle;
+        bool active = true;                   // guarded by mx
+        std::vector<std::thread::id> running;  // the threads calling fn now; guarded by mx
+    };
+    // Marks the end of one call of a handler, also when it throws.
+    struct Running {
+        Handler& h;
+        ~Running() {
+            const std::lock_guard lock(h.mx);
+            const auto it = std::ranges::find(h.running, std::this_thread::get_id());
+            if (it != h.running.end()) h.running.erase(it);
+            h.idle.notify_all();
+        }
+    };
     struct Entry {
         std::uint64_t id;
         std::shared_ptr<Handler> handler;

@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -100,6 +101,43 @@ TEST(EventBus, ConcurrentPublishersAndSubscribers) {
     for (auto& t : threads) t.join();
     EXPECT_EQ(delivered.load(), 2000);
     EXPECT_EQ(bus.subscribers<Ping>(), 1u);
+}
+
+TEST(EventBus, ResetWaitsForACallRunningOnAnotherThreadAndStopsLaterCalls) {
+    EventBus bus;
+    std::atomic<bool> entered{false}, release{false}, finished{false};
+    std::atomic<int> calls{0};
+    auto s = bus.subscribe<Ping>([&](const Ping&) {
+        ++calls;
+        entered = true;
+        while (!release) std::this_thread::yield();
+        finished = true;
+    });
+    std::thread publisher([&] { bus.publish(Ping{1}); });
+    while (!entered) std::this_thread::yield();
+    std::thread releaser([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        release = true;
+    });
+    s.reset();  // returns only after the running call finished
+    EXPECT_TRUE(finished.load());
+    bus.publish(Ping{2});
+    EXPECT_EQ(calls.load(), 1);
+    publisher.join();
+    releaser.join();
+}
+
+TEST(EventBus, AHandlerMayResetItsOwnSubscription) {
+    EventBus bus;
+    int calls = 0;
+    Subscription s;
+    s = bus.subscribe<Ping>([&](const Ping&) {
+        ++calls;
+        s.reset();  // no deadlock
+    });
+    bus.publish(Ping{});
+    bus.publish(Ping{});
+    EXPECT_EQ(calls, 1);
 }
 
 TEST(ServiceSlot, AHeldServiceOutlivesClear) {
