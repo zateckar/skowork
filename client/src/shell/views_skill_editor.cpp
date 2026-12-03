@@ -511,13 +511,13 @@ void SkillEditor::publish() {
 }
 
 void SkillEditor::ask_withdraw(const std::string& version) {
-    auto d = std::make_unique<ui::Dialog>(shell_.ui(), "skill-withdraw-dialog",
-                                          shell_.t("skill_editor.withdraw_title", {{"name", u16(original_)}, {"version", u16(version)}}));
-    d->body().emplace<ui::Label>(shell_.ui(), shell_.t("skill_editor.withdraw_body"));
-    ui::Dialog* dp = d.get();
     std::weak_ptr<int> alive = alive_;
-    d->add_button("skill-withdraw-confirm", shell_.t("skill_editor.withdraw"), ui::Button::Kind::primary, [this, dp, alive, version] {
-        dp->close();
+    shell_.confirm({.dialog_id = "skill-withdraw-dialog", .confirm_id = "skill-withdraw-confirm", .cancel_id = "skill-withdraw-cancel",
+                    .body_id = {},
+                    .title = shell_.t("skill_editor.withdraw_title", {{"name", u16(original_)}, {"version", u16(version)}}),
+                    .body = shell_.t("skill_editor.withdraw_body"), .confirm = shell_.t("skill_editor.withdraw"),
+                    .cancel = shell_.t("thread.cancel")},
+                   [this, alive, version] {
         if (!alive.lock()) return;
         shell_.call("skills.withdraw", {{"name", original_}, {"version", version}}, [this, alive, version](Result<json> r) {
             if (!alive.lock()) return;
@@ -535,10 +535,6 @@ void SkillEditor::ask_withdraw(const std::string& version) {
             invalidate();
         });
     });
-    ui::Button* cancel = d->add_button("skill-withdraw-cancel", shell_.t("thread.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
-    shell_.window().modal().show(std::move(d));
-    shell_.window().tree().set_focus(cancel);  // a destructive action is never the default
-    shell_.window().render();
 }
 
 void SkillEditor::menu(ui::Button* anchor, const std::string& id, std::vector<std::pair<std::string, std::u16string>> options,

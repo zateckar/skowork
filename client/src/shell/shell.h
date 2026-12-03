@@ -147,6 +147,14 @@ public:
     // non-empty text.
     void ask_text_value(const std::string& id, const std::u16string& title, const std::u16string& label,
                         const std::u16string& initial, std::function<void(const std::string&)> save);
+    // A dialog that asks before a destructive action: the body text, then the confirm button (primary) and Cancel.
+    // Cancel has the focus, as a destructive action is never the default; `confirmed` runs after the dialog closed.
+    struct Confirmation {
+        std::string dialog_id, confirm_id, cancel_id;
+        std::string body_id;  // optional
+        std::u16string title, body, confirm, cancel;
+    };
+    void confirm(const Confirmation& c, std::function<void()> confirmed);
     // The folder's own menu (Rename, Delete), from the Thread list's header in a folder view.
     void show_folder_menu(const std::string& folder_id, const ui::Rect& anchor);
     void ask_rename_folder(const std::string& folder_id);

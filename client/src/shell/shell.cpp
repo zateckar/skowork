@@ -1096,20 +1096,29 @@ void Shell::move_to(const std::string& id, const std::string& folder_id) {
     });
 }
 
-void Shell::ask_delete(const std::string& id) {
-    auto d = std::make_unique<ui::Dialog>(ui(), "delete-dialog", t("thread.delete_title"));
-    d->body().emplace<ui::Label>(ui(), t("thread.delete_body"));
+void Shell::confirm(const Confirmation& c, std::function<void()> confirmed) {
+    auto d = std::make_unique<ui::Dialog>(ui(), c.dialog_id, c.title);
+    d->body().emplace<ui::Label>(ui(), c.body, ui::TextStyle::body, ui::Paint::text, true, c.body_id);
     ui::Dialog* dp = d.get();
-    d->add_button("delete-confirm", t("thread.delete_confirm"), ui::Button::Kind::primary, [this, dp, id] {
+    d->add_button(c.confirm_id, c.confirm, ui::Button::Kind::primary, [dp, confirmed = std::move(confirmed)] {
         dp->close();
-        call("threads.delete", {{"thread_id", id}, {"confirm", true}}, [this](Result<json> r) {
-            if (r) announce(t("thread.deleted"));
-        });
+        confirmed();
     });
-    ui::Button* cancel = d->add_button("delete-cancel", t("thread.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
+    ui::Button* cancel = d->add_button(c.cancel_id, c.cancel, ui::Button::Kind::standard, [dp] { dp->close(); });
     window_->modal().show(std::move(d));
     window_->tree().set_focus(cancel);  // a destructive action is never the default
     window_->render();
+}
+
+void Shell::ask_delete(const std::string& id) {
+    confirm({.dialog_id = "delete-dialog", .confirm_id = "delete-confirm", .cancel_id = "delete-cancel", .body_id = {},
+             .title = t("thread.delete_title"), .body = t("thread.delete_body"), .confirm = t("thread.delete_confirm"),
+             .cancel = t("thread.cancel")},
+            [this, id] {
+                call("threads.delete", {{"thread_id", id}, {"confirm", true}}, [this](Result<json> r) {
+                    if (r) announce(t("thread.deleted"));
+                });
+            });
 }
 
 namespace {
@@ -1194,22 +1203,17 @@ void Shell::ask_delete_folder(const std::string& folder_id) {
     std::u16string name;
     for (const auto& f : folders_)
         if (f.id == folder_id) name = ui::to_utf16(f.name);
-    auto d = std::make_unique<ui::Dialog>(ui(), "folder-delete-dialog", t("folder.delete_title", {{"folder", name}}));
-    d->body().emplace<ui::Label>(ui(), t("folder.delete_body"));
-    ui::Dialog* dp = d.get();
-    d->add_button("folder-delete-confirm", t("folder.delete"), ui::Button::Kind::primary, [this, dp, folder_id] {
-        dp->close();
-        call("folders.delete", {{"id", folder_id}}, [this, folder_id](Result<json> r) {
-            if (!r) return alert(r.error());
-            announce(t("folder.deleted"));
-            if (view_ == "folder:" + folder_id) navigate("#/inbox");
-            load_folders();
-        });
-    });
-    ui::Button* cancel = d->add_button("folder-delete-cancel", t("thread.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
-    window_->modal().show(std::move(d));
-    window_->tree().set_focus(cancel);  // a destructive action is never the default
-    window_->render();
+    confirm({.dialog_id = "folder-delete-dialog", .confirm_id = "folder-delete-confirm", .cancel_id = "folder-delete-cancel",
+             .body_id = {}, .title = t("folder.delete_title", {{"folder", name}}), .body = t("folder.delete_body"),
+             .confirm = t("folder.delete"), .cancel = t("thread.cancel")},
+            [this, folder_id] {
+                call("folders.delete", {{"id", folder_id}}, [this, folder_id](Result<json> r) {
+                    if (!r) return alert(r.error());
+                    announce(t("folder.deleted"));
+                    if (view_ == "folder:" + folder_id) navigate("#/inbox");
+                    load_folders();
+                });
+            });
 }
 
 void Shell::show_thread_menu(const std::string& id, const ui::Rect& anchor) {
@@ -1260,21 +1264,15 @@ void Shell::ask_leave_chat(const std::string& entry_id) {
     if (!e || !e->is_chat()) return;
     const std::string chat = e->chat_id();
     const std::u16string title = ui::to_utf16(e->title);
-    auto d = std::make_unique<ui::Dialog>(ui(), "chat-leave-dialog", t("chats.leave_title"));
-    d->body().emplace<ui::Label>(ui(), t("chats.leave_body", {{"name", title}}), ui::TextStyle::body, ui::Paint::text, true,
-                                 "chat-leave-dialog-body");
-    ui::Dialog* dp = d.get();
-    d->add_button("chat-leave-dialog-confirm", t("chats.leave"), ui::Button::Kind::primary, [this, dp, chat, title] {
-        dp->close();
-        call("messaging.leave", {{"chat", chat}}, [this, title](Result<json> r) {
-            if (!r) return alert(r.error());
-            announce(t("chats.left", {{"name", title}}));
-        });
-    });
-    ui::Button* cancel = d->add_button("chat-leave-dialog-cancel", t("chats.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
-    window_->modal().show(std::move(d));
-    window_->tree().set_focus(cancel);
-    window_->render();
+    confirm({.dialog_id = "chat-leave-dialog", .confirm_id = "chat-leave-dialog-confirm", .cancel_id = "chat-leave-dialog-cancel",
+             .body_id = "chat-leave-dialog-body", .title = t("chats.leave_title"), .body = t("chats.leave_body", {{"name", title}}),
+             .confirm = t("chats.leave"), .cancel = t("chats.cancel")},
+            [this, chat, title] {
+                call("messaging.leave", {{"chat", chat}}, [this, title](Result<json> r) {
+                    if (!r) return alert(r.error());
+                    announce(t("chats.left", {{"name", title}}));
+                });
+            });
 }
 
 // ---- keyboard ----------------------------------------------------------------------------------------------------
