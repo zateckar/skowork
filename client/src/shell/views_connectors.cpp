@@ -23,9 +23,7 @@ std::u16string set_time(Shell& shell, const std::string& iso) {
 }  // namespace
 
 void PagePane::load_connectors() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("connectors.list", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("connectors.list", json::object(), guard([this](Result<json> res) {
         if (res) {
             connectors_ = *res;
             errors_.erase("connectors");
@@ -33,7 +31,7 @@ void PagePane::load_connectors() {
             errors_["connectors"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::build_api_connectors(Node& c) {

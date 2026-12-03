@@ -16,9 +16,7 @@ using ui::Paint;
 using ui::TextStyle;
 
 void PagePane::load_speech() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("speech.status", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("speech.status", json::object(), guard([this](Result<json> res) {
         if (res) {
             speech_ = *res;
             errors_.erase("speech");
@@ -27,7 +25,7 @@ void PagePane::load_speech() {
             errors_["speech"] = ui::to_utf16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::speech_changed(const json& event) {

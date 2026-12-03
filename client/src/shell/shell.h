@@ -17,6 +17,7 @@
 #include "shell/main_window.h"
 #include "shell/routes.h"
 #include "ui/elements.h"
+#include "ui/lifetime.h"
 #include "ui/generated_surface_state.h"
 #include "ui/list.h"
 #include "ui/richtext.h"
@@ -451,8 +452,8 @@ private:
     size_t rebuilt_total_ = 0;
     std::optional<MessageRef> jumped_;
     std::string highlighted_;
-    UINT_PTR jump_timer_ = 0, highlight_timer_ = 0;
-    UINT_PTR speed_timer_ = 0;  // counts the waiting time and the speed estimate on (Generation Speed Under Answers)
+    ui::ScopedTimer jump_timer_{shell_.window()}, highlight_timer_{shell_.window()};
+    ui::ScopedTimer speed_timer_{shell_.window()};  // counts the waiting time and the speed estimate on (Generation Speed Under Answers)
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 
@@ -1138,7 +1139,9 @@ private:
     std::string draft_item_;              // the Agenda item whose draft form is open
     json draft_ = nullptr;                // agenda.draft: to, cc, subject, body, reply_to, outlook, can_send
     std::u16string draft_to_, draft_cc_, draft_subject_, draft_body_;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
+    template <class F>
+    auto guard(F fn) const { return alive_.guard(std::move(fn)); }
 };
 
 class StatusBarView : public ui::Box {

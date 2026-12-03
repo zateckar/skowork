@@ -15,9 +15,7 @@ using ui::TextStyle;
 // ---- Settings > Triage --------------------------------------------------------------------------------------------------
 
 void PagePane::load_triage() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("triage.status", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("triage.status", json::object(), guard([this](Result<json> res) {
         if (res) {
             triage_ = *res;
             errors_.erase("triage");
@@ -25,7 +23,7 @@ void PagePane::load_triage() {
             errors_["triage"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::triage_changed() {

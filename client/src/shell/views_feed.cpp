@@ -749,14 +749,7 @@ void FeedView::update() {
         return (it.type == ItemType::speed && it.speed && (it.speed->waiting_ms >= 0 || it.speed->approximate)) ||
                it.elapsed_ms >= 0;
     });
-    if (ticking && !speed_timer_) {
-        std::weak_ptr<int> alive = alive_;
-        speed_timer_ = shell_.window().set_timer(1000, [this, alive] {
-            if (!alive.lock()) return;
-            speed_timer_ = 0;  // one-shot
-            update();
-        });
-    }
+    if (ticking && !speed_timer_.pending()) speed_timer_.start(1000, [this] { update(); });
     // Keyed reconciliation (Live Feed Updates): an element is kept while its key and content signature stay the same,
     // wherever it sits. A change rebuilds only its own item, so other messages keep their text layout, selection and
     // reading position. Streaming text updates in place.
@@ -827,12 +820,8 @@ void FeedView::jump() {
     highlighted_ = key;
     box->border = Paint::accent;
     box->invalidate();
-    std::weak_ptr<int> alive = alive_;
     // After the layout pass that places the new items (timer messages come after posted ones).
-    if (jump_timer_) shell_.window().cancel_timer(jump_timer_);
-    jump_timer_ = shell_.window().set_timer(1, [this, alive, key, find] {
-        if (!alive.lock()) return;
-        jump_timer_ = 0;
+    jump_timer_.start(1, [this, key, find] {
         Node* n = find(key);
         ui::Tree* t = Node::tree();
         if (!n || !t) return;
@@ -840,10 +829,7 @@ void FeedView::jump() {
         t->scroll_to(*this, y);
         invalidate();
     });
-    if (highlight_timer_) shell_.window().cancel_timer(highlight_timer_);
-    highlight_timer_ = shell_.window().set_timer(kHighlightMs, [this, alive, key, find] {
-        if (!alive.lock()) return;
-        highlight_timer_ = 0;
+    highlight_timer_.start(kHighlightMs, [this, key, find] {
         if (highlighted_ != key) return;
         highlighted_.clear();
         if (ui::Box* b = bubble(find(key))) {

@@ -133,4 +133,31 @@ private:
     bool tracking_nc_leave_ = false;
 };
 
+// A one-shot window timer owned by an element: start() replaces a run still pending, and the timer is cancelled when
+// its owner goes, so the callback never outlives it.
+class ScopedTimer {
+public:
+    explicit ScopedTimer(Window& window) : window_(window) {}
+    ~ScopedTimer() { cancel(); }
+    ScopedTimer(const ScopedTimer&) = delete;
+    ScopedTimer& operator=(const ScopedTimer&) = delete;
+
+    void start(UINT ms, std::function<void()> fn) {
+        cancel();
+        id_ = window_.set_timer(ms, [this, fn = std::move(fn)] {
+            id_ = 0;
+            fn();
+        });
+    }
+    void cancel() {
+        if (id_) window_.cancel_timer(id_);
+        id_ = 0;
+    }
+    bool pending() const { return id_ != 0; }
+
+private:
+    Window& window_;
+    UINT_PTR id_ = 0;
+};
+
 }  // namespace wb::ui

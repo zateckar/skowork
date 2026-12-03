@@ -625,9 +625,7 @@ void PagePane::build_teams(Node& c) {
 // ---- Daily report section -------------------------------------------------------------------------------------------
 
 void PagePane::load_daily_report() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("daily_report.status", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("daily_report.status", json::object(), guard([this](Result<json> res) {
         if (res) {
             report_ = *res;
             errors_.erase("daily_report");
@@ -635,7 +633,7 @@ void PagePane::load_daily_report() {
             errors_["daily_report"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::daily_report_changed() {

@@ -31,9 +31,7 @@ std::string joined(const json* list) {
 }  // namespace
 
 void PagePane::load_mail() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("mail.status", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("mail.status", json::object(), guard([this](Result<json> res) {
         if (res) {
             mail_ = *res;
             errors_.erase("mail");
@@ -41,7 +39,7 @@ void PagePane::load_mail() {
             errors_["mail"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::mail_changed() {

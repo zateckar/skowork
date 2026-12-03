@@ -17,9 +17,7 @@ using ui::Paint;
 using ui::TextStyle;
 
 void PagePane::load_meetings() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("meetings.status", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("meetings.status", json::object(), guard([this](Result<json> res) {
         if (res) {
             meetings_ = *res;
             errors_.erase("meetings");
@@ -27,7 +25,7 @@ void PagePane::load_meetings() {
             errors_["meetings"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::meetings_changed() {

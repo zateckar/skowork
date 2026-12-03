@@ -834,9 +834,7 @@ void PagePane::build_connections(Node& c) {
 }
 
 void PagePane::load_skills(bool reload) {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("skills.catalog", json{{"reload", reload}}, [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("skills.catalog", json{{"reload", reload}}, guard([this](Result<json> res) {
         if (res) {
             skills_ = *res;
             errors_.erase("skills");
@@ -844,7 +842,7 @@ void PagePane::load_skills(bool reload) {
             errors_["skills"] = ui::to_utf16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 // The Skills section (client/skills Skill Load Tiers, Skill Tool Scope, Skill MCP Requirements): every name with the
@@ -978,9 +976,7 @@ void PagePane::build_skills(Node& c) {
 }
 
 void PagePane::load_policy() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("policy.summary", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("policy.summary", json::object(), guard([this](Result<json> res) {
         if (res) {
             policy_ = *res;
             errors_.erase("policy");
@@ -988,7 +984,7 @@ void PagePane::load_policy() {
             errors_["policy"] = ui::to_utf16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 namespace {

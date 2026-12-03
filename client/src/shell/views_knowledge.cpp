@@ -44,9 +44,7 @@ Node* row_box(Node& parent, const std::string& id = {}) {
 }  // namespace
 
 void PagePane::load_knowledge() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.status", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("knowledge.status", json::object(), guard([this](Result<json> res) {
         if (res) {
             knowledge_ = *res;
             errors_.erase("knowledge");
@@ -55,7 +53,7 @@ void PagePane::load_knowledge() {
             errors_["knowledge"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::knowledge_changed() {
@@ -93,12 +91,10 @@ void PagePane::find_knowledge(bool entities) {
 }
 
 void PagePane::open_entity(long long id) {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.entity", {{"id", id}}, [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("knowledge.entity", {{"id", id}}, guard([this](Result<json> res) {
         knowledge_entity_ = res ? *res : json(nullptr);
         rebuild();
-    });
+    }));
 }
 
 // Forgetting cannot be undone: ask first.

@@ -26,9 +26,7 @@ std::u16string join(const json& list) {
 }  // namespace
 
 void PagePane::load_apps() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("apps.list", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("apps.list", json::object(), guard([this](Result<json> res) {
         if (res) {
             apps_ = *res;
             errors_.erase("apps");
@@ -36,7 +34,7 @@ void PagePane::load_apps() {
             errors_["apps"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::apps_changed() {
@@ -84,15 +82,13 @@ void PagePane::ask_change_app(const std::string& id, const std::u16string& title
     shell_.ask_text_value("apps-change-dialog", shell_.t("apps.change_title", {{"name", title}}), shell_.t("apps.change_label"), u"",
                           [this, id, title](const std::string& request) {
                               const std::string text = ui::to_utf8(shell_.t("apps.change_message", {{"name", title}, {"id", u16(id)}, {"request", u16(request)}}));
-                              std::weak_ptr<int> alive = alive_;
-                              shell_.call("inbox.send", {{"thread_key", "new"}, {"text", text}, {"mode", "queue"}}, [this, alive](Result<json> r) {
-                                  if (!alive.lock()) return;
+                                                        shell_.call("inbox.send", {{"thread_key", "new"}, {"text", text}, {"mode", "queue"}}, guard([this](Result<json> r) {
                                   if (!r) {
                                       errors_["apps"] = u16(r.error().message);
                                       return rebuild();
                                   }
                                   if (const std::string thread = jstr(*r, "thread_id"); !thread.empty()) shell_.navigate(thread_hash(thread));
-                              });
+                              }));
                           });
 }
 

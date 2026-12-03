@@ -38,9 +38,7 @@ const char* group_of(long long due, bool has_time, long long now, long long tz) 
 }  // namespace
 
 void PagePane::load_agenda() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("agenda.list", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("agenda.list", json::object(), guard([this](Result<json> res) {
         if (res) {
             agenda_ = *res;
             errors_.erase("agenda");
@@ -49,7 +47,7 @@ void PagePane::load_agenda() {
         }
         rebuild();
         focus_agenda_item();
-    });
+    }));
 }
 
 // #/agenda/<item id> (improve-chat-content D11): the item's card scrolled into view and its first control focused. An item
@@ -78,9 +76,7 @@ void PagePane::focus_agenda_item() {
 }
 
 void PagePane::load_agenda_status() {
-    std::weak_ptr<int> alive = alive_;
-    shell_.call("agenda.status", json::object(), [this, alive](Result<json> res) {
-        if (!alive.lock()) return;
+    shell_.call("agenda.status", json::object(), guard([this](Result<json> res) {
         if (res) {
             agenda_status_ = *res;
             errors_.erase("agenda-settings");
@@ -88,7 +84,7 @@ void PagePane::load_agenda_status() {
             errors_["agenda-settings"] = u16(res.error().message);
         }
         rebuild();
-    });
+    }));
 }
 
 void PagePane::agenda_changed() {
