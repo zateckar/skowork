@@ -133,30 +133,22 @@ bool tool_offered(const ToolDef& tool) {
 
 void ToolRegistry::add(ToolDef tool) {
     const std::string id = tool.id;
-    auto& slot = tools_[id];
-    if (slot) retired_.push_back(std::move(slot));
-    slot = std::make_unique<ToolDef>(std::move(tool));
+    tools_[id] = std::make_shared<const ToolDef>(std::move(tool));
 }
 
-bool ToolRegistry::remove(const std::string& id) {
+bool ToolRegistry::remove(const std::string& id) { return tools_.erase(id) > 0; }
+
+ToolPtr ToolRegistry::find(const std::string& id) const {
     const auto it = tools_.find(id);
-    if (it == tools_.end()) return false;
-    retired_.push_back(std::move(it->second));
-    tools_.erase(it);
-    return true;
+    return it == tools_.end() ? nullptr : it->second;
 }
 
-const ToolDef* ToolRegistry::find(const std::string& id) const {
-    const auto it = tools_.find(id);
-    return it == tools_.end() ? nullptr : it->second.get();
-}
-
-std::vector<const ToolDef*> ToolRegistry::all() const {
-    std::vector<const ToolDef*> out;
+std::vector<ToolPtr> ToolRegistry::all() const {
+    std::vector<ToolPtr> out;
     out.reserve(tools_.size());
     for (const auto& [id, tool] : tools_) {
         (void)id;
-        out.push_back(tool.get());
+        out.push_back(tool);
     }
     return out;
 }
@@ -207,6 +199,13 @@ std::vector<std::string> tokenize(std::string_view text) {
     flush();
     return out;
 }
+
+ToolIndex::ToolIndex(const std::vector<ToolPtr>& tools) : ToolIndex([&] {
+    std::vector<const ToolDef*> raw;
+    raw.reserve(tools.size());
+    for (const auto& t : tools) raw.push_back(t.get());
+    return raw;
+}()) {}
 
 ToolIndex::ToolIndex(const std::vector<const ToolDef*>& tools) {
     long long total_length = 0;

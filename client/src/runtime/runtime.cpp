@@ -313,7 +313,7 @@ private:
     struct Work {
         size_t index = 0;
         std::string call_id;
-        const ToolDef* def = nullptr;
+        ToolPtr def = nullptr;
         ToolCallInfo info;
         std::optional<std::string> answer;  // a Question answer for ToolDef::resume
         json state = nullptr;
@@ -701,10 +701,10 @@ private:
         };
         // Baseline definitions first, then Thread-loaded tools in first-load order. This order stays stable within a
         // catalog revision. Adding a definition is itself a catalog revision and cache boundary (Stable Prompt Prefix).
-        for (const ToolDef* def : rt_.tools_.all())
+        for (const ToolPtr& def : rt_.tools_.all())
             if (def->core) offer(*def);
         for (const auto& id : loaded_order_)
-            if (const ToolDef* def = rt_.tools_.find(id); def && !def->core) offer(*def);
+            if (ToolPtr def = rt_.tools_.find(id); def && !def->core) offer(*def);
         return out;
     }
 
@@ -1348,7 +1348,7 @@ private:
             add_result(cid, tool, false, "Invalid arguments for " + tool + ": " + jstr(call, "error") + ". Call the tool again with valid arguments.");
             return true;
         }
-        const ToolDef* def = nullptr;
+        ToolPtr def = nullptr;
         {
             const std::lock_guard lock(rt_.tools_mx_);
             def = rt_.tools_.find(tool);
@@ -1524,7 +1524,7 @@ private:
         const std::string tool = jstr(call, "tool");
         const std::string kind = jstr(action.resolution, "kind");
         const Provenance user{"user", "", "", true};
-        const ToolDef* def = nullptr;
+        ToolPtr def = nullptr;
         {
             const std::lock_guard lock(rt_.tools_mx_);
             def = rt_.tools_.find(tool);
@@ -1819,13 +1819,13 @@ private:
         const std::string query = jstr(args, "query");
         const int limit = static_cast<int>(std::clamp<long long>(jint(args, "max_results", rt_.cfg_.find_tools_max), 1, rt_.cfg_.find_tools_max));
 
-        std::vector<const ToolDef*> candidates, held;
+        std::vector<ToolPtr> candidates, held;
         {
             const std::lock_guard lock(rt_.tools_mx_);
             const std::lock_guard loaded_lock(loaded_mx_);
             // Denied tools are never listed; loaded tools are skipped so a repeated search finds new ones. Tools that
             // policy withholds are searched separately: they are explained, never loaded (Withheld Tool Explanation).
-            for (const ToolDef* def : rt_.tools_.all()) {
+            for (const ToolPtr& def : rt_.tools_.all()) {
                 if (def->core || loaded_.count(def->id)) continue;
                 if (available(*def) && permitted(*def, declared_risk(*def))) candidates.push_back(def);
                 else if ((!is_child_ || (allowed_ && allowed_->count(def->id))) && withheld(*def)) held.push_back(def);
@@ -1836,7 +1836,7 @@ private:
         {
             std::set<std::string> seen;
             for (const auto& hit : ToolIndex(held).search(query, static_cast<size_t>(limit)))
-                for (const ToolDef* def : held)
+                for (const ToolPtr& def : held)
                     if (def->id == hit.id)
                         if (const auto why = withheld(*def); why && seen.insert(*why).second) withheld_text += "- " + *why + "\n";
             if (!withheld_text.empty())
@@ -1850,8 +1850,8 @@ private:
         std::string text = "Tools matching \"" + query + "\":\n";
         std::vector<std::string> added, skipped;
         for (const auto& hit : hits) {
-            const ToolDef* def = nullptr;
-            for (const ToolDef* c : candidates)
+            ToolPtr def = nullptr;
+            for (const ToolPtr& c : candidates)
                 if (c->id == hit.id) def = c;
             if (!def) continue;
             text += "- " + def->id + ": " + def->description;
@@ -1959,7 +1959,7 @@ private:
                 // Baseline tools never enter lazy-load history through find_tools. Include them in the default Child Run
                 // set, or promoting a previously loaded tool would silently remove it from an old or new Thread's child.
                 const std::lock_guard lock(rt_.tools_mx_);
-                for (const ToolDef* def : rt_.tools_.all())
+                for (const ToolPtr& def : rt_.tools_.all())
                     if (def->core && !reserved_id(def->id) && available(*def) && permitted(*def, declared_risk(*def)))
                         requested.insert(def->id);
             }
@@ -1969,7 +1969,7 @@ private:
             {
                 const std::lock_guard lock(rt_.tools_mx_);
                 for (const auto& id : requested) {
-                    const ToolDef* def = rt_.tools_.find(id);
+                    ToolPtr def = rt_.tools_.find(id);
                     if (def && !reserved_id(id) && available(*def) && permitted(*def, declared_risk(*def))) granted.push_back(id);
                     else refused.push_back(id);
                 }
@@ -2205,7 +2205,7 @@ bool AgentRuntime::remove_tool(const std::string& id) {
 std::vector<skills::ToolFacts> AgentRuntime::tool_facts() {
     std::vector<skills::ToolFacts> out;
     const std::lock_guard lock(tools_mx_);
-    for (const ToolDef* def : tools_.all()) {
+    for (const ToolPtr& def : tools_.all()) {
         if (reserved_id(def->id)) continue;
         const Risk dr = declared_risk(*def);
         const bool permitted = tool_offered(*def) && any_call_permitted(hooks_.policy(), *def, dr);
@@ -2275,7 +2275,7 @@ void AgentRuntime::reconcile_unknown(const std::string& root_run_id) {
             std::function<Reconciliation(const std::string&, const json&)> reconcile;
             {
                 const std::lock_guard lock(tools_mx_);
-                if (const ToolDef* d = tools_.find(op.tool)) reconcile = d->reconcile;
+                if (ToolPtr d = tools_.find(op.tool)) reconcile = d->reconcile;
             }
             if (!reconcile) continue;
             Reconciliation rec;
@@ -3105,7 +3105,7 @@ Status AgentRuntime::resolve_approval(const std::string& action_id, const Approv
     case ApprovalResolution::Kind::approve_edited: {
         if (!res.edited_args.is_object()) return make_error("invalid_arguments", "the edited arguments must be a JSON object");
         const std::string tool = jstr(action->payload, "tool");
-        const ToolDef* def = nullptr;
+        ToolPtr def = nullptr;
         {
             const std::lock_guard lock(tools_mx_);
             def = tools_.find(tool);
