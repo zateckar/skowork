@@ -51,8 +51,9 @@ public:
         Result<AppInfo> r = make_error("x", "");
         if (!existing.empty()) {
             json changes = json::object();
-            for (const char* k : {"name", "description", "mcp_tools"})
-                if (const json* v = jobj(a, k)) changes[k] = *v;
+            for (const char* k : {"name", "description", "mcp_tools"})  // name and description are strings: not jobj
+                if (a.is_object())
+                    if (const auto v = a.find(k); v != a.end()) changes[k] = *v;
             r = env_.apps->update(existing, changes, ctx.run_id);
         } else {
             Manifest m;

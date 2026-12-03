@@ -171,7 +171,9 @@ Result<Manifest> parse_manifest(const json& j) {
     if (e.empty() || !script || e.find("..") != std::string::npos || e.find(':') != std::string::npos || e[0] == '\\')
         return make_error("manifest", "entry must be a .js, .mjs or .cjs file inside the app folder");
     m.entry = e;
-    if (const json* t = jobj(j, "mcp_tools")) {
+    // Not jobj, which skips a value that is not a list instead of letting it be refused here.
+    if (const auto it = j.find("mcp_tools"); it != j.end() && !it->is_null()) {
+        const json* t = &*it;
         if (!t->is_array()) return make_error("manifest", "mcp_tools must be a list of mcp:<server>/<tool> ids");
         for (const auto& x : *t) {
             if (!x.is_string() || !valid_tool_id(x.get<std::string>()))
@@ -466,8 +468,10 @@ Result<AppInfo> AppManager::update(const std::string& id, const json& changes, c
         auto a = info_locked(id);
         if (!a) return a.error();
         json m = a->manifest.to_json();
-        for (const char* k : {"name", "description", "entry", "mcp_tools"})
-            if (const json* v = jobj(changes, k)) m[k] = *v;
+        // Any JSON value (jobj would see only objects and arrays, dropping name, description and entry).
+        if (changes.is_object())
+            for (const char* k : {"name", "description", "entry", "mcp_tools"})
+                if (const auto v = changes.find(k); v != changes.end()) m[k] = *v;
         auto parsed = parse_manifest(m);
         if (!parsed) return parsed.error();
         if (!write_file(folder_of(id) / "app.json", parsed->to_json().dump(2))) return make_error("io", "cannot write app.json");
