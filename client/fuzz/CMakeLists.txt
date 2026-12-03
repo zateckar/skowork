@@ -1,5 +1,5 @@
 # Fuzz targets for parsers of untrusted input (SKOWORK_FUZZ; rules.tasks: fuzz tests for parsers of untrusted
-# input). Each target exports LLVMFuzzerTestOneInput, so it runs under libFuzzer with Clang (the CI fuzz job), and
+# input). Each target exports LLVMFuzzerTestOneInput, so it runs under libFuzzer with Clang (the fuzz-libfuzzer preset), and
 # otherwise builds the standalone driver in fuzz_main.h: corpus replay, AFL++ file mode, and a built-in mutation mode
 # for compilers without libFuzzer (GCC on MinGW).
 set(SKOWORK_FUZZ_CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/corpus)

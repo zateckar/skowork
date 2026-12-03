@@ -7,6 +7,7 @@
 #include "storage/keystore.h"
 #include "storage/withdrawal_outbox.h"
 #include "support/junction.h"
+#include "support/files.h"
 
 #include <gtest/gtest.h>
 
@@ -17,13 +18,6 @@ using namespace wb;
 namespace fs = std::filesystem;
 
 namespace {
-
-std::string slurp(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
 
 void put(const fs::path& p, const std::string& text) {
     fs::create_directories(p.parent_path());
@@ -64,10 +58,10 @@ struct Profile {
         ASSERT_TRUE(pending);
         ASSERT_EQ(pending->entries.size(), 1u);
         EXPECT_EQ(pending->entries[0].remote_id, "remote-1");
-        EXPECT_EQ(slurp(r.file("app.db")), "threads");
-        EXPECT_EQ(slurp(r.root() / L"capture" / L"m1" / L"mic.skau"), std::string(200'000, 'a'));
-        EXPECT_EQ(slurp(r.root() / L"skills" / L"private" / L"s" / L"SKILL.md"), "skill");
-        EXPECT_NE(slurp(r.file("binding.json")).find(narrow(current_user_sid())), std::string::npos);
+        EXPECT_EQ(test::read_file(r.file("app.db")), "threads");
+        EXPECT_EQ(test::read_file(r.root() / L"capture" / L"m1" / L"mic.skau"), std::string(200'000, 'a'));
+        EXPECT_EQ(test::read_file(r.root() / L"skills" / L"private" / L"s" / L"SKILL.md"), "skill");
+        EXPECT_NE(test::read_file(r.file("binding.json")).find(narrow(current_user_sid())), std::string::npos);
         std::string detail;
         EXPECT_TRUE(is_private_directory(r.root().wstring(), detail)) << detail;
     }
@@ -143,7 +137,7 @@ TEST(DataRootTransition, UnsafeOrOccupiedDestinationsAreRefusedAndTheProfileStay
     // An unrelated profile (or anything else) already in the destination.
     put(p.custom / L"binding.json", R"({"windows_sid":"S-1-5-21-other"})");
     refused(p.custom, "occupied");
-    EXPECT_EQ(slurp(p.custom / L"binding.json"), R"({"windows_sid":"S-1-5-21-other"})");
+    EXPECT_EQ(test::read_file(p.custom / L"binding.json"), R"({"windows_sid":"S-1-5-21-other"})");
     // Nested inside the current root.
     refused(p.at.anchor / L"inner", "nested");
     // Reached through a junction that leads outside the profile.
@@ -185,7 +179,7 @@ TEST(DataRootTransition, InterruptionAtEveryStageRecoversWithoutAPartialProfile)
         p.expect_seeded(*r, key);
         p.expect_only_anchor_record();
         EXPECT_FALSE(fs::exists(p.staging()));
-        const auto boot = parse_json(slurp(p.at.anchor / L"bootstrap.json"));
+        const auto boot = parse_json(test::read_file(p.at.anchor / L"bootstrap.json"));
         ASSERT_TRUE(boot);
         EXPECT_FALSE(boot->contains("transition"));
     }
@@ -246,11 +240,11 @@ TEST(DataRootTransition, AMoveThatCannotFinishIsUndoneAndTheSourceStaysCurrent) 
     EXPECT_FALSE(r->transition_note().empty());
     p.expect_seeded(*r, key);
     EXPECT_FALSE(fs::exists(p.staging()));
-    EXPECT_EQ(slurp(blocked), "unrelated");
+    EXPECT_EQ(test::read_file(blocked), "unrelated");
     std::vector<fs::path> left;
     for (const auto& e : fs::directory_iterator(p.custom)) left.push_back(e.path());
     EXPECT_EQ(left, std::vector<fs::path>{blocked});
-    const auto boot = parse_json(slurp(p.at.anchor / L"bootstrap.json"));
+    const auto boot = parse_json(test::read_file(p.at.anchor / L"bootstrap.json"));
     ASSERT_TRUE(boot);
     EXPECT_FALSE(boot->contains("transition"));
 
@@ -260,5 +254,5 @@ TEST(DataRootTransition, AMoveThatCannotFinishIsUndoneAndTheSourceStaysCurrent) 
     auto moved = DataRoot::open_managed(p.at);
     ASSERT_TRUE(moved) << moved.error().message;
     EXPECT_EQ(moved->root(), p.custom);
-    EXPECT_EQ(slurp(moved->file("app.db")), "threads, later");
+    EXPECT_EQ(test::read_file(moved->file("app.db")), "threads, later");
 }

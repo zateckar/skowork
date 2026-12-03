@@ -1,5 +1,6 @@
 #include "model/wire.h"
 
+#include "base/encoding.h"
 #include "model/errors.h"
 
 #include <cctype>
@@ -26,7 +27,6 @@ std::optional<Role> parse_role(std::string_view name) {
 }
 
 std::string to_wire_name(std::string_view tool_id) {
-    static const char* hex = "0123456789abcdef";
     std::string out;
     for (const char c : tool_id) {
         const auto u = static_cast<unsigned char>(c);
@@ -36,8 +36,7 @@ std::string to_wire_name(std::string_view tool_id) {
             out += "__";
         } else {
             out += '_';
-            out += hex[u >> 4];
-            out += hex[u & 15];
+            out += hex_byte(u);
             out += '_';
         }
     }
@@ -46,7 +45,7 @@ std::string to_wire_name(std::string_view tool_id) {
         std::uint32_t h = 2166136261u;  // FNV-1a over the full id keeps truncated names distinct
         for (const char c : tool_id) h = (h ^ static_cast<unsigned char>(c)) * 16777619u;
         std::string suffix = "_";
-        for (int shift = 28; shift >= 0; shift -= 4) suffix += hex[(h >> shift) & 15];
+        suffix += hex_u64(h).substr(8);  // the 8 digits of the 32-bit hash
         out = out.substr(0, 64 - suffix.size()) + suffix;
     }
     return out;

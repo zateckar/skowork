@@ -7,6 +7,7 @@
 #include <set>
 #include <utility>
 
+#include "base/encoding.h"
 #include "teams/bytes.h"
 
 namespace wb::teams {
@@ -87,11 +88,7 @@ bool decode_key(Cursor& c, std::string& out, int depth) {
             std::uint64_t n = 0;
             std::string_view raw;
             if (!c.varint64(n) || n > c.remaining() || !c.bytes(static_cast<std::size_t>(n), raw)) return false;
-            static const char* hex = "0123456789abcdef";
-            for (const char ch : raw) {
-                out += hex[(static_cast<std::uint8_t>(ch) >> 4) & 0xf];
-                out += hex[static_cast<std::uint8_t>(ch) & 0xf];
-            }
+            out += hex_encode(raw);
             return true;
         }
         default:

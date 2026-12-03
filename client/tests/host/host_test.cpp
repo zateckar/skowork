@@ -11,6 +11,7 @@
 #include "platform/crypto.h"
 #include "platform/registry.h"
 #include "platform/win.h"
+#include "support/fake_clock.h"
 
 #include <windows.h>
 
@@ -24,11 +25,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
-class FakeClock final : public Clock {
-public:
-    [[nodiscard]] sys_clock::time_point now() const override { return t; }
-    sys_clock::time_point t = sys_clock::time_point(std::chrono::seconds(1'800'000'000));
-};
+using test::FakeClock;
 
 std::filesystem::path worker_exe() { return exe_dir() / L"skowork-worker.exe"; }
 

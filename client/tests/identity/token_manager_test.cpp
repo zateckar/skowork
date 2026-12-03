@@ -10,6 +10,8 @@
 #include "storage/keystore.h"
 #include "support/dev_endpoints.h"
 #include "support/http_server.h"
+#include "support/fake_clock.h"
+#include "support/temp_dir.h"
 
 #include <gtest/gtest.h>
 
@@ -19,24 +21,11 @@ using namespace wb;
 
 namespace {
 
-class FakeClock final : public Clock {
-public:
-    [[nodiscard]] sys_clock::time_point now() const override { return t; }
-    void advance(std::chrono::seconds s) { t += s; }
-    sys_clock::time_point t = sys_clock::time_point(std::chrono::seconds(1'800'000'000));
-};
-
-struct TempDir {
-    std::filesystem::path path = std::filesystem::path(local_appdata()) / L"skowork-test" / widen(random_urlsafe(6));
-    TempDir() { std::filesystem::create_directories(path); }
-    ~TempDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
-};
+using test::FakeClock;
+using test::TempDir;
 
 struct TestStore {
-    TempDir dir;
+    TempDir dir{"", std::filesystem::path(local_appdata()) / L"skowork-test"};
     std::unique_ptr<AppStore> store;
     TestStore() {
         auto root = DataRoot::open(dir.path / L"root");

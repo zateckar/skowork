@@ -1,5 +1,6 @@
 #include "base/tool_args.h"
 
+#include "base/encoding.h"
 #include "base/strings.h"
 
 #include <algorithm>
@@ -61,11 +62,8 @@ void append_escaped_control(std::string& out, char ch) {
     case '\r': out += "\\r"; break;
     case '\t': out += "\\t"; break;
     default: {
-        static const char* hex = "0123456789abcdef";
-        const auto u = static_cast<unsigned char>(ch);
         out += "\\u00";
-        out += hex[u >> 4];
-        out += hex[u & 15];
+        out += hex_byte(static_cast<std::uint8_t>(ch));
     }
     }
 }

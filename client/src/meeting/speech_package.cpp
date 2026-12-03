@@ -51,40 +51,6 @@ bool has_userinfo(std::string_view url) {
     return rest.substr(0, rest.find_first_of("/?#")).find('@') != std::string_view::npos;
 }
 
-// SHA-256 over chunks, through CNG (the whole archive is never held in memory).
-class Sha256 {
-public:
-    Sha256() {
-        if (BCryptOpenAlgorithmProvider(&alg_, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) return;
-        DWORD objlen = 0, n = 0;
-        if (BCryptGetProperty(alg_, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objlen), sizeof objlen, &n, 0) != 0) return;
-        obj_.resize(objlen);
-        if (BCryptCreateHash(alg_, &hash_, obj_.data(), objlen, nullptr, 0, 0) != 0) return;
-        ok_ = true;
-    }
-    ~Sha256() {
-        if (hash_) BCryptDestroyHash(hash_);
-        if (alg_) BCryptCloseAlgorithmProvider(alg_, 0);
-    }
-    Sha256(const Sha256&) = delete;
-    Sha256& operator=(const Sha256&) = delete;
-    [[nodiscard]] bool ok() const { return ok_; }
-    bool update(const char* p, size_t n) {
-        return BCryptHashData(hash_, reinterpret_cast<PUCHAR>(const_cast<char*>(p)), static_cast<ULONG>(n), 0) == 0;
-    }
-    std::string finish() {
-        std::uint8_t d[32] = {};
-        BCryptFinishHash(hash_, d, sizeof d, 0);
-        return hex_encode(d, sizeof d);
-    }
-
-private:
-    BCRYPT_ALG_HANDLE alg_ = nullptr;
-    BCRYPT_HASH_HANDLE hash_ = nullptr;
-    std::vector<UCHAR> obj_;
-    bool ok_ = false;
-};
-
 // Removes a folder when the scope ends unless it was moved into place.
 struct Scope {
     fs::path path;
@@ -199,7 +165,7 @@ Result<fs::path> active_speech_dir(const fs::path& data_root, std::string* versi
 Result<std::string> sha256_file(const fs::path& file, const std::function<bool()>& cancelled) {
     std::ifstream in(file, std::ios::binary);
     if (!in) return make_error("io", "the file cannot be read");
-    Sha256 h;
+    Sha256Hasher h;
     if (!h.ok()) return make_error("crypto", "SHA-256 is not available");
     std::vector<char> buf(kChunk);
     while (in) {
@@ -209,7 +175,7 @@ Result<std::string> sha256_file(const fs::path& file, const std::function<bool()
         if (n > 0 && !h.update(buf.data(), n)) return make_error("crypto", "SHA-256 failed");
     }
     if (in.bad()) return make_error("io", "the file cannot be read");
-    return h.finish();
+    return hex_encode(h.finish());
 }
 
 Result<std::string> install_speech_archive(const fs::path& data_root, const fs::path& archive, const std::string& expected_sha256,
@@ -243,7 +209,7 @@ Result<std::string> install_speech_archive(const fs::path& data_root, const fs::
         if (ec) return make_error("io", "the speech package cannot be extracted");
         std::ofstream out(target, std::ios::binary | std::ios::trunc);
         if (!out) return make_error("io", "the speech package cannot be extracted");
-        Sha256 h;
+        Sha256Hasher h;
         if (!h.ok()) return make_error("crypto", "SHA-256 is not available");
         bool write_failed = false;
         const std::function<bool(const char*, size_t)> put = [&](const char* p, size_t n) {
@@ -257,7 +223,7 @@ Result<std::string> install_speech_archive(const fs::path& data_root, const fs::
         }
         out.close();
         if (out.fail()) return make_error("disk_full", "the speech package cannot be written; free disk space and try again");
-        if (e.listed >= 0 && plan->manifest.files[static_cast<size_t>(e.listed)].sha256 != h.finish())
+        if (e.listed >= 0 && plan->manifest.files[static_cast<size_t>(e.listed)].sha256 != hex_encode(h.finish()))
             return make_error("speech_package", "a file does not match the manifest: " + e.name);
     }    for (const char* req : kSpeechRequiredFiles)
         if (!fs::is_regular_file(staging / L"models" / L"stt" / widen(req), ec))

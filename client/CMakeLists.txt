@@ -1,7 +1,7 @@
 # Skowork desktop client (add-client-foundation design D2a, D9, D10).
 #
-# Windows: GCC on MinGW-w64 builds everything. Other platforms (the Linux sanitizer/fuzz CI job) build only
-# the portable libraries under src/base and their tests.
+# Windows: GCC on MinGW-w64 builds everything. Other platforms (local sanitizer and fuzz builds on Linux; unit tests
+# and parser fuzzing run locally, client/build-pipeline) build only the portable libraries and their tests.
 cmake_minimum_required(VERSION 3.25)
 project(skowork_client VERSION 0.2.1 LANGUAGES C CXX)
 
@@ -12,7 +12,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(SKOWORK_TESTS "Build unit tests" ON)
 option(SKOWORK_DEV_ENDPOINTS "Accept http:// loopback endpoints (debug and test builds only, design D10)" OFF)
-option(SKOWORK_SANITIZE "Build with -fsanitize=address,undefined (Linux job only)" OFF)
+option(SKOWORK_SANITIZE "Build with -fsanitize=address,undefined (local Linux builds only)" OFF)
 option(SKOWORK_FUZZ "Build fuzz targets (AFL++ or libFuzzer-compatible entry points)" OFF)
 set(SKOWORK_CHANNEL "dev" CACHE STRING "Build channel reported in About and at registration")
 set(SKOWORK_COMMIT "unknown" CACHE STRING "Commit identifier reported in About and at registration")

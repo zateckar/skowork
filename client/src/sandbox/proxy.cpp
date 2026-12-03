@@ -4,9 +4,8 @@
 #include "base/strings.h"
 #include "platform/crypto.h"
 #include "platform/log.h"
+#include "platform/socket.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
 
 #include <cstring>
 
@@ -19,22 +18,6 @@ constexpr size_t kMaxHead = 16 * 1024;
 constexpr DWORD kHeadTimeoutMs = 30000;
 constexpr long kIdleTimeoutS = 300;
 constexpr const char* kUser = "skowork";
-
-struct Wsa {
-    bool ok = false;
-    Wsa() {
-        WSADATA w;
-        ok = ::WSAStartup(MAKEWORD(2, 2), &w) == 0;
-    }
-    ~Wsa() {
-        if (ok) ::WSACleanup();
-    }
-};
-
-bool wsa_ready() {
-    static Wsa w;
-    return w.ok;
-}
 
 SOCKET as_socket(std::uintptr_t s) { return static_cast<SOCKET>(s); }
 
@@ -230,9 +213,10 @@ bool EgressProxy::running() const {
 }
 
 Status EgressProxy::start_locked() {
-    if (!wsa_ready()) return make_error("sandbox", "Winsock is unavailable");
-    SOCKET s = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (s == INVALID_SOCKET) return make_error("sandbox", "cannot create the proxy socket");
+    if (!ensure_winsock()) return make_error("sandbox", "Winsock is unavailable");
+    unique_socket owned(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
+    const SOCKET s = owned.get();
+    if (!owned) return make_error("sandbox", "cannot create the proxy socket");
     BOOL excl = TRUE;
     ::setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&excl), sizeof excl);
     sockaddr_in a{};
@@ -241,10 +225,9 @@ Status EgressProxy::start_locked() {
     int len = sizeof a;
     if (::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || ::listen(s, 64) != 0 ||
         ::getsockname(s, reinterpret_cast<sockaddr*>(&a), &len) != 0) {
-        ::closesocket(s);
         return make_error("sandbox", "cannot listen on loopback for the egress proxy");
     }
-    listen_ = static_cast<std::uintptr_t>(s);
+    listen_ = static_cast<std::uintptr_t>(owned.release());
     port_ = ntohs(a.sin_port);
     acceptor_ = std::thread([this, l = listen_] { accept_loop(l); });
     log::info(kLog, "listening on 127.0.0.1:" + std::to_string(port_));

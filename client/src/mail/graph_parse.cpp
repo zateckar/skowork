@@ -146,12 +146,12 @@ std::optional<StoredEvent> parse_event(const json& item, const Rules& rules, Dis
 
 json message_json(const StoredMessage& m, bool with_body) {
     if (m.withheld)
-        return {{"id", m.id}, {"withheld", "withheld (sensitivity label)"}, {"received", m.received_at ? iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(m.received_at))) : ""}};
+        return {{"id", m.id}, {"withheld", "withheld (sensitivity label)"}, {"received", m.received_at ? iso8601_utc_ms(m.received_at) : ""}};
     json j = {{"id", m.id},
               {"subject", m.subject},
               {"from", person_json(m.from)},
               {"to", people_json(m.to)},
-              {"received", iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(m.received_at)))},
+              {"received", iso8601_utc_ms(m.received_at)},
               {"conversation_id", m.conversation_id},
               {"has_attachments", m.has_attachments},
               {"is_read", m.is_read}};
@@ -164,7 +164,7 @@ json message_json(const StoredMessage& m, bool with_body) {
 }
 
 json event_json(const StoredEvent& e, bool with_body) {
-    const auto t = [](long long ms) { return iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(ms))); };
+    const auto t = [](long long ms) { return iso8601_utc_ms(ms); };
     if (e.withheld) return {{"id", e.id}, {"withheld", "withheld (sensitivity label)"}, {"start", t(e.start_at)}, {"end", t(e.end_at)}};
     if (e.masked) return {{"id", e.id}, {"private", true}, {"show_as", e.show_as.empty() ? "busy" : e.show_as}, {"start", t(e.start_at)}, {"end", t(e.end_at)}};
     json j = {{"id", e.id},

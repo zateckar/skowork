@@ -7,6 +7,7 @@
 #include "platform/crypto.h"
 #include "platform/win.h"
 #include "sandbox/proxy.h"
+#include "support/files.h"
 
 #include <gtest/gtest.h>
 
@@ -24,13 +25,6 @@ using runtime::ToolDef;
 namespace fs = std::filesystem;
 
 namespace {
-
-std::string read_all(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
 
 fs::path find_node() {
     wchar_t buf[MAX_PATH];
@@ -103,7 +97,7 @@ struct McpFixture {
 
     McpFixture() {
         fs::create_directories(root);
-        const std::string exe = read_all(exe_dir() / L"mcp_test_server.exe");
+        const std::string exe = test::read_file(exe_dir() / L"mcp_test_server.exe");
         package = test::zip_of({{"bin/server.exe", exe}, {"README.txt", "test package"}});
         sha = hex_encode(sha256(package));
     }
@@ -328,7 +322,7 @@ TEST(McpManager, TamperedStoredPackageIsFetchedAgain) {
     EXPECT_EQ(f.fetches.load(), 1);
     EXPECT_TRUE(f.events.empty());
     EXPECT_EQ(f.server_status("local-tool")["state"], "connected");
-    EXPECT_EQ(read_all(f.root / L"mcp" / L"packages" / widen(f.sha + ".zip")), f.package);
+    EXPECT_EQ(test::read_file(f.root / L"mcp" / L"packages" / widen(f.sha + ".zip")), f.package);
 }
 
 // ---- 3.5 lifecycle and health -----------------------------------------------------------------------------------------

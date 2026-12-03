@@ -22,8 +22,15 @@ inline std::string base64url_encode(std::string_view s) {
 }
 std::optional<bytes> base64url_decode(std::string_view s);
 
-std::string hex_encode(const std::uint8_t* data, size_t n);
-inline std::string hex_encode(const bytes& b) { return hex_encode(b.data(), b.size()); }
+// Two hex digits per byte, lower-case unless `upper`.
+std::string hex_encode(const std::uint8_t* data, size_t n, bool upper = false);
+inline std::string hex_encode(const bytes& b, bool upper = false) { return hex_encode(b.data(), b.size(), upper); }
+inline std::string hex_encode(std::string_view s, bool upper = false) {
+    return hex_encode(reinterpret_cast<const std::uint8_t*>(s.data()), s.size(), upper);
+}
+inline std::string hex_byte(std::uint8_t b, bool upper = false) { return hex_encode(&b, 1, upper); }
+// The 16 hex digits of v, most significant first.
+std::string hex_u64(std::uint64_t v);
 
 inline std::string to_string(const bytes& b) { return std::string(b.begin(), b.end()); }
 

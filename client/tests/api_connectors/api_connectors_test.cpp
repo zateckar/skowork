@@ -6,6 +6,7 @@
 #include "platform/log.h"
 #include "policy/core.h"
 #include "support/http_server.h"
+#include "support/files.h"
 
 #include <gtest/gtest.h>
 
@@ -144,13 +145,6 @@ struct ManagerFixture {
         return d->run(ctx, args);
     }
 };
-
-std::string read_all(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
 
 }  // namespace
 
@@ -440,7 +434,7 @@ TEST(ApiConnectorTokens, TheTokenIsSentOnceAndNeverKeptOrReturned) {
 
     log::shutdown();
     for (const auto& e : fs::recursive_directory_iterator(log_dir))
-        if (e.is_regular_file()) EXPECT_EQ(read_all(e.path()).find(kToken), std::string::npos) << e.path();
+        if (e.is_regular_file()) EXPECT_EQ(test::read_file(e.path()).find(kToken), std::string::npos) << e.path();
     fs::remove_all(log_dir);
 }
 

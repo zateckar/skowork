@@ -3,8 +3,11 @@
 
 #include <windows.h>
 
+#include "base/result.h"
+
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -69,8 +72,14 @@ using unique_file = unique_res<file_traits>;
 using unique_hlocal = unique_res<hlocal_traits>;
 using unique_hkey = unique_res<hkey_traits>;
 
+// An anonymous job object with `limits` applied (for example JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE). Fails with code
+// "job" and the Win32 detail when the job cannot be created or the limits cannot be set.
+Result<unique_handle> make_job(const JOBOBJECT_EXTENDED_LIMIT_INFORMATION& limits);
+
 std::wstring widen(std::string_view utf8);
-std::string narrow(std::wstring_view wide);
+std::string narrow(std::wstring_view wide);  // UTF-16 to UTF-8; unpaired surrogates become U+FFFD
+// UTF-16 to UTF-8, or nullopt when the text holds an unpaired surrogate.
+std::optional<std::string> narrow_strict(std::wstring_view wide);
 std::string error_text(DWORD code);  // "0x... (message)"
 
 std::wstring current_user_sid();  // "S-1-5-21-..."

@@ -7,6 +7,7 @@
 #include "sandbox/enforcement.h"
 #include "sandbox/proxy.h"
 #include "sandbox/sandbox.h"
+#include "support/temp_dir.h"
 
 #include <windows.h>
 #include <winsock2.h>
@@ -35,13 +36,8 @@ ProcessSpec probe_spec(const std::wstring& args, Network net = Network::direct) 
     return s;
 }
 
-struct TempDir {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / (L"skowork-sbx-" + widen(random_urlsafe(6)));
-    TempDir() { std::filesystem::create_directories(path); }
-    ~TempDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
+struct TempDir : test::TempDir {
+    TempDir() : test::TempDir("skowork-sbx-") {}
 };
 
 struct Winsock {

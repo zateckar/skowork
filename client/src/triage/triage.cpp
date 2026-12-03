@@ -23,7 +23,7 @@ constexpr char kLog[] = "triage";
 std::string field(const std::string& s) { return s + '\xff'; }
 
 std::string time_text(long long ms) {
-    return ms > 0 ? iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(ms))) : std::string{};
+    return ms > 0 ? iso8601_utc_ms(ms) : std::string{};
 }
 
 std::string person(const mail::Person& p) {

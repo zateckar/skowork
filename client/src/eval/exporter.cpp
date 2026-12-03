@@ -1,5 +1,7 @@
 #include "eval/exporter.h"
 
+#include "base/time.h"
+
 #include "eval/jsonl.h"
 #include "eval/registry.h"
 #include "eval/wav.h"
@@ -27,14 +29,7 @@ json people(const std::vector<mail::Person>& list) {
     return out;
 }
 
-std::string folder_stamp(long long ms) {
-    const std::time_t t = static_cast<std::time_t>(ms / 1000);
-    std::tm tm{};
-    gmtime_s(&tm, &t);
-    char buf[32];
-    std::strftime(buf, sizeof buf, "%Y%m%d-%H%M%S", &tm);
-    return buf;
-}
+std::string folder_stamp(long long ms) { return compact_utc_stamp(ms); }
 
 Error cancelled() { return make_error("cancelled", "The export was cancelled."); }
 

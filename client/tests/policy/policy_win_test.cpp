@@ -13,6 +13,8 @@
 #include "storage/data_root.h"
 #include "storage/keystore.h"
 #include "support/junction.h"
+#include "support/fake_clock.h"
+#include "support/temp_dir.h"
 
 #include <windows.h>
 #include <bcrypt.h>
@@ -31,20 +33,11 @@ using namespace wb::policy;
 
 namespace {
 
-class FakeClock final : public Clock {
-public:
-    [[nodiscard]] sys_clock::time_point now() const override { return t; }
-    sys_clock::time_point t = sys_clock::time_point(std::chrono::seconds(1'800'000'000));
-    [[nodiscard]] long long secs() const { return std::chrono::duration_cast<std::chrono::seconds>(t.time_since_epoch()).count(); }
-};
+using test::FakeClock;
 
-struct TempDir {
-    std::filesystem::path path = std::filesystem::path(local_appdata()) / L"skowork-test" / widen(random_urlsafe(6));
-    TempDir() { std::filesystem::create_directories(path); }
-    ~TempDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
+// A scratch directory under %LOCALAPPDATA%, the volume the data root lives on.
+struct TempDir : test::TempDir {
+    TempDir() : test::TempDir("", std::filesystem::path(local_appdata()) / L"skowork-test") {}
     [[nodiscard]] std::string str(const std::wstring& sub = {}) const { return narrow((sub.empty() ? path : path / sub).wstring()); }
 };
 

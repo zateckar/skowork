@@ -1,4 +1,5 @@
 #include "skills/yaml.h"
+#include "base/strings.h"
 
 #include <algorithm>
 #include <cctype>
@@ -40,12 +41,7 @@ std::string strip_comment(const std::string& s) {
     return end == std::string::npos ? std::string() : s.substr(0, end + 1);
 }
 
-std::string trim(std::string_view s) {
-    const size_t b = s.find_first_not_of(" \t");
-    if (b == std::string_view::npos) return {};
-    const size_t e = s.find_last_not_of(" \t");
-    return std::string(s.substr(b, e - b + 1));
-}
+std::string trim(std::string_view s) { return wb::trim(s, " \t"); }
 
 class Parser {
 public:

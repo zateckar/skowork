@@ -3,6 +3,7 @@
 #include "base/strings.h"
 #include "platform/crash.h"
 #include "platform/win.h"
+#include "worker/protocol.h"
 
 namespace wb::tools {
 
@@ -47,7 +48,7 @@ Extractor sandbox_extractor(SandboxExtractorOptions o) {
                 return make_error("resource_limit", "the " + kind + " extractor exceeded its limits (" + std::string(to_string(r->limit)) +
                                                         ") and was stopped");
         }
-        if (r->exit_code == static_cast<int>(0xE0000001))
+        if (r->exit_code == static_cast<int>(worker::kResourceLimitExit))
             return make_error("resource_limit", "the " + kind + " extractor exceeded its memory budget of " + std::to_string(o.memory_mb) + " MB");
         if (r->exit_code != 0) {
             const std::string why = trim(r->err);

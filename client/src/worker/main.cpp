@@ -4,7 +4,9 @@
 #include "base/json.h"
 #include "platform/crash.h"
 #include "platform/pipe.h"
+#include "platform/win.h"
 #include "worker/handlers.h"
+#include "worker/protocol.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -30,16 +32,16 @@ std::int64_t now_s() {
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     // An allocation failure means the job's memory budget was hit (client/desktop-host Worker Memory Budgets).
-    std::set_new_handler([] { ::ExitProcess(0xE0000001); });
+    std::set_new_handler([] { ::ExitProcess(wb::worker::kResourceLimitExit); });
     int argc = 0;
     wchar_t** argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
     std::string role, kind;
     long idle_exit = 60;
     HANDLE dump = nullptr;
     for (int i = 1; i + 1 < argc; ++i) {
-        if (std::wcscmp(argv[i], L"--role") == 0) role = wb::narrow_ascii(argv[++i]);
+        if (std::wcscmp(argv[i], L"--role") == 0) role = wb::narrow(argv[++i]);
         else if (std::wcscmp(argv[i], L"--idle-exit") == 0) idle_exit = std::wcstol(argv[++i], nullptr, 10);
-        else if (std::wcscmp(argv[i], L"--kind") == 0) kind = wb::narrow_ascii(argv[++i]);
+        else if (std::wcscmp(argv[i], L"--kind") == 0) kind = wb::narrow(argv[++i]);
         else if (std::wcscmp(argv[i], L"--crash-dump") == 0) dump = wb::crash::parse_dump_argument(argv[++i]);
     }
     ::LocalFree(argv);

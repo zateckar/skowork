@@ -1,4 +1,5 @@
 #include "worker/handlers.h"
+#include "worker/protocol.h"
 
 #include "extract/extract.h"
 #include "knowledge/core.h"
@@ -28,7 +29,7 @@ Result<json> dispatch(const std::string& role, const std::string& method, const 
         std::vector<char*> blocks;
         for (size_t i = 0; i < mb; ++i) {
             auto* p = static_cast<char*>(::VirtualAlloc(nullptr, 1 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-            if (!p) ::ExitProcess(0xE0000001);
+            if (!p) ::ExitProcess(kResourceLimitExit);
             std::memset(p, 1, 1 << 20);
             blocks.push_back(p);
         }
@@ -74,7 +75,7 @@ int extract_once(const std::string& kind, void* in, void* out, void* err) {
     if (kind == "test-alloc") {
         for (;;) {
             auto* p = static_cast<char*>(::VirtualAlloc(nullptr, 64 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-            if (!p) ::ExitProcess(0xE0000001);
+            if (!p) ::ExitProcess(kResourceLimitExit);
             std::memset(p, 1, 64 << 20);
         }
     }

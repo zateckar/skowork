@@ -7,6 +7,7 @@ add_library(wb_platform STATIC
   registry.cpp
   pipe.cpp
   log.cpp
-  crash.cpp)
-target_link_libraries(wb_platform PUBLIC wb_base winhttp bcrypt crypt32 advapi32 shell32 ole32 secur32 dbghelp)
+  crash.cpp
+  socket.cpp)
+target_link_libraries(wb_platform PUBLIC wb_base winhttp bcrypt crypt32 advapi32 shell32 ole32 secur32 dbghelp ws2_32)
 skowork_warnings(wb_platform)

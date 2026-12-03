@@ -23,7 +23,7 @@ using runtime::ToolOutput;
 constexpr size_t kMaxAttachmentText = 200'000;
 constexpr long long kDayMs = 86'400'000;
 
-std::string iso(long long ms) { return iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(ms))); }
+std::string iso(long long ms) { return iso8601_utc_ms(ms); }
 
 // The computer's local time with its offset ("2026-10-27T09:00:00+01:00"): the user's time zone for free slots.
 std::string local_iso(long long ms) {

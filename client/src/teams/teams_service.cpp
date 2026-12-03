@@ -23,7 +23,7 @@ constexpr char kLog[] = "teams";
 constexpr long long kDayMs = 86'400'000;
 constexpr size_t kMaxText = 20'000;
 
-std::string iso(long long ms) { return iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(ms))); }
+std::string iso(long long ms) { return iso8601_utc_ms(ms); }
 
 Result<Extraction> default_read(const std::filesystem::path& cache, const std::filesystem::path& private_dir) {
     // One snapshot folder per profile: table files are reused by name and size, and file numbers repeat across databases.

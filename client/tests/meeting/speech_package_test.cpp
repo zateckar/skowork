@@ -9,6 +9,7 @@
 #include "meeting/speech_package.h"
 #include "platform/crypto.h"
 #include "platform/win.h"
+#include "support/files.h"
 
 #include <miniz.h>
 
@@ -34,11 +35,6 @@ namespace fs = std::filesystem;
 using Entries = std::vector<std::pair<std::string, std::string>>;  // archive entry name -> bytes
 
 std::string sha_hex(const std::string& s) { return hex_encode(sha256(std::string_view(s))); }
-
-std::string slurp(const fs::path& p) {
-    std::ifstream in(p, std::ios::binary);
-    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-}
 
 // A scratch data root, removed at the end of the test.
 struct Root {
@@ -669,7 +665,7 @@ TEST(SpeechInstaller, RepairReplacesADamagedPackageButNeverWhileItIsInUse) {
     const auto busy = f.svc->start_repair();
     ASSERT_FALSE(busy);
     EXPECT_EQ(busy.error().code, "in_use");
-    EXPECT_EQ(slurp(dir / L"silero_vad.onnx"), "damaged");
+    EXPECT_EQ(test::read_file(dir / L"silero_vad.onnx"), "damaged");
 
     f.in_use = false;
     ASSERT_TRUE(f.svc->start_repair());

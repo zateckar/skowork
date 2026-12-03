@@ -3,6 +3,7 @@
 #pragma once
 
 #include <windows.h>
+#include <objbase.h>
 #include <unknwn.h>
 
 #include <atomic>
@@ -10,6 +11,21 @@
 #include <utility>
 
 namespace wb {
+
+// Initialises COM for the calling thread for the scope's lifetime. A failed CoInitializeEx (for example
+// RPC_E_CHANGED_MODE, when the thread already runs in another apartment) is not balanced by CoUninitialize; S_FALSE
+// ("already initialised") is.
+class com_init {
+public:
+    explicit com_init(DWORD model = COINIT_MULTITHREADED) noexcept : hr(::CoInitializeEx(nullptr, model)) {}
+    ~com_init() {
+        if (SUCCEEDED(hr)) ::CoUninitialize();
+    }
+    com_init(const com_init&) = delete;
+    com_init& operator=(const com_init&) = delete;
+
+    const HRESULT hr;
+};
 
 template <typename T>
 class com_ptr {

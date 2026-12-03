@@ -1,6 +1,7 @@
 #include "tools/quarantine.h"
 
 #include "base/strings.h"
+#include "base/time.h"
 #include "base/url.h"
 #include "platform/win.h"
 
@@ -28,14 +29,7 @@ bool write_whole(const std::wstring& path, std::string_view data, DWORD disposit
     return ok;
 }
 
-std::string timestamp() {
-    const std::time_t t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-    std::tm tm{};
-    gmtime_s(&tm, &t);
-    char buf[32];
-    std::strftime(buf, sizeof buf, "%Y%m%d-%H%M%S", &tm);
-    return buf;
-}
+std::string timestamp() { return compact_utc_stamp(unix_millis_now()); }
 
 std::string percent_decode(std::string_view s) {
     std::string out;

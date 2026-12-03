@@ -16,7 +16,7 @@ constexpr int kDefaultPage = 50;
 constexpr char kDeltaPrefix[] = "outlook-delta|";
 constexpr char kPagePrefix[] = "outlook-page|";
 
-std::string iso(long long ms) { return iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(ms))); }
+std::string iso(long long ms) { return iso8601_utc_ms(ms); }
 
 json address_json(const OlAddress& a) { return {{"emailAddress", {{"name", a.name}, {"address", a.address}}}}; }
 

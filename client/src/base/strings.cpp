@@ -23,6 +23,13 @@ std::string trim(std::string_view s) {
     return std::string(s);
 }
 
+std::string trim(std::string_view s, std::string_view chars) {
+    const size_t b = s.find_first_not_of(chars);
+    if (b == std::string_view::npos) return {};
+    const size_t e = s.find_last_not_of(chars);
+    return std::string(s.substr(b, e - b + 1));
+}
+
 std::string to_lower(std::string_view s) {
     std::string out(s);
     for (auto& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));

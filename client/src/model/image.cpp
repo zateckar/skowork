@@ -13,15 +13,6 @@
 namespace wb::model {
 namespace {
 
-// COM for the calling thread (multi-threaded apartment). S_FALSE means "already initialised", which is fine; a thread
-// that already runs in another apartment keeps it.
-struct ComScope {
-    HRESULT hr = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    ~ComScope() {
-        if (SUCCEEDED(hr)) ::CoUninitialize();
-    }
-};
-
 struct Frame {
     com_ptr<IWICImagingFactory> factory;
     com_ptr<IWICBitmapSource> source;  // 24bpp BGR at the target size
@@ -101,7 +92,7 @@ std::pair<int, int> fit_within(int width, int height, int max_side) {
 }
 
 Result<PreparedImage> prepare_image(const std::vector<std::uint8_t>& data, const ImageLimits& limits) {
-    ComScope com;
+    const com_init com;
     if (data.empty()) return make_error("decode", "empty image");
     com_ptr<IWICImagingFactory> factory;
     if (FAILED(::CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_IWICImagingFactory,

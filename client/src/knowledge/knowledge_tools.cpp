@@ -18,7 +18,7 @@ using runtime::ToolContext;
 using runtime::ToolDef;
 using runtime::ToolOutput;
 
-std::string iso(long long ms) { return ms > 0 ? iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(ms))) : std::string{}; }
+std::string iso(long long ms) { return ms > 0 ? iso8601_utc_ms(ms) : std::string{}; }
 
 json schema(json props, std::vector<std::string> required = {}) {
     json s = {{"type", "object"}, {"properties", std::move(props)}, {"additionalProperties", false}};

@@ -8,13 +8,6 @@
 #include <string>
 
 namespace wb {
-
-inline std::string narrow_ascii(const wchar_t* w) {
-    std::string s;
-    for (; w && *w; ++w) s.push_back(*w < 0x80 ? static_cast<char>(*w) : '?');
-    return s;
-}
-
 namespace worker {
 
 Result<json> dispatch(const std::string& role, const std::string& method, const json& params);

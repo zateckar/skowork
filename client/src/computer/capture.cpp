@@ -38,13 +38,6 @@ namespace wd3d = ABI::Windows::Graphics::DirectX::Direct3D11;
 
 constexpr IID kIID_DxgiAccess = {0xa9b3d012, 0x3df2, 0x4ee3, {0xb8, 0xd1, 0x86, 0x95, 0xf4, 0x57, 0xd3, 0xc1}};
 
-struct Mta {
-    HRESULT hr = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    ~Mta() {
-        if (SUCCEEDED(hr)) ::CoUninitialize();
-    }
-};
-
 template <typename T>
 HRESULT factory(const wchar_t* cls, const IID& iid, com_ptr<T>& out) {
     HSTRING_HEADER header;
@@ -201,7 +194,7 @@ Result<Bitmap> capture_window(HWND hwnd) {
     if (!::IsWindow(hwnd)) return make_error("window_gone", "the window no longer exists");
     Result<Bitmap> wgc_result = make_error("capture", "not tried");
     {
-        Mta mta;
+        const com_init mta;
         wgc_result = graphics_capture(hwnd);
     }
     if (wgc_result) return wgc_result;
@@ -231,7 +224,7 @@ Result<Bitmap> capture_region(const Box& box) {
 }
 
 Result<std::vector<std::uint8_t>> encode_png(const Bitmap& b) {
-    Mta mta;
+    const com_init mta;
     com_ptr<IWICImagingFactory> f;
     if (FAILED(::CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_IWICImagingFactory, f.put_void())))
         return make_error("encode", "the imaging component is not available");

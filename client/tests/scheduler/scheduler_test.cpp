@@ -1069,6 +1069,20 @@ TEST(RemoteTasks, AcceptanceQuestionDeclineAndAlwaysAccept) {
     EXPECT_EQ(d.tasks["task-3"].status, "succeeded");
 }
 
+// expires_at keeps its UTC offset: 11:00 at +01:00 is 10:00 UTC (it used to be read as 11:00 UTC).
+TEST(RemoteTasks, ExpiryHonoursTheUtcOffset) {
+    FakeDispatch d;
+    Installation a(d, "inst-a");
+    a.rt->on_remote_task(51, {{"task_id", "task-tz"}, {"issuer", {{"id", "ci"}, {"kind", "service"}, {"name", "CI pipeline"}}},
+                              {"prompt", "Check the build"}, {"skill", nullptr}, {"attachments", json::array()},
+                              {"expires_at", "2026-10-30T11:00:00.500+01:00"}});
+    EXPECT_EQ(a.t.count("SELECT COUNT(*) FROM remote_tasks WHERE task_id='task-tz' AND expires_at=1793354400500"), 1);
+    a.rt->on_remote_task(52, {{"task_id", "task-bad"}, {"issuer", {{"id", "ci"}, {"kind", "service"}, {"name", "CI pipeline"}}},
+                              {"prompt", "Check the build"}, {"skill", nullptr}, {"attachments", json::array()},
+                              {"expires_at", "not a time"}});
+    EXPECT_EQ(a.t.count("SELECT COUNT(*) FROM remote_tasks WHERE task_id='task-bad' AND expires_at=0"), 1);
+}
+
 TEST(RemoteTasks, IssuerCancellationWithdrawsTheQuestionOrStopsTheRun) {
     FakeDispatch d;
     Installation a(d, "inst-a");

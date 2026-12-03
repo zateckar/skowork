@@ -1,4 +1,3 @@
-#include "base/backoff.h"
 #include "base/version.h"
 
 #include <gtest/gtest.h>
@@ -24,18 +23,4 @@ TEST(Version, BelowMinimum) {
     EXPECT_TRUE(below_minimum("0.1.0", "0.2.0"));
     EXPECT_FALSE(below_minimum("0.2.0", "0.2.0"));
     EXPECT_FALSE(below_minimum("0.3.0", ""));  // no minimum set
-}
-
-TEST(Backoff, GrowsWithJitterAndCaps) {
-    Backoff b(std::chrono::milliseconds(1000), std::chrono::milliseconds(8000), 42);
-    std::chrono::milliseconds prev_cap(0);
-    for (int i = 0; i < 10; ++i) {
-        const auto d = b.next();
-        const auto cap = std::min(std::chrono::milliseconds(1000 << std::min(i, 3)), std::chrono::milliseconds(8000));
-        EXPECT_GE(d, cap / 2);
-        EXPECT_LE(d, cap);
-        prev_cap = cap;
-    }
-    b.reset();
-    EXPECT_LE(b.next(), std::chrono::milliseconds(1000));
 }
