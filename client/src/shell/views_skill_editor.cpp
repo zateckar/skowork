@@ -78,7 +78,7 @@ SkillEditor::SkillEditor(Shell& shell, const Route& route)
     save_->on_click = [this] { save(); };
     auto* back = actions->emplace<ui::Button>(shell_.ui(), "skill-editor-back", shell_.t("skill_editor.back"));
     back->width = Sizing::fit;
-    back->on_click = [this] { shell_.navigate("#/settings/skills"); };
+    back->on_click = [this] { shell_.navigate(settings_hash("skills")); };
     delete_ = actions->emplace<ui::Button>(shell_.ui(), "skill-editor-delete", shell_.t("skill_editor.delete"), ui::Button::Kind::subtle);
     delete_->width = Sizing::fit;
     delete_->on_click = [this] { ask_delete(); };
@@ -271,7 +271,7 @@ void SkillEditor::save() {
         const std::string saved = jstr(*r, "name");
         shell_.announce(shell_.t("skill_editor.saved", {{"name", u16(saved)}}));
         if (saved != original_) {
-            shell_.navigate("#/skills/edit/" + saved);  // the editor of the saved Skill, with its files and publishing
+            shell_.navigate(skill_edit_hash(saved));  // the editor of the saved Skill, with its files and publishing
             return;
         }
         show_status(shell_.t("skill_editor.saved", {{"name", u16(saved)}}), Paint::success);
@@ -291,7 +291,7 @@ void SkillEditor::ask_delete() {
             if (!alive.lock()) return;
             if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
             shell_.announce(shell_.t("skill_editor.deleted", {{"name", u16(original_)}}));
-            shell_.navigate("#/settings/skills");
+            shell_.navigate(settings_hash("skills"));
         });
     });
     ui::Button* cancel = d->add_button("skill-delete-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });

@@ -323,7 +323,7 @@ void PagePane::build_calendar() {
     }
     if (!jbool(calendar_, "available")) {
         text(*this, shell_.t("calendar.unavailable"), Paint::text_secondary, "calendar-unavailable");
-        button(*this, "calendar-open-settings", shell_.t("calendar.open_settings"), [this] { shell_.navigate("#/settings/mail"); });
+        button(*this, "calendar-open-settings", shell_.t("calendar.open_settings"), [this] { shell_.navigate(settings_hash("mail")); });
         return;
     }
     // Offline: the local copy, marked with the last sync (Calendar Page).

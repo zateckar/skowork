@@ -105,7 +105,7 @@ void PagePane::build_agenda() {
     const json st = agenda_.value("status", json::object());
     if (!jbool(st, "enabled")) {
         text(*this, shell_.t("agenda.disabled"), Paint::text_secondary, "agenda-disabled");
-        button(*this, "agenda-open-settings", shell_.t("agenda.open_settings"), [this] { shell_.navigate("#/settings/agenda"); });
+        button(*this, "agenda-open-settings", shell_.t("agenda.open_settings"), [this] { shell_.navigate(settings_hash("agenda")); });
         error_line(*this, "agenda");
         return;
     }

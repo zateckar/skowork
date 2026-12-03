@@ -147,7 +147,7 @@ void NavPane::rebuild() {
                         : top->emplace<ui::Button>(shell_.ui(), "nav-new-thread", shell_.t("nav.new_thread"),
                                                    ui::Button::Kind::primary, glyph::add);
     if (!compact_) nt->width = Sizing::fill;
-    nt->on_click = [this] { shell_.navigate("#/threads/new"); };
+    nt->on_click = [this] { shell_.navigate(new_thread_hash()); };
     // New Chat next to New thread while messaging is on (fold-chats-into-inbox D2).
     const json* msg = jobj(shell_.status(), "messaging");
     if (msg && jbool(*msg, "available") && jbool(*msg, "enabled")) {
@@ -173,11 +173,11 @@ void NavPane::rebuild() {
     // The Agenda view while the user has the Agenda enabled (client/work-inbox Agenda View).
     if (const json* ag = jobj(shell_.status(), "agenda"); ag && jbool(*ag, "available") && jbool(*ag, "enabled"))
         vs->emplace<NavItem>(shell_.ui(), "nav-agenda", glyph::agenda, shell_.t("views.agenda"), 0, r.name == RouteName::agenda, compact_,
-                             [this] { shell_.navigate("#/agenda"); });
+                             [this] { shell_.navigate(page_hash(RouteName::agenda)); });
     // The Calendar page while mail and calendar are available (client/calendar-view Calendar Page).
     if (const json* cal = jobj(shell_.status(), "calendar"); cal && jbool(*cal, "available"))
         vs->emplace<NavItem>(shell_.ui(), "nav-calendar", glyph::calendar, shell_.t("views.calendar"), 0, r.name == RouteName::calendar, compact_,
-                             [this] { shell_.navigate("#/calendar"); });
+                             [this] { shell_.navigate(page_hash(RouteName::calendar)); });
 
     auto* fh = emplace<Node>("nav-folders-header");
     fh->axis = ui::Axis::row;
@@ -300,7 +300,7 @@ void BannerArea::rebuild() {
             a->on_click = [this] { shell_.call("identity.sign_in", json::object()); };
         } else if (b.severity == "error" || b.id.starts_with("storage_") || b.id == "not_configured") {
             auto* a = banner->emplace<ui::Button>(shell_.ui(), "banner-see-status", shell_.t("banner.see_status"));
-            a->on_click = [this] { shell_.navigate("#/status"); };
+            a->on_click = [this] { shell_.navigate(page_hash(RouteName::status)); };
         }
         if (b.severity != "error") {
             auto* x = banner->emplace<ui::IconButton>(shell_.ui(), "banner-dismiss-" + b.id, ui::icon::cancel,
@@ -413,7 +413,7 @@ void StatusBarView::rebuild() {
             auto* b = emplace<ui::Button>(shell_.ui(), "status-content-telemetry", shell_.t("status_bar.content_telemetry"), ui::Button::Kind::subtle);
             b->make_inline();
             b->help = shell_.t("status_bar.content_telemetry_title");
-            b->on_click = [this] { shell_.navigate("#/settings/telemetry"); };
+            b->on_click = [this] { shell_.navigate(settings_hash("telemetry")); };
         }
         const McpHealth h = mcp_health(s);
         if (h.total > 0) {
@@ -429,7 +429,7 @@ void StatusBarView::rebuild() {
             auto* b = emplace<ui::Button>(shell_.ui(), "status-mcp", std::move(text), ui::Button::Kind::subtle);
             b->make_inline();
             b->help = shell_.t("status_bar.connectors_title");
-            b->on_click = [this] { shell_.navigate("#/settings/connections"); };
+            b->on_click = [this] { shell_.navigate(settings_hash("connections")); };
         }
         if (const json* p = jobj(s, "policy")) {
             const std::string state = jstr(*p, "state");

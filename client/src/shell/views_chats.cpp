@@ -340,7 +340,7 @@ void Shell::ask_new_chat() {
                 announce(error_text(r.error().message));
                 return;
             }
-            navigate("#/chats/" + jstr(*r, "id"));  // the new Chat in the reading pane
+            navigate(chat_hash(jstr(*r, "id")));  // the new Chat in the reading pane
         });
     });
     start->enabled = false;
@@ -414,7 +414,7 @@ void ChatsView::ask_save_note(const std::string& chat) {
             dp->close();
             act("knowledge.note.draft_from_chat", {{"chat", chat}, {"period", pr}}, [this](const json& r) {
                 shell_.hand_knowledge_draft(r);
-                shell_.navigate("#/knowledge");
+                shell_.navigate(page_hash(RouteName::knowledge));
             });
         };
     }

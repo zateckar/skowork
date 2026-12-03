@@ -108,7 +108,7 @@ void PagePane::build_automations(Node& c) {
             head->axis = ui::Axis::row;
             head->gap = 8;
             // The name opens the Trigger's page with its history (Plain Settings Details).
-            auto* open = button(*head, "automation-open-" + id, u16(tname), [this, id] { shell_.navigate("#/automations/" + id); },
+            auto* open = button(*head, "automation-open-" + id, u16(tname), [this, id] { shell_.navigate(automation_hash(id)); },
                                 ui::Button::Kind::subtle);
             open->role = ui::Role::link;
             open->name = shell_.t("settings.automations.history_named", {{"name", u16(tname)}});
@@ -165,14 +165,14 @@ void PagePane::build_automations(Node& c) {
                         });
                     });
                 menu->add_item(shell_.ui(), "automation-edit-" + id, shell_.t("settings.automations.edit"),
-                               [this, id] { shell_.navigate("#/automations/edit/" + id); });
+                               [this, id] { shell_.navigate(automation_edit_hash(id)); });
                 shell_.window().overlay().show(std::move(menu), mp->frame(), true);
                 shell_.window().render();
             };
         }
     }
     error_line(c, "automations");
-    button(c, "settings-automations-new", shell_.t("settings.automations.new"), [this] { shell_.navigate("#/automations/new"); });
+    button(c, "settings-automations-new", shell_.t("settings.automations.new"), [this] { shell_.navigate(new_automation_hash()); });
 
     // Remote task history.
     c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.automations.remote_title"), TextStyle::body_strong)->role = ui::Role::heading;
@@ -237,7 +237,7 @@ void PagePane::build_automation() {
         act("automation", "automations.run_now", {{"id", id}}, [this](const json&) { load(); });
     });
     run->enabled = jstr(t, "disabled_reason").empty() && !actions_.busy();
-    button(*actions, "automation-edit", shell_.t("settings.automations.edit"), [this, id] { shell_.navigate("#/automations/edit/" + id); },
+    button(*actions, "automation-edit", shell_.t("settings.automations.edit"), [this, id] { shell_.navigate(automation_edit_hash(id)); },
            ui::Button::Kind::subtle);
     error_line(*c, "automation");
 
@@ -389,7 +389,7 @@ AutomationEditor::AutomationEditor(Shell& shell, const Route& route)
     save_->on_click = [this] { save(); };
     auto* back = actions->emplace<ui::Button>(shell_.ui(), "automation-back", shell_.t("automation.back"));
     back->width = Sizing::fit;
-    back->on_click = [this] { shell_.navigate("#/settings/automations"); };
+    back->on_click = [this] { shell_.navigate(settings_hash("automations")); };
     delete_ = actions->emplace<ui::Button>(shell_.ui(), "automation-delete", shell_.t("automation_editor.delete"), ui::Button::Kind::subtle);
     delete_->width = Sizing::fit;
     delete_->on_click = [this] { ask_delete(); };
@@ -508,7 +508,7 @@ void AutomationEditor::save() {
         show_kind();
         if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
         shell_.announce(shell_.t("automation_editor.saved", {{"name", u16(jstr(*r, "name"))}}));
-        shell_.navigate("#/automations/" + jstr(*r, "id"));
+        shell_.navigate(automation_hash(jstr(*r, "id")));
     });
 }
 
@@ -524,7 +524,7 @@ void AutomationEditor::ask_delete() {
             if (!alive.lock()) return;
             if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
             shell_.announce(shell_.t("automation_editor.deleted", {{"name", title}}));
-            shell_.navigate("#/settings/automations");
+            shell_.navigate(settings_hash("automations"));
         });
     });
     ui::Button* cancel = d->add_button("automation-delete-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });

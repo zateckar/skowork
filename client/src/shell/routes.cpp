@@ -64,6 +64,29 @@ std::string thread_hash(const std::string& thread_id, const std::optional<Messag
     return h;
 }
 
+std::string new_thread_hash() { return "#/threads/new"; }
+std::string chat_hash(const std::string& chat_id) { return "#/chats/" + chat_id; }
+std::string settings_hash(const std::string& section) { return section.empty() ? "#/settings" : "#/settings/" + section; }
+std::string skill_edit_hash(const std::string& name) { return "#/skills/edit/" + name; }
+std::string new_skill_hash(const std::string& thread_id) {
+    return thread_id.empty() ? "#/skills/new" : "#/skills/new?thread=" + thread_id;
+}
+std::string automation_hash(const std::string& id) { return "#/automations/" + id; }
+std::string automation_edit_hash(const std::string& id) { return "#/automations/edit/" + id; }
+std::string new_automation_hash() { return "#/automations/new"; }
+
+std::string page_hash(RouteName page) {
+    switch (page) {
+        case RouteName::status: return "#/status";
+        case RouteName::about: return "#/about";
+        case RouteName::knowledge: return "#/knowledge";
+        case RouteName::apps: return "#/apps";
+        case RouteName::agenda: return "#/agenda";
+        case RouteName::calendar: return "#/calendar";
+        default: return "#/inbox";
+    }
+}
+
 std::optional<Route> parse_route(std::string_view input) {
     while (!input.empty() && std::isspace(static_cast<unsigned char>(input.front()))) input.remove_prefix(1);
     while (!input.empty() && std::isspace(static_cast<unsigned char>(input.back()))) input.remove_suffix(1);

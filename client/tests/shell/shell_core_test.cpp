@@ -906,6 +906,39 @@ TEST(Routes, AutomationPages) {
     EXPECT_FALSE(parse_route("#/automations/bad id"));
 }
 
+// The hash builders the views navigate with: each gives the canonical hash of the route it names.
+TEST(Routes, BuildersGiveTheCanonicalHashOfTheirRoute) {
+    const auto parses_to = [](const std::string& hash, RouteName name) {
+        const auto r = parse_route(hash);
+        return r && r->name == name && r->hash == hash;
+    };
+    EXPECT_EQ(new_thread_hash(), "#/threads/new");
+    EXPECT_TRUE(parses_to(new_thread_hash(), RouteName::new_thread));
+    EXPECT_EQ(chat_hash("ch_1"), "#/chats/ch_1");
+    EXPECT_EQ(parse_route(chat_hash("ch_1"))->thread_id, "ch_1");
+    EXPECT_EQ(settings_hash(), "#/settings");
+    EXPECT_TRUE(parses_to(settings_hash(), RouteName::settings));
+    EXPECT_EQ(settings_hash("automations"), "#/settings/automations");
+    EXPECT_EQ(parse_route(settings_hash("automations"))->section, "automations");
+    EXPECT_EQ(settings_hash("telemetry"), "#/settings/telemetry");
+    EXPECT_EQ(skill_edit_hash("weekly-report"), "#/skills/edit/weekly-report");
+    EXPECT_EQ(parse_route(skill_edit_hash("weekly-report"))->skill, "weekly-report");
+    EXPECT_EQ(new_skill_hash(), "#/skills/new");
+    EXPECT_TRUE(parses_to(new_skill_hash(), RouteName::skill_editor));
+    EXPECT_EQ(new_skill_hash("thr_9"), "#/skills/new?thread=thr_9");
+    EXPECT_EQ(parse_route(new_skill_hash("thr_9"))->thread_id, "thr_9");
+    EXPECT_EQ(automation_hash("trg_A-1"), "#/automations/trg_A-1");
+    EXPECT_TRUE(parses_to(automation_hash("trg_A-1"), RouteName::automation));
+    EXPECT_EQ(automation_edit_hash("trg_A-1"), "#/automations/edit/trg_A-1");
+    EXPECT_TRUE(parses_to(automation_edit_hash("trg_A-1"), RouteName::automation_editor));
+    EXPECT_EQ(new_automation_hash(), "#/automations/new");
+    EXPECT_TRUE(parses_to(new_automation_hash(), RouteName::automation_editor));
+    for (RouteName page : {RouteName::status, RouteName::about, RouteName::knowledge, RouteName::apps, RouteName::agenda,
+                           RouteName::calendar})
+        EXPECT_TRUE(parses_to(page_hash(page), page)) << page_hash(page);
+    EXPECT_EQ(page_hash(RouteName::thread), "#/inbox");
+}
+
 // ==== fix-feed-live-updates: Live Feed Updates (design D2) and Cited Sources In The Feed (design D7) ==================
 
 namespace {

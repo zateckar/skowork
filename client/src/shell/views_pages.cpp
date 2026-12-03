@@ -351,7 +351,7 @@ void PagePane::rebuild() {
     } else if (r.name == RouteName::settings) {
         build_settings();
     } else if (r.name == RouteName::telemetry) {
-        button(*head, "telemetry-back", shell_.t("telemetry.back"), [this] { shell_.navigate("#/settings/privacy"); });
+        button(*head, "telemetry-back", shell_.t("telemetry.back"), [this] { shell_.navigate(settings_hash("privacy")); });
         button(*head, "telemetry-refresh", shell_.t("telemetry.refresh"), [this] { load(); });
         build_telemetry();
     } else if (r.name == RouteName::about) {
@@ -363,7 +363,7 @@ void PagePane::rebuild() {
         if (!e || e->key() != r.hash) e = std::make_unique<SkillEditor>(shell_, r);
         editor_ = static_cast<SkillEditor*>(add(std::move(e)));
     } else if (r.name == RouteName::automation) {
-        button(*head, "automation-back", shell_.t("automation.back"), [this] { shell_.navigate("#/settings/automations"); });
+        button(*head, "automation-back", shell_.t("automation.back"), [this] { shell_.navigate(settings_hash("automations")); });
         build_automation();
     } else if (r.name == RouteName::automation_editor) {
         std::unique_ptr<AutomationEditor> e = std::move(kept_auto_editor_);
@@ -608,7 +608,7 @@ void PagePane::build_settings() {
                 if (std::string(s.id) == id) {
                     const std::string sid = id;
                     nav->emplace<SectionItem>(shell_.ui(), "settings-jump-" + sid, shell_.t(s.title), settings_section_ == sid,
-                                              [this, sid] { shell_.navigate("#/settings/" + sid); });
+                                              [this, sid] { shell_.navigate(settings_hash(sid)); });
                 }
     }
     auto* content = layout->emplace<Node>("settings-content");
@@ -746,7 +746,7 @@ void PagePane::build_settings() {
             build_files(*c);
         } else if (id == "about") {
             text(*c, shell_.t("settings.about_section.body"), Paint::text_secondary);
-            button(*c, "settings-open-about", shell_.t("settings.about_section.open"), [this] { shell_.navigate("#/about"); });
+            button(*c, "settings-open-about", shell_.t("settings.about_section.open"), [this] { shell_.navigate(page_hash(RouteName::about)); });
         }
     }
 }
@@ -940,7 +940,7 @@ void PagePane::build_skills(Node& c) {
                 }, ui::Button::Kind::subtle);
             // Skill Authoring: the user's own Skills open in the editor.
             if (tier_id == "private")
-                button(*acts, "skill-edit-" + skill, shell_.t("settings.skills.edit"), [this, skill] { shell_.navigate("#/skills/edit/" + skill); },
+                button(*acts, "skill-edit-" + skill, shell_.t("settings.skills.edit"), [this, skill] { shell_.navigate(skill_edit_hash(skill)); },
                        ui::Button::Kind::subtle)
                     ->name = shell_.t("settings.skills.edit_named", {{"name", u16(skill)}});
             // Details (Plain Settings Details): where the Skill comes from, its version and its other copies.
@@ -973,7 +973,7 @@ void PagePane::build_skills(Node& c) {
     auto* actions = c.emplace<Node>();
     actions->axis = ui::Axis::row;
     actions->gap = 8;
-    button(*actions, "settings-skills-new", shell_.t("settings.skills.new"), [this] { shell_.navigate("#/skills/new"); });
+    button(*actions, "settings-skills-new", shell_.t("settings.skills.new"), [this] { shell_.navigate(new_skill_hash()); });
     button(*actions, "settings-skills-reload", shell_.t("settings.skills.reload"), [this] { load_skills(true); }, ui::Button::Kind::subtle);
 }
 
@@ -1232,7 +1232,7 @@ void PagePane::build_privacy(Node& c) {
     text(c, shell_.t("settings.privacy.telemetry_body"), Paint::text_secondary);
     if (const json* tel = jobj(shell_.status(), "telemetry"))
         row(c, "settings-telemetry-level", shell_.t("telemetry.level.level"), shell_.t("telemetry.levels." + jstr(*tel, "level", "metadata")));
-    button(c, "settings-open-telemetry", shell_.t("settings.privacy.telemetry_open"), [this] { shell_.navigate("#/settings/telemetry"); });
+    button(c, "settings-open-telemetry", shell_.t("settings.privacy.telemetry_open"), [this] { shell_.navigate(settings_hash("telemetry")); });
 
     // Diagnostics.
     c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.diagnostics.title"), TextStyle::body_strong)->role = ui::Role::heading;

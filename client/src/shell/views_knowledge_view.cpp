@@ -417,7 +417,7 @@ void KnowledgeView::save_mail_as_note(long long item_id) {
 
 void KnowledgeView::open_origin(const json& origin) {
     if (jstr(origin, "kind") == "chat") {
-        shell_.navigate("#/chats/" + jstr(origin, "ref"));
+        shell_.navigate(chat_hash(jstr(origin, "ref")));
         return;
     }
     const long long id = jint(origin, "item_id");

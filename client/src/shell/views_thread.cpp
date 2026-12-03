@@ -419,7 +419,7 @@ void ThreadPane::build_recovery(Node& banner) {
     if (!stopped && unanswered > 0) {
         auto* open = actions->emplace<ui::Button>(shell_.ui(), "recovery-open-actions", shell_.t("thread.recovery.open_actions"));
         open->role = ui::Role::link;
-        open->on_click = [this] { shell_.navigate("#/inbox/action"); };
+        open->on_click = [this] { shell_.navigate(view_hash("action")); };
     }
     if (!stopped && continuable) {
         auto* go = actions->emplace<ui::Button>(shell_.ui(), "recovery-continue", shell_.t("thread.recovery.continue"), ui::Button::Kind::primary);

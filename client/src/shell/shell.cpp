@@ -307,7 +307,7 @@ void Shell::apply_layout(ui::Size viewport) {
 void Shell::show_calendar_event(const std::string& event_id, long long at_ms) {
     page_->show_calendar_event(event_id, at_ms);
     if (route_.name == RouteName::calendar) page_->load_calendar();
-    else navigate("#/calendar");
+    else navigate(page_hash(RouteName::calendar));
 }
 
 void Shell::navigate(const std::string& hash) {
@@ -841,7 +841,7 @@ void Shell::save_image(const FileRef& file) {
 
 void Shell::open_thread(const std::string& id) {
     // A Chat entry opens its conversation in the reading pane (add-chats-in-inbox D3).
-    if (id.starts_with("chat:")) navigate("#/chats/" + id.substr(5));
+    if (id.starts_with("chat:")) navigate(chat_hash(id.substr(5)));
     else navigate(thread_hash(id));
 }
 
@@ -1183,7 +1183,7 @@ void Shell::ask_delete_folder(const std::string& folder_id) {
                 call("folders.delete", {{"id", folder_id}}, [this, folder_id](Result<json> r) {
                     if (!r) return alert(r.error());
                     announce(t("folder.deleted"));
-                    if (view_ == "folder:" + folder_id) navigate("#/inbox");
+                    if (view_ == "folder:" + folder_id) navigate(view_hash("inbox"));
                     load_folders();
                 });
             });
@@ -1219,7 +1219,7 @@ void Shell::show_thread_menu(const std::string& id, const ui::Rect& anchor) {
                    ui::icon::pin);
     menu->add_item(ui(), "menu-rename", t("thread.rename"), [this, id] { ask_rename(id); });
     // Save Thread As Skill: the editor opens with a draft from this Thread.
-    menu->add_item(ui(), "menu-save-skill", t("thread.save_as_skill"), [this, id] { navigate("#/skills/new?thread=" + id); });
+    menu->add_item(ui(), "menu-save-skill", t("thread.save_as_skill"), [this, id] { navigate(new_skill_hash(id)); });
     if (!te.folder_id.empty())
         menu->add_item(ui(), "menu-move-inbox", t("thread.move_to") + u": " + t("thread.no_folder"),
                        [this, id] { move_to(id, ""); }, ui::icon::folder);
@@ -1267,11 +1267,11 @@ bool Shell::on_key(const ui::KeyEvent& e) {
     const std::string target = ctx.on_list_entry ? list_->selected_thread() : open_id_;
     const bool chat = target.starts_with("chat:");  // read when opened, never deleted (add-chats-in-inbox D3)
     switch (*cmd) {
-        case Command::new_thread: navigate("#/threads/new"); return true;
+        case Command::new_thread: navigate(new_thread_hash()); return true;
         case Command::search: open_search(); return true;
         case Command::palette: open_palette(); return true;
         case Command::toggle_rail: toggle_rail(); return true;
-        case Command::settings: navigate("#/settings"); return true;
+        case Command::settings: navigate(settings_hash()); return true;
         case Command::help: show_shortcuts(); return true;
         case Command::archive: {
             const ThreadEntry* te = entry(target);
