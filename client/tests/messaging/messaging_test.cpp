@@ -267,6 +267,24 @@ TEST(Messaging, CatchUpPushesUnreadAndReadPosition) {
     EXPECT_EQ(r.svc->unread_total(), 1);
 }
 
+// Review P4: a cache write that fails is not ignored. The catch-up stops with the error, the service keeps it as its last
+// storage error, and the next catch-up after the cause is gone fills the cache.
+TEST(Messaging, FailedCacheWritesAreReportedAndRetried) {
+    Rig r;
+    seed_bob(r);
+    ASSERT_TRUE(r.db->exec("CREATE TEMP TRIGGER no_messages BEFORE INSERT ON msg_messages BEGIN SELECT RAISE(ABORT, 'disk is full'); END;"));
+    EXPECT_EQ(r.svc->last_storage_error(), "");
+    const Status failed = r.svc->sync();
+    ASSERT_FALSE(failed);
+    EXPECT_NE(failed.error().message.find("disk is full"), std::string::npos);
+    EXPECT_NE(r.svc->last_storage_error().find("message"), std::string::npos);
+    EXPECT_TRUE(r.svc->messages("chat-bob").empty());
+
+    ASSERT_TRUE(r.db->exec("DROP TRIGGER no_messages;"));
+    ASSERT_TRUE(r.svc->sync());
+    EXPECT_EQ(r.svc->messages("chat-bob").size(), 2u);
+}
+
 // client/work-inbox Chat Entries and Chat Entry Triage (add-chats-in-inbox 1.1): the messaging service keeps chat_inbox
 // current, and the inbox lists Chats with the Threads in Unread, All, folders and the Archive, never in Action or
 // Running; a colleague's message un-archives; folder deletion; one order and paging across both kinds; policy off.

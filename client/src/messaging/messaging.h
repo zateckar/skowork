@@ -58,6 +58,9 @@ public:
     [[nodiscard]] json messages(const std::string& chat, int limit = 200);  // oldest first, pending ones last
     [[nodiscard]] long long unread_total();
     [[nodiscard]] json status();  // {enabled, connected, me, busy, unread}
+    // The last cache write that failed ("" when none has): the cache is a copy, so a failed write is logged and the
+    // service goes on; the next catch-up writes it again.
+    [[nodiscard]] std::string last_storage_error();
 
     // ---- what the user and the agent do
     // Fetches what is new in the Chat and moves the read position to its newest message.
@@ -80,15 +83,17 @@ public:
 private:
     Status flush_outbox();
     Status fetch_after(const std::string& chat, long long after);
-    void store_chat(const json& view);
-    void store_message(const json& m);
+    Status store_chat(const json& view);
+    Status store_message(const json& m);
     void remove_chat(const std::string& id);
     void refresh_inbox();  // the Chats' Inbox entries (chat_inbox, migration 1410)
     void trim_cache(const std::string& chat);
     long long newest_seq(const std::string& chat);
     void flush_reads();
     std::string state(const std::string& key, const std::string& fallback = {});
-    void set_state(const std::string& key, const std::string& value);
+    Status set_state(const std::string& key, const std::string& value);
+    // A cache write's result: a failure is logged and kept as the last storage error, and returned.
+    Status checked(Status s, const char* what);
     json chat_view(const json& data);
     void notify(const std::string& chat = {});
 
@@ -98,6 +103,8 @@ private:
     std::atomic<bool> synced_{false};  // a catch-up succeeded since the connection came up
     std::mutex presence_mx_;
     std::string reported_;  // the activity state last reported ("" after a reconnect)
+    std::mutex error_mx_;
+    std::string storage_error_;
 };
 
 }  // namespace wb::messaging
