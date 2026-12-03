@@ -120,6 +120,19 @@ std::string teams_event_text(const std::string& sender, const std::string& conve
 std::string calendar_event_text(const std::string& subject, const mail::Person& organizer, long long start_at, long long end_at,
                                 const std::string& location, bool cancelled, const std::string& body, size_t limit);
 
+// A mail as triage reads it: from the local copy (live) or from an export record (replay).
+struct MailItem {
+    mail::Person from;
+    std::string subject;
+    long long received_at = 0;
+    std::string body, preview;  // a mail synced without its body has only the preview
+    std::vector<mail::Person> to, cc;
+    bool replied = false;
+};
+// The one text triage classifies for a mail, live and in a replay: the addressing context and the body, or the preview
+// when the body is empty.
+std::string mail_item_text(const MailItem& m, const std::vector<std::string>& user_emails, size_t limit);
+
 // The instruction of an automatic preparation Run for an item of this scope (improve-triage-results D2, D6).
 // context: what the client knows that the Run cannot read itself (improve-item-preparation D1), one fact per line.
 std::string prepare_preamble(const std::string& scope, const std::string& item_id, const std::string& context = {});

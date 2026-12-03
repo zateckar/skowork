@@ -213,11 +213,17 @@ std::string TriageService::source_text(const std::string& scope, const std::stri
     }
     const auto m = env_.mail->message(item_id);
     if (!m) return {};
+    MailItem it{m->from, m->subject, m->received_at, m->body, m->preview, m->to, m->cc,
+                env_.mail->user_replied(m->conversation_id, m->received_at)};
+    return mail_item_text(it, env_.user_emails ? env_.user_emails() : std::vector<std::string>{}, kMaxEventText);
+}
+
+std::string mail_item_text(const MailItem& m, const std::vector<std::string>& user_emails, size_t limit) {
     MailContext mc;
-    mc.to_you = mail_addressing(m->to, m->cc, env_.user_emails ? env_.user_emails() : std::vector<std::string>{});
-    mc.recipients = static_cast<int>(m->to.size() + m->cc.size());
-    mc.replied = env_.mail->user_replied(m->conversation_id, m->received_at);
-    return mail_event_text(m->from, m->subject, m->received_at, m->body.empty() ? m->preview : m->body, kMaxEventText, &mc);
+    mc.to_you = mail_addressing(m.to, m.cc, user_emails);
+    mc.recipients = static_cast<int>(m.to.size() + m.cc.size());
+    mc.replied = m.replied;
+    return mail_event_text(m.from, m.subject, m.received_at, m.body.empty() ? m.preview : m.body, limit, &mc);
 }
 
 std::string mail_addressing(const std::vector<mail::Person>& to, const std::vector<mail::Person>& cc,

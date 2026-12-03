@@ -69,12 +69,16 @@ std::string event_text(const json& rec, size_t limit, const std::vector<std::str
     if (kind == "calendar")
         return triage::calendar_event_text(jstr(it, "subject"), person_of(it["organizer"]), jint(it, "start_at"), jint(it, "end_at"),
                                            jstr(it, "location"), jbool(it, "cancelled"), jstr(it, "body"), limit);
-    const auto to = people_of(it.value("to", json::array())), cc = people_of(it.value("cc", json::array()));
-    triage::MailContext mc;
-    mc.to_you = triage::mail_addressing(to, cc, user_emails);
-    mc.recipients = static_cast<int>(to.size() + cc.size());
-    mc.replied = jbool(it, "user_replied");
-    return triage::mail_event_text(person_of(it["from"]), jstr(it, "subject"), jint(it, "received_at"), jstr(it, "body"), limit, &mc);
+    triage::MailItem m;
+    m.from = person_of(it["from"]);
+    m.subject = jstr(it, "subject");
+    m.received_at = jint(it, "received_at");
+    m.body = jstr(it, "body");
+    m.preview = jstr(it, "preview");  // exports before the preview was exported have none
+    m.to = people_of(it.value("to", json::array()));
+    m.cc = people_of(it.value("cc", json::array()));
+    m.replied = jbool(it, "user_replied");
+    return triage::mail_item_text(m, user_emails, limit);
 }
 
 // When the exported item was received or sent; a calendar event's end (improve-triage-judgement D3).
