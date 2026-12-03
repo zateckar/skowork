@@ -711,6 +711,20 @@ std::vector<StoredEvent> RunStore::events(const std::string& run_id, long long a
     return out;
 }
 
+std::vector<std::string> RunStore::tool_result_contents(const std::string& run_id, const std::string& tool) {
+    const std::lock_guard lock(db_.mutex());
+    std::vector<std::string> out;
+    // Filtered in SQL: a long Run's other events are neither read nor parsed.
+    auto st = db_.prepare(
+        "SELECT payload FROM run_events WHERE run_id=?1 AND kind='tool_result' AND json_extract(payload,'$.tool')=?2 ORDER BY seq");
+    st.bind(1, run_id).bind(2, tool);
+    while (st.step()) {
+        const json p = json::parse(st.col_text(0), nullptr, false);
+        out.push_back(p.is_discarded() ? std::string{} : jstr(p, "content"));
+    }
+    return out;
+}
+
 std::optional<StoredEvent> RunStore::latest_event(const std::string& run_id, const std::string& kind) {
     const std::lock_guard lock(db_.mutex());
     auto st = db_.prepare("SELECT seq,at,kind,payload FROM run_events WHERE run_id=?1 AND kind=?2 ORDER BY seq DESC LIMIT 1");

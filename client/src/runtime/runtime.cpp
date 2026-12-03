@@ -1770,12 +1770,7 @@ private:
             const std::lock_guard lock(tool_activity_mx_);
             activity(text, {{"call_id", call}, {"tool", tool}});
         };
-        ctx.stored_results = [this](const std::string& tool) {
-            std::vector<std::string> bodies;
-            for (const auto& e : store_.events(id_))
-                if (e.kind == "tool_result" && jstr(e.payload, "tool") == tool) bodies.push_back(jstr(e.payload, "content"));
-            return bodies;
-        };
+        ctx.stored_results = [this](const std::string& tool) { return store_.tool_result_contents(id_, tool); };
         if (skill_) {
             ctx.skill = skill_->manifest.name;
             ctx.skill_folder = skill_->folder;
