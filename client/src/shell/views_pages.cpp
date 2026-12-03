@@ -222,7 +222,7 @@ void PagePane::act(const std::string& id, const std::string& method, const json&
         busy_.clear();
         if (!r) {
             errors_[id] = ui::to_utf16(r.error().message);
-            shell_.announce(shell_.t("common.error_prefix") + u" " + errors_[id]);
+            shell_.announce(shell_.error_text(errors_[id]));
         } else if (done) {
             done(*r);
         }
@@ -233,7 +233,7 @@ void PagePane::act(const std::string& id, const std::string& method, const json&
 
 void PagePane::error_line(Node& parent, const std::string& id) {
     if (const auto it = errors_.find(id); it != errors_.end())
-        text(parent, shell_.t("common.error_prefix") + u" " + it->second, Paint::error, id + "-error");
+        text(parent, shell_.error_text(it->second), Paint::error, id + "-error");
 }
 
 // ---- data ------------------------------------------------------------------------------------------------------

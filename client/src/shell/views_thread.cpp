@@ -553,7 +553,7 @@ void RailPane::fill(const std::string& run_id) {
     if (!t->second.loaded) {
         body.emplace<ui::Label>(u, shell_.t("common.loading"), TextStyle::caption, Paint::text_secondary, false, eid + "-loading");
     } else if (!t->second.error.empty()) {
-        body.emplace<ui::Label>(u, shell_.t("common.error_prefix") + u" " + t->second.error, TextStyle::caption, Paint::error, true,
+        body.emplace<ui::Label>(u, shell_.error_text(t->second.error), TextStyle::caption, Paint::error, true,
                                 eid + "-error");
     } else if (t->second.lines.empty()) {
         body.emplace<ui::Label>(u, shell_.t("rail.no_transcript"), TextStyle::caption, Paint::text_secondary, true, eid + "-empty");

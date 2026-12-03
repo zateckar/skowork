@@ -298,7 +298,7 @@ void KnowledgeView::act(const std::string& method, const json& params, std::func
         }
         if (!r) {
             error_ = u16(r.error().message);
-            shell_.announce(shell_.t("common.error_prefix") + u" " + error_);
+            shell_.announce(shell_.error_text(error_));
         } else if (done) {
             done(*r);
             if (!alive.lock()) return;  // done may leave the view (Save as note opens the Knowledge view)
@@ -884,7 +884,7 @@ void KnowledgeView::confirm_preview() {
                     if (!r) {
                         preview_->confirming = false;
                         preview_->problem = u16(r.error().message);
-                        shell_.announce(shell_.t("common.error_prefix") + u" " + preview_->problem);
+                        shell_.announce(shell_.error_text(preview_->problem));
                         fill_preview();
                         return;
                     }
@@ -1130,7 +1130,7 @@ void KnowledgeView::preview_publish() {
         publish_->busy = false;
         if (!r) {
             publish_->problem = u16(r.error().message);
-            shell_.announce(shell_.t("common.error_prefix") + u" " + publish_->problem);
+            shell_.announce(shell_.error_text(publish_->problem));
         } else {
             publish_->problem.clear();
             publish_->preview = *r;
@@ -1165,7 +1165,7 @@ void KnowledgeView::confirm_publish() {
         }
         if (!r) {
             publish_->problem = u16(r.error().message);
-            shell_.announce(shell_.t("common.error_prefix") + u" " + publish_->problem);
+            shell_.announce(shell_.error_text(publish_->problem));
             fill_publish();
             return;
         }
@@ -1239,7 +1239,7 @@ void KnowledgeView::rebuild_messages() {
         text(*messages_, shell_.t("knowledge.file_source_warning", {{"reason", file_source_error_}}), Paint::warning,
              "knowledge-source-warning-files");
     if (!notice_.empty()) messages_->emplace<ui::Label>(shell_.ui(), notice_, TextStyle::caption, Paint::text_secondary, true, "knowledge-notice");
-    if (!error_.empty()) text(*messages_, shell_.t("common.error_prefix") + u" " + error_, Paint::error, "knowledge-error");
+    if (!error_.empty()) text(*messages_, shell_.error_text(error_), Paint::error, "knowledge-error");
     messages_->visible = !messages_->children().empty();
 }
 

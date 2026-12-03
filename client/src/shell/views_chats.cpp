@@ -159,7 +159,7 @@ private:
     void build_results() {
         results_->clear_children();
         if (!error_.empty()) {
-            results_->emplace<ui::Label>(shell_.ui(), shell_.t("common.error_prefix") + u" " + error_, TextStyle::body, Paint::error, true, id_ + "-error");
+            results_->emplace<ui::Label>(shell_.ui(), shell_.error_text(error_), TextStyle::body, Paint::error, true, id_ + "-error");
         } else if (text().size() < 2) {
             results_->emplace<ui::Label>(shell_.ui(), shell_.t("chats.picker_hint"), TextStyle::caption, Paint::text_secondary, true, id_ + "-hint");
         } else if (users_.empty() && !in_flight_) {
@@ -259,7 +259,7 @@ void ChatsView::act(const std::string& method, const json& params, std::function
         busy_ = false;
         if (!r) {
             error_ = u16(r.error().message);
-            shell_.announce(shell_.t("common.error_prefix") + u" " + error_);
+            shell_.announce(shell_.error_text(error_));
         } else if (done) {
             done(*r);
             if (!alive.lock()) return;  // done may leave the view (Save as note opens the Knowledge view)
@@ -353,7 +353,7 @@ void Shell::ask_new_chat() {
         dp->close();
         call("messaging.create", params, [this](Result<json> r) {
             if (!r) {
-                announce(t("common.error_prefix") + u" " + ui::to_utf16(r.error().message));
+                announce(error_text(r.error().message));
                 return;
             }
             navigate("#/chats/" + jstr(*r, "id"));  // the new Chat in the reading pane
@@ -371,7 +371,7 @@ void Shell::ask_new_chat() {
 void Shell::set_busy(bool busy) {
     call("messaging.busy", {{"busy", busy}}, [this, busy](Result<json> r) {
         if (!r) {
-            announce(t("common.error_prefix") + u" " + ui::to_utf16(r.error().message));
+            announce(error_text(r.error().message));
             return;
         }
         if (status_.is_object() && status_.contains("messaging") && status_["messaging"].is_object())
@@ -485,7 +485,7 @@ void ChatsView::rebuild() {
         if (!jbool(status_, "connected"))
             emplace<ui::Label>(shell_.ui(), shell_.t("chats.offline"), TextStyle::body, Paint::warning, true, "chats-offline");
         if (!error_.empty())
-            emplace<ui::Label>(shell_.ui(), shell_.t("common.error_prefix") + u" " + error_, TextStyle::body, Paint::error, true, "chats-error");
+            emplace<ui::Label>(shell_.ui(), shell_.error_text(error_), TextStyle::body, Paint::error, true, "chats-error");
         build_conversation(*this);
     }
     if (Node::tree()) {

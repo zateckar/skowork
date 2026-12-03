@@ -218,8 +218,11 @@ public:
     void show_image(const FileRef& file);  // Open: the image at full size in a dialog
     void save_image(const FileRef& file);  // Save as
     void announce(const std::u16string& text) { window_->announce(text); }
+    // An error message as the views show it, after the "Error:" prefix of the window's language.
+    std::u16string error_text(std::u16string_view message) { return t("common.error_prefix") + u" " + std::u16string(message); }
+    std::u16string error_text(std::string_view utf8_message) { return error_text(ui::to_utf16(utf8_message)); }
     // A host call failed: announced like the web UI's alert region.
-    void alert(const Error& e) { announce(t("common.error_prefix") + u" " + ui::to_utf16(e.message)); }
+    void alert(const Error& e) { announce(error_text(e.message)); }
     // The views rebuild what changed.
     void refresh_nav();
     void refresh_list();

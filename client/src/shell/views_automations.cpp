@@ -446,7 +446,7 @@ void AutomationEditor::load() {
     if (id_.empty()) return;
     shell_.call("automations.get", {{"id", id_}}, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
-        if (!r) return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+        if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
         fill(*r);
     });
 }
@@ -506,7 +506,7 @@ void AutomationEditor::save() {
         if (!alive.lock()) return;
         busy_ = false;
         show_kind();
-        if (!r) return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+        if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
         shell_.announce(shell_.t("automation_editor.saved", {{"name", u16(jstr(*r, "name"))}}));
         shell_.navigate("#/automations/" + jstr(*r, "id"));
     });
@@ -522,7 +522,7 @@ void AutomationEditor::ask_delete() {
         dp->close();
         shell_.call("automations.delete", {{"id", id_}}, [this, alive, title](Result<json> r) {
             if (!alive.lock()) return;
-            if (!r) return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+            if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
             shell_.announce(shell_.t("automation_editor.deleted", {{"name", title}}));
             shell_.navigate("#/settings/automations");
         });

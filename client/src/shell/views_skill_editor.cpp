@@ -187,7 +187,7 @@ void SkillEditor::load() {
         show_status(shell_.t("common.loading"));
         shell_.call("skills.source", {{"name", original_}}, [this, alive](Result<json> r) {
             if (!alive.lock()) return;
-            if (!r) return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+            if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
             loaded_ = true;
             show_status({});
             files_list_ = r->contains("files") ? (*r)["files"] : json::array();
@@ -229,7 +229,7 @@ void SkillEditor::validate() {
         if (!alive.lock() || gen != generation_) return;
         valid_ = r && jbool(*r, "valid");
         if (!r) {
-            validation_->set_text(shell_.t("common.error_prefix") + u" " + u16(r.error().message));
+            validation_->set_text(shell_.error_text(r.error().message));
             validation_->color = Paint::error;
         } else if (valid_) {
             validation_->set_text(shell_.t("skill_editor.valid", {{"name", u16(jstr(*r, "name"))}, {"version", u16(jstr(*r, "version"))}}));
@@ -267,7 +267,7 @@ void SkillEditor::save() {
         if (!alive.lock()) return;
         busy_ = false;
         update_buttons();
-        if (!r) return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+        if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
         const std::string saved = jstr(*r, "name");
         shell_.announce(shell_.t("skill_editor.saved", {{"name", u16(saved)}}));
         if (saved != original_) {
@@ -289,7 +289,7 @@ void SkillEditor::ask_delete() {
         dp->close();
         shell_.call("skills.delete", {{"name", original_}}, [this, alive](Result<json> r) {
             if (!alive.lock()) return;
-            if (!r) return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+            if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
             shell_.announce(shell_.t("skill_editor.deleted", {{"name", u16(original_)}}));
             shell_.navigate("#/settings/skills");
         });
@@ -310,7 +310,7 @@ void SkillEditor::restore() {
         busy_ = false;
         if (!r) {
             update_buttons();
-            return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+            return show_status(shell_.error_text(r.error().message), Paint::error);
         }
         shell_.announce(shell_.t("skill_editor.restored", {{"name", u16(original_)}}));
         load();  // the editor shows the restored text and the kept version now held
@@ -328,7 +328,7 @@ void SkillEditor::test() {
         if (!alive.lock()) return;
         busy_ = false;
         update_buttons();
-        if (!r) return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+        if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
         shell_.navigate(thread_hash(jstr(*r, "thread_id")));
     });
 }
@@ -404,7 +404,7 @@ void SkillEditor::add_files() {
     std::weak_ptr<int> alive = alive_;
     shell_.call("skills.files.add", {{"name", original_}, {"folder", folder_choice_}, {"paths", paths}}, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
-        if (!r) return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+        if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
         files_list_ = (*r)["files"];
         rebuild_files();
     });
@@ -414,7 +414,7 @@ void SkillEditor::remove_file(const std::string& path) {
     std::weak_ptr<int> alive = alive_;
     shell_.call("skills.files.remove", {{"name", original_}, {"path", path}}, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
-        if (!r) return show_status(shell_.t("common.error_prefix") + u" " + u16(r.error().message), Paint::error);
+        if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
         files_list_ = (*r)["files"];
         rebuild_files();
     });
