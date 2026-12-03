@@ -63,7 +63,7 @@ void PagePane::build_meetings(Node& c) {
                 shell_.announce(shell_.t("settings.meetings.stopped"));
                 load_meetings();
             });
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
         // Capture Trouble Indication: the tracks without a working stream.
         if (const json* tr = jobj(*cap, "trouble"); tr && tr->is_array() && !tr->empty()) {
             bool mic = false, audio = false;
@@ -94,7 +94,7 @@ void PagePane::build_meetings(Node& c) {
                     act("meetings", "meetings.capture", {{"source", source}}, [this](const json&) { load_meetings(); });
                 });
                 b->role = ui::Role::list_item;
-                b->enabled = busy_.empty();
+                b->enabled = !actions_.busy();
             }
     }
 
@@ -136,7 +136,7 @@ void PagePane::build_meetings(Node& c) {
                         shell_.announce(shell_.t("settings.meetings.transcribing"));
                         load_meetings();
                     });
-                })->enabled = busy_.empty();
+                })->enabled = !actions_.busy();
             const bool open = meetings_open_ == id;
             const bool has_text = !jstr(m, "transcript").empty();
             if (has_text)
@@ -150,7 +150,7 @@ void PagePane::build_meetings(Node& c) {
             // Forgetting cannot be undone: asked first, as for knowledge (Plain Information).
             button(*actions, "meeting-forget-" + id, shell_.t("settings.meetings.forget"), [this, id, title = u16(jstr(m, "title"))] {
                 ask_forget("meetings", title, "meetings.forget", {{"id", id}}, [this] { load_meetings(); });
-            }, ui::Button::Kind::subtle)->enabled = busy_.empty();
+            }, ui::Button::Kind::subtle)->enabled = !actions_.busy();
             // Echo Review: how many segments were left out, the list, and Restore.
             if (const json* echo = jobj(m, "echo"); echo && echo->is_array() && !echo->empty()) {
                 const bool echo_open = meetings_echo_open_ == id;
@@ -186,7 +186,7 @@ void PagePane::build_meetings(Node& c) {
                                 shell_.announce(shell_.t("settings.meetings.echo_restored"));
                                 load_meetings();
                             });
-                        }, ui::Button::Kind::subtle)->enabled = busy_.empty();
+                        }, ui::Button::Kind::subtle)->enabled = !actions_.busy();
                     }
                 }
             }
@@ -212,7 +212,7 @@ void PagePane::build_meetings(Node& c) {
                             shell_.announce(shell_.t("settings.meetings.renamed"));
                             load_meetings();
                         });
-                    })->enabled = busy_.empty();
+                    })->enabled = !actions_.busy();
                 }
             auto* t = item->emplace<ui::Label>(shell_.ui(), u16(jstr(m, "transcript")), TextStyle::body, Paint::text, true, "meeting-transcript-" + id);
             t->name = shell_.t("settings.meetings.transcript");
@@ -237,7 +237,7 @@ void PagePane::build_meetings(Node& c) {
                 shell_.announce(shell_.t("settings.meetings.term_added"));
                 load_meetings();
             });
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
     }
     auto* tl = c.emplace<Node>("settings-meetings-terms");
     tl->role = ui::Role::list;
@@ -264,7 +264,7 @@ void PagePane::build_meetings(Node& c) {
                 act("meetings", "meetings.remove_term", {{"term", term}}, [this](const json&) { load_meetings(); });
             }, ui::Button::Kind::subtle);
             rm->name = shell_.t("settings.meetings.term_remove_named", {{"name", u16(term)}});
-            rm->enabled = busy_.empty();
+            rm->enabled = !actions_.busy();
         }
 
     // Series opted in for automatic capture.
@@ -293,7 +293,7 @@ void PagePane::build_meetings(Node& c) {
                 act("meetings", "meetings.remove_series", {{"id", id}}, [this](const json&) { load_meetings(); });
             }, ui::Button::Kind::subtle);
             rm->name = shell_.t("settings.meetings.remove_series_named", {{"name", series_title}});
-            rm->enabled = busy_.empty();
+            rm->enabled = !actions_.busy();
         }
     error_line(c, "meetings");
 }

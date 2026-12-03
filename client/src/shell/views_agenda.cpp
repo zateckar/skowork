@@ -221,7 +221,7 @@ void PagePane::build_agenda() {
                     auto* d = button(*actions, "agenda-draft-" + id, shell_.t(draft_item_ == id ? "agenda.draft.close" : "agenda.draft.open"),
                                      [this, id] { open_draft(id); });
                     d->name = shell_.t("agenda.draft.open_named", {{"title", title}});
-                    d->enabled = busy_.empty();
+                    d->enabled = !actions_.busy();
                 }
             } else {
                 auto* prep = button(*actions, "agenda-prepare-" + id, shell_.t("agenda.prepare"), [this, id] {
@@ -230,7 +230,7 @@ void PagePane::build_agenda() {
                     });
                 }, ui::Button::Kind::primary);
                 prep->name = shell_.t("agenda.prepare_named", {{"title", title}});
-                prep->enabled = busy_.empty() && shell_.runs_blocked().empty();
+                prep->enabled = !actions_.busy() && shell_.runs_blocked().empty();
             }
             if (!link.empty()) {
                 auto* src = button(*actions, "agenda-source-" + id, shell_.t("agenda.open_source"), [this, link] {
@@ -245,11 +245,11 @@ void PagePane::build_agenda() {
                 });
             });
             done->name = shell_.t("agenda.done_named", {{"title", title}});
-            done->enabled = busy_.empty();
+            done->enabled = !actions_.busy();
             const std::u16string initial = u16(timed ? local.substr(0, 16) : local.substr(0, 10));
             auto* more = actions->emplace<ui::IconButton>(shell_.ui(), "agenda-more-" + id, ui::icon::more,
                                                           shell_.t("agenda.more_named", {{"title", title}}));
-            more->enabled = busy_.empty();
+            more->enabled = !actions_.busy();
             ui::IconButton* mp = more;
             more->on_click = [this, id, title, initial, mp] {
                 auto menu = std::make_unique<ui::Menu>("agenda-menu-" + id, shell_.t("agenda.more_named", {{"title", title}}));
@@ -338,7 +338,7 @@ void PagePane::build_agenda_settings(Node& c) {
         shell_.window().modal().show(std::move(d));
         shell_.window().render();
     }, ui::Button::Kind::subtle);
-    del->enabled = busy_.empty();
+    del->enabled = !actions_.busy();
     error_line(c, "agenda-settings");
 }
 

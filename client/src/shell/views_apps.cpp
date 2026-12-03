@@ -142,9 +142,9 @@ void PagePane::build_apps() {
             actions->padding.top = 4;
             auto* open = button(*actions, "app-open-" + id, shell_.t("apps.open"), [this, id, title] { open_app(id, title); });
             open->name = shell_.t("apps.open_named", {{"name", title}});
-            open->enabled = busy_.empty() && can_run && jstr(a, "problem").empty();
+            open->enabled = !actions_.busy() && can_run && jstr(a, "problem").empty();
             auto* more = actions->emplace<ui::IconButton>(shell_.ui(), "app-more-" + id, ui::icon::more, shell_.t("apps.more_named", {{"name", title}}));
-            more->enabled = busy_.empty();
+            more->enabled = !actions_.busy();
             ui::IconButton* mp = more;
             const bool can_change = shell_.runs_blocked().empty();
             more->on_click = [this, id, title, running, can_change, mp] {

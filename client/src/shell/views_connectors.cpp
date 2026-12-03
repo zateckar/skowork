@@ -138,7 +138,7 @@ void PagePane::build_api_connectors(Node& c) {
                        connector_editing_ = id;
                        rebuild();
                    })
-                ->enabled = busy_.empty();
+                ->enabled = !actions_.busy();
             if (has)
                 button(*actions, "settings-connector-token-remove-" + id, shell_.t("settings.connectors.api.remove_token"),
                        [this, id] {
@@ -148,7 +148,7 @@ void PagePane::build_api_connectors(Node& c) {
                            });
                        },
                        ui::Button::Kind::subtle)
-                    ->enabled = busy_.empty();
+                    ->enabled = !actions_.busy();
             continue;
         }
         ui::TextField::Options o;
@@ -159,7 +159,7 @@ void PagePane::build_api_connectors(Node& c) {
         ui::TextField* fp = field;
         field->on_change = [this, fp] { connector_token_.set(fp->text()); };
         button(*actions, "settings-connector-token-save-" + id, shell_.t("settings.connectors.api.save_token"), [this, id, fp] {
-            if (!busy_.empty()) return;
+            if (actions_.busy()) return;
             // The draft is taken before the call: the token is held by the request only, and the field is cleared.
             const std::string token = ui::to_utf8(connector_token_.take());
             fp->set_text(u"");
@@ -173,7 +173,7 @@ void PagePane::build_api_connectors(Node& c) {
                 shell_.announce(shell_.t("settings.connectors.api.token_saved"));
                 load_connectors();
             });
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
         button(*actions, "settings-connector-token-cancel-" + id, shell_.t("settings.connectors.api.cancel_token"), [this] {
             connector_token_.clear();
             connector_editing_.clear();

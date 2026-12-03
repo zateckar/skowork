@@ -96,14 +96,14 @@ void PagePane::build_mail(Node& c) {
     if (state == "disconnected" || state == "interaction_required") {
         button(*actions, "settings-mail-connect", shell_.t("settings.mail.connect"), [this] {
             act("mail", "mail.connect", json::object(), [this](const json&) { shell_.announce(shell_.t("settings.mail.connect_started")); });
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
     } else if (state == "connecting") {
         text(*actions, shell_.t("settings.mail.connecting"), Paint::text_secondary, "settings-mail-connecting");
     }
     if (state == "connected") {
         button(*actions, "settings-mail-sync", shell_.t("settings.mail.sync_now"), [this] {
             act("mail", "mail.sync_now", json::object(), [this](const json&) { shell_.announce(shell_.t("settings.mail.sync_started")); });
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
     }
     if (state == "connected" || state == "interaction_required") {
         button(*actions, "settings-mail-disconnect", shell_.t("settings.mail.disconnect"), [this] {
@@ -111,7 +111,7 @@ void PagePane::build_mail(Node& c) {
                 shell_.announce(shell_.t("settings.mail.disconnected"));
                 load_mail();
             });
-        }, ui::Button::Kind::subtle)->enabled = busy_.empty();
+        }, ui::Button::Kind::subtle)->enabled = !actions_.busy();
     }
 
     // The local copy.
@@ -166,7 +166,7 @@ void PagePane::build_mail(Node& c) {
                 act("mail", "mail.exclusions.remove", {{"kind", kind}, {"value", value}}, [this](const json&) { load_mail(); });
             }, ui::Button::Kind::subtle);
             rm->name = shell_.t("settings.mail.remove_named", {{"name", what}});
-            rm->enabled = busy_.empty();
+            rm->enabled = !actions_.busy();
         }
     }
     if (!any) text(*list, shell_.t("settings.mail.no_exclusions"), Paint::text_secondary, "settings-mail-no-exclusions");
@@ -186,7 +186,7 @@ void PagePane::build_mail(Node& c) {
                 mail_exclusion_.clear();
                 load_mail();
             });
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
     }
     error_line(c, "mail");
 }

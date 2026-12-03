@@ -269,7 +269,7 @@ ui::Label* KnowledgeView::text(Node& parent, const std::u16string& s, Paint colo
 ui::Button* KnowledgeView::button(Node& parent, const std::string& id, const std::u16string& label, std::function<void()> f,
                                   ui::Button::Kind kind, char16_t glyph) {
     auto* b = add_button(parent, shell_.ui(), id, label, std::move(f), kind, glyph);
-    b->enabled = !busy_;
+    b->enabled = !actions_.busy();
     return b;
 }
 
@@ -285,27 +285,7 @@ std::u16string KnowledgeView::size_text(long long n) {
 
 void KnowledgeView::act(const std::string& method, const json& params, std::function<void(const json&)> done,
                         std::function<bool()> current) {
-    if (busy_) return;
-    busy_ = true;
-    error_.clear();
-    std::weak_ptr<int> alive = alive_;
-    shell_.call(method, params, [this, alive, done = std::move(done), current = std::move(current)](Result<json> r) {
-        if (!alive.lock()) return;
-        busy_ = false;
-        if (current && !current()) {
-            rebuild();
-            return;
-        }
-        if (!r) {
-            error_ = u16(r.error().message);
-            shell_.announce(shell_.error_text(error_));
-        } else if (done) {
-            done(*r);
-            if (!alive.lock()) return;  // done may leave the view (Save as note opens the Knowledge view)
-        }
-        rebuild();
-    });
-    rebuild();
+    actions_.run({}, method, params, std::move(done), std::move(current));
 }
 
 void KnowledgeView::load_list() {
@@ -498,7 +478,7 @@ void KnowledgeView::search() {
         clear_search();
         return;
     }
-    if (busy_) return;
+    if (actions_.busy()) return;
     const std::u16string q = query_;
     const size_t request = ++search_request_;
     act("knowledge.search", {{"query", ui::to_utf8(q)}, {"limit", 20}}, [this, q](const json& r) {
@@ -1634,7 +1614,7 @@ void KnowledgeView::build_item(Node& parent) {
     }
     more_ = actions->emplace<ui::IconButton>(u, "knowledge-item-more", ui::icon::more, shell_.t("knowledge.more"));
     more_->on_click = [this] { show_more_menu(); };
-    more_->enabled = !busy_;
+    more_->enabled = !actions_.busy();
     build_item_jumps(*box);
 
     // Sharing in one line.

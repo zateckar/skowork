@@ -124,19 +124,19 @@ void PagePane::build_speech(Node& c) {
                    shell_.t(installed ? "settings.speech.update" : "settings.speech.download"),
                    [this] { act("speech", "speech.install", json::object(), [this](const json&) { load_speech(); }); },
                    installed ? ui::Button::Kind::standard : ui::Button::Kind::primary)
-                ->enabled = busy_.empty();
+                ->enabled = !actions_.busy();
         button(*actions, "settings-speech-import", shell_.t("settings.speech.import"), [this] {
             const auto picked = shell_.pick_files();
             if (picked.empty()) return;
             act("speech", "speech.import", {{"path", narrow(picked.front())}}, [this](const json&) { load_speech(); });
-        })->enabled = busy_.empty();
+        })->enabled = !actions_.busy();
         if (installed) {
             button(*actions, "settings-speech-verify", shell_.t("settings.speech.verify"),
                    [this] { act("speech", "speech.verify", json::object(), [this](const json&) { load_speech(); }); })
-                ->enabled = busy_.empty();
+                ->enabled = !actions_.busy();
             button(*actions, "settings-speech-repair", shell_.t("settings.speech.repair"),
                    [this] { act("speech", "speech.repair", json::object(), [this](const json&) { load_speech(); }); })
-                ->enabled = busy_.empty();
+                ->enabled = !actions_.busy();
         }
         if (installed)
             button(*actions, "settings-speech-remove", shell_.t("settings.speech.remove"),
@@ -147,7 +147,7 @@ void PagePane::build_speech(Node& c) {
                        });
                    },
                    ui::Button::Kind::subtle)
-                ->enabled = busy_.empty();
+                ->enabled = !actions_.busy();
         if (!can_download && !installed) text(c, shell_.t("settings.speech.no_download"), Paint::text_secondary, "settings-speech-no-download");
     }
 
@@ -181,7 +181,7 @@ void PagePane::build_speech(Node& c) {
                                                    : shell_.t("settings.speech.test_result", {{"text", text}}));
                     rebuild();
                 });
-            })->enabled = jbool(d, "available") && phase == Shell::DictationPhase::idle && busy_.empty();
+            })->enabled = jbool(d, "available") && phase == Shell::DictationPhase::idle && !actions_.busy();
             if (speech_check_done_)
                 text(c, !speech_check_error_.empty() ? shell_.t("settings.speech.test_failed", {{"why", speech_check_error_}})
                         : speech_check_text_.empty() ? shell_.t("settings.speech.test_empty")

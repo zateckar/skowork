@@ -201,7 +201,7 @@ void PagePane::setting_switch(Node& parent, const std::string& id, const std::u1
     r->gap = 12;
     auto* c = r->emplace<ui::Checkbox>(shell_.ui(), id, label, on);
     c->width = Sizing::fit;
-    c->enabled = !managed && busy_.empty();
+    c->enabled = !managed && !actions_.busy();
     c->on_change = std::move(change);
     if (managed) {
         c->help = shell_.t("settings.managed");
@@ -213,22 +213,7 @@ void PagePane::setting_switch(Node& parent, const std::string& id, const std::u1
 
 // Runs a host call as the page's one action in progress; errors show under the page's sections.
 void PagePane::act(const std::string& id, const std::string& method, const json& params, std::function<void(const json&)> done) {
-    if (!busy_.empty()) return;
-    busy_ = id;
-    errors_.erase(id);
-    std::weak_ptr<int> alive = alive_;
-    shell_.call(method, params, [this, alive, id, done = std::move(done)](Result<json> r) {
-        if (!alive.lock()) return;
-        busy_.clear();
-        if (!r) {
-            errors_[id] = ui::to_utf16(r.error().message);
-            shell_.announce(shell_.error_text(errors_[id]));
-        } else if (done) {
-            done(*r);
-        }
-        rebuild();
-    });
-    rebuild();
+    actions_.run(id, method, params, std::move(done));
 }
 
 void PagePane::error_line(Node& parent, const std::string& id) {
@@ -486,7 +471,7 @@ void PagePane::build_status() {
     if (as == "sign_in_required") {
         button(*id, "status-sign-in", shell_.t("status.identity.sign_in"), [this] { act("sign-in", "identity.sign_in", json::object()); },
                ui::Button::Kind::primary)
-            ->enabled = busy_.empty();
+            ->enabled = !actions_.busy();
         error_line(*id, "sign-in");
     }
 
@@ -509,7 +494,7 @@ void PagePane::build_status() {
     // One Pause button with the durations in its menu; while paused, only Resume now (Plain Information).
     if (!paused) {
         auto* p = button(*pause, "status-pause-button", shell_.t("status.background.pause"), [] {});
-        p->enabled = busy_.empty();
+        p->enabled = !actions_.busy();
         ui::Button* pp = p;
         p->on_click = [this, pp] {
             auto menu = std::make_unique<ui::Menu>("status-pause-menu", shell_.t("status.background.pause_group"));
@@ -533,7 +518,7 @@ void PagePane::build_status() {
                 shell_.announce(shell_.t("status.background.resumed"));
                 shell_.refresh_app_status();
             });
-        }, ui::Button::Kind::primary)->enabled = busy_.empty();
+        }, ui::Button::Kind::primary)->enabled = !actions_.busy();
     error_line(*b, "pause");
     b->emplace<ui::Label>(shell_.ui(), shell_.t("status.background.deferred_title"), TextStyle::body_strong)->role = ui::Role::heading;
     const auto reasons = deferral_reasons(s);
@@ -660,7 +645,7 @@ void PagePane::build_settings() {
                            shell_.apply_language(v);
                        });
                    },
-                   settings_.is_object() && !jbool(lang, "managed") && busy_.empty());
+                   settings_.is_object() && !jbool(lang, "managed") && !actions_.busy());
             if (jbool(lang, "managed"))
                 c->emplace<ui::Label>(shell_.ui(), shell_.t("settings.managed"), TextStyle::caption, Paint::text_secondary, true,
                                       "settings-language-managed");
@@ -704,7 +689,7 @@ void PagePane::build_settings() {
                                shell_.announce(shell_.t("settings.general.saved"));
                            });
                        },
-                       busy_.empty());
+                       !actions_.busy());
                 c->emplace<ui::Label>(shell_.ui(), shell_.t("settings.general.dictation_language_hint"), TextStyle::caption,
                                       Paint::text_secondary);
             }
@@ -1169,7 +1154,7 @@ void PagePane::build_policy(Node& c) {
             shell_.announce(shell_.t("settings.policy.refreshed"));
             load_policy();
         });
-    })->enabled = busy_.empty();
+    })->enabled = !actions_.busy();
     error_line(c, "policy");
 }
 
@@ -1225,7 +1210,7 @@ void PagePane::build_files(Node& c) {
                 shell_.announce(shell_.t("settings.files.granted"));
                 load_policy();
             });
-        })->enabled = busy_.empty() && !grantable.empty();
+        })->enabled = !actions_.busy() && !grantable.empty();
     }
     error_line(c, "files");
 }
@@ -1273,7 +1258,7 @@ void PagePane::build_privacy(Node& c) {
                verbose_minutes_ = std::stoll(v);
                rebuild();
            },
-           !on && busy_.empty());
+           !on && !actions_.busy());
     error_line(c, "verbose");
 
     // Delete everything.
@@ -1439,7 +1424,7 @@ void PagePane::build_telemetry() {
                         telemetry_ = r;
                         shell_.announce(shell_.t("telemetry.crashes.deleted"));
                     });
-                })->enabled = busy_.empty();
+                })->enabled = !actions_.busy();
         }
         error_line(*cc, "crash");
     }

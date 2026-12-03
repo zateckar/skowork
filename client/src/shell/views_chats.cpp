@@ -226,7 +226,7 @@ ChatsView::ChatsView(Shell& shell, std::string chat) : Node("chats-view"), shell
 ui::Button* ChatsView::button(Node& parent, const std::string& id, const std::u16string& label, std::function<void()> f,
                               ui::Button::Kind kind, char16_t glyph) {
     auto* b = add_button(parent, shell_.ui(), id, label, std::move(f), kind, glyph);
-    b->enabled = !busy_;
+    b->enabled = !actions_.busy();
     return b;
 }
 
@@ -250,23 +250,7 @@ std::u16string ChatsView::when(const std::string& iso) {
 // ---- data ------------------------------------------------------------------------------------------------------------
 
 void ChatsView::act(const std::string& method, const json& params, std::function<void(const json&)> done) {
-    if (busy_) return;
-    busy_ = true;
-    error_.clear();
-    std::weak_ptr<int> alive = alive_;
-    shell_.call(method, params, [this, alive, done = std::move(done)](Result<json> r) {
-        if (!alive.lock()) return;
-        busy_ = false;
-        if (!r) {
-            error_ = u16(r.error().message);
-            shell_.announce(shell_.error_text(error_));
-        } else if (done) {
-            done(*r);
-            if (!alive.lock()) return;  // done may leave the view (Save as note opens the Knowledge view)
-        }
-        rebuild();
-    });
-    rebuild();
+    actions_.run({}, method, params, std::move(done));
 }
 
 void ChatsView::load_list() {

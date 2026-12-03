@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "api_connectors/token_draft.h"
+#include "shell/action_runner.h"
 #include "shell/feed.h"
 #include "shell/host_link.h"
 #include "shell/inbox_model.h"
@@ -887,8 +888,9 @@ private:
     long long note_id_ = 0;    // the note being edited (0: new)
     json note_origin_ = nullptr;  // the origin of a Save as note draft, stored with the new note
     bool save_as_note_ = false;   // knowledge.save_as_note
-    bool busy_ = false;
     std::u16string error_, notice_, file_source_error_;
+    ActionRunner actions_{shell_, [this] { rebuild(); },
+                          [this](const std::string&, std::optional<std::u16string> e) { error_ = e.value_or(u""); }};
     size_t file_status_request_ = 0;
     size_t sharing_request_ = 0;
     size_t item_request_ = 0;
@@ -951,7 +953,8 @@ private:
     std::map<std::string, std::u16string> drafts_;  // by Chat
     ui::TextField* composer_ = nullptr;              // the open Chat's message field
     bool save_as_note_ = false;                     // knowledge.save_as_note
-    bool busy_ = false;
+    ActionRunner actions_{shell_, [this] { rebuild(); },
+                          [this](const std::string&, std::optional<std::u16string> e) { error_ = e.value_or(u""); }};
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 
@@ -1065,7 +1068,10 @@ private:
     std::u16string usage_error_, version_error_, telemetry_error_, copied_;
     size_t telemetry_shown_ = 100;  // records listed in the Telemetry viewer
     std::map<std::string, std::u16string> errors_;  // by action
-    std::string busy_;                              // the action in progress
+    ActionRunner actions_{shell_, [this] { rebuild(); }, [this](const std::string& id, std::optional<std::u16string> e) {
+                              if (e) errors_[id] = std::move(*e);
+                              else errors_.erase(id);
+                          }};
     long long verbose_minutes_ = 60;
     long long verbose_until_ = 0;  // unix seconds, until the host reports diagnostics in its status
     bool wiped_ = false;

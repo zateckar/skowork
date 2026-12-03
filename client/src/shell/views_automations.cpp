@@ -152,7 +152,7 @@ void PagePane::build_automations(Node& c) {
                            });
             auto* more = actions->emplace<ui::IconButton>(shell_.ui(), "automation-more-" + id, ui::icon::more,
                                                           shell_.t("settings.automations.more_named", {{"name", u16(tname)}}));
-            more->enabled = busy_.empty();
+            more->enabled = !actions_.busy();
             ui::IconButton* mp = more;
             const bool can_run = disabled.empty();
             more->on_click = [this, id, tname, mp, can_run] {
@@ -236,7 +236,7 @@ void PagePane::build_automation() {
     auto* run = button(*actions, "automation-run", shell_.t("settings.automations.run_now"), [this, id] {
         act("automation", "automations.run_now", {{"id", id}}, [this](const json&) { load(); });
     });
-    run->enabled = jstr(t, "disabled_reason").empty() && busy_.empty();
+    run->enabled = jstr(t, "disabled_reason").empty() && !actions_.busy();
     button(*actions, "automation-edit", shell_.t("settings.automations.edit"), [this, id] { shell_.navigate("#/automations/edit/" + id); },
            ui::Button::Kind::subtle);
     error_line(*c, "automation");
