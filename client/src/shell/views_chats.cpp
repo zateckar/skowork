@@ -413,7 +413,7 @@ void ChatsView::ask_save_note(const std::string& chat) {
         b->on_click = [this, dp, chat, pr] {
             dp->close();
             act("knowledge.note.draft_from_chat", {{"chat", chat}, {"period", pr}}, [this](const json& r) {
-                shell_.knowledge_draft = r;
+                shell_.hand_knowledge_draft(r);
                 shell_.navigate("#/knowledge");
             });
         };

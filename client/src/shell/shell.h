@@ -203,11 +203,20 @@ public:
     // their Thread instead of being refused.
     bool offline() const;
     // The width of the Knowledge view's list pane, kept while the window is open (improve-knowledge-view D1).
-    float knowledge_list_w = 360;
-    std::string knowledge_section = "sources";  // the Knowledge view's last section in this window
-    // Save as note (add-save-as-note D3, D4): the draft the Chats view hands to the Knowledge view, which opens it in
-    // the editor.
-    json knowledge_draft = nullptr;
+    float knowledge_list_width() const { return knowledge_list_w_; }
+    void set_knowledge_list_width(float w) { knowledge_list_w_ = w; }
+    // The Knowledge view's last section in this window.
+    const std::string& knowledge_section() const { return knowledge_section_; }
+    void set_knowledge_section(const std::string& section) { knowledge_section_ = section; }
+    // Save as note (add-save-as-note D3, D4): the draft the Chats view hands to the Knowledge view, which takes it once
+    // and opens it in the editor. take_knowledge_draft() is null when no draft waits.
+    void hand_knowledge_draft(json draft) { knowledge_draft_ = std::move(draft); }
+    json take_knowledge_draft() {
+        if (!knowledge_draft_.is_object()) return nullptr;
+        json d = std::move(knowledge_draft_);
+        knowledge_draft_ = nullptr;
+        return d;
+    }
     // The files the user picks for the composer (the system Open dialog, or the tests' picker).
     std::vector<std::wstring> pick_files();
     // The system folder picker; empty when cancelled. Tests replace it (Options::pick_folder).
@@ -304,6 +313,9 @@ private:
     std::string language_;
     bool show_work_details_ = false;
     std::map<std::string, std::shared_ptr<LoadedImage>> images_;
+    float knowledge_list_w_ = 360;
+    std::string knowledge_section_ = "sources";
+    json knowledge_draft_ = nullptr;
 
     NavPane* nav_ = nullptr;
     BannerArea* banners_ = nullptr;

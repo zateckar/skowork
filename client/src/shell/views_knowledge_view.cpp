@@ -211,7 +211,7 @@ KnowledgeView::KnowledgeView(Shell& shell) : Node("knowledge-view"), shell_(shel
     list_pane_->role = ui::Role::pane;
     list_pane_->name = shell_.t("knowledge.list");
     list_pane_->width = Sizing::fixed;
-    list_pane_->fixed_w = std::clamp(shell_.knowledge_list_w, kListMin, kListMax);
+    list_pane_->fixed_w = std::clamp(shell_.knowledge_list_width(), kListMin, kListMax);
     list_pane_->height = Sizing::fill;
     list_pane_->gap = 6;
     list_head_ = list_pane_->emplace<Node>("knowledge-list-head");
@@ -221,7 +221,7 @@ KnowledgeView::KnowledgeView(Shell& shell) : Node("knowledge-view"), shell_(shel
     list_->height = Sizing::fill;
     list_->role = ui::Role::list;
     split_->splitter = split_->emplace<ui::Splitter>("knowledge-splitter", shell_.t("knowledge.list_width"), *list_pane_, kListMin, kListMax);
-    split_->splitter->on_resized = [this](float w) { shell_.knowledge_list_w = w; };
+    split_->splitter->on_resized = [this](float w) { shell_.set_knowledge_list_width(w); };
     reader_ = split_->emplace<ui::ScrollView>("knowledge-reader");
     reader_->scrolls = true;
     reader_->height = Sizing::fill;
@@ -230,15 +230,11 @@ KnowledgeView::KnowledgeView(Shell& shell) : Node("knowledge-view"), shell_(shel
     reader_->padding = ui::Insets::xy(20, 4);
     reader_->gap = 10;
 
-    section_ = shell_.knowledge_section;
+    section_ = shell_.knowledge_section();
     rebuild();
     changed();
     // Save as note from a Chat (add-save-as-note D3): the Chats view handed over a draft.
-    if (shell_.knowledge_draft.is_object()) {
-        const json d = std::move(shell_.knowledge_draft);
-        shell_.knowledge_draft = nullptr;
-        open_draft(d);
-    }
+    if (const json d = shell_.take_knowledge_draft(); d.is_object()) open_draft(d);
 }
 
 void KnowledgeView::changed() {
@@ -429,7 +425,8 @@ void KnowledgeView::open_origin(const json& origin) {
     ++search_request_;
     results_ = nullptr;
     shown_query_.clear();
-    section_ = shell_.knowledge_section = "sources";
+    shell_.set_knowledge_section("sources");
+    section_ = "sources";
     if (tab_ != "mail") {
         tab_ = "mail";
         items_ = nullptr;
@@ -1788,7 +1785,7 @@ void KnowledgeView::set_section(const std::string& section) {
     results_ = nullptr;
     shown_query_.clear();
     section_ = section;
-    shell_.knowledge_section = section;
+    shell_.set_knowledge_section(section);
     load_section();
     rebuild();
 }
