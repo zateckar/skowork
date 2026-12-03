@@ -236,6 +236,17 @@ TEST(Workers, OverBudgetWorkerIsTerminatedWithResourceLimit) {
     EXPECT_TRUE(host.call(WorkerRole::extract, "ping", json::object()));
 }
 
+TEST(Workers, NoWorkerStartsAfterStopAll) {
+    WorkerHost::Options o;
+    o.worker_exe = std::filesystem::path(L"C:\\does-not-exist\\skowork-worker.exe");  // a start would fail with worker_start
+    WorkerHost host(o);
+    host.stop_all();
+    auto r = host.call(WorkerRole::extract, "ping", json::object());
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().code, "stopping");
+    EXPECT_FALSE(host.running(WorkerRole::extract));
+}
+
 TEST(Workers, Budgets) {
     EXPECT_EQ(worker_budget_bytes(WorkerRole::stt), 2048ull << 20);
     EXPECT_EQ(worker_budget_bytes(WorkerRole::index), 512ull << 20);

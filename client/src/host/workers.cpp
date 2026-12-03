@@ -86,6 +86,7 @@ void WorkerHost::stop_all() {
     std::map<WorkerRole, std::shared_ptr<Worker>> gone;
     {
         const std::lock_guard lock(mx_);
+        stopped_ = true;
         gone.swap(workers_);
     }
     // A worker a call still holds is ended now, so the call returns instead of delaying the quit; the call frees it.
@@ -108,6 +109,7 @@ unsigned long WorkerHost::pid(WorkerRole role) {
 Result<std::shared_ptr<WorkerHost::Worker>> WorkerHost::ensure(WorkerRole role) {
     {
         const std::lock_guard lock(mx_);
+        if (stopped_) return make_error("stopping", "the worker host is stopping");
         auto it = workers_.find(role);
         if (it != workers_.end() && it->second->alive()) return it->second;
     }
@@ -223,6 +225,8 @@ Result<std::shared_ptr<WorkerHost::Worker>> WorkerHost::ensure(WorkerRole role) 
     log::info(kLog, std::string("started ") + to_string(role) + " worker pid " + std::to_string(pi.dwProcessId));
 
     const std::lock_guard lock(mx_);
+    // stop_all ran while this worker started: closing its job (when w is released) ends the process.
+    if (stopped_) return make_error("stopping", "the worker host is stopping");
     workers_[role] = w;
     return w;
 }
