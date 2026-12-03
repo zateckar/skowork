@@ -246,7 +246,7 @@ if(WIN32)
     mail/mail_test.cpp
     mail/outlook_test.cpp
     teams/teams_service_test.cpp
-    mail/triage_test.cpp
+    triage/triage_test.cpp
     knowledge/knowledge_test.cpp
     meeting/meeting_test.cpp
     apps/apps_test.cpp

@@ -268,3 +268,110 @@ TEST(TeamsService, UserRepliedIsALaterOwnMessageAndInAChannelTheSameThread) {
     ASSERT_TRUE(fx.svc->sync_now());
     EXPECT_TRUE(fx.svc->user_replied(channel, "t1"));
 }
+
+// The local copy's reads (client/teams-chats Teams Tools; client/daily-report and client/agenda read them): a time window
+// oldest first, paging before and after a message, and system messages never listed.
+TEST(TeamsService, MessagesByWindowAndPage) {
+    TeamsFixture fx;
+    const std::string g = "19:grp@thread.v2";
+    fx.say(g, "a", kPetra, "one", fx.now - 4 * kHour);
+    fx.say(g, "b", kPetra, "two", fx.now - 3 * kHour);
+    fx.say(g, "c", kMe, "three", fx.now - 150 * 60'000);
+    fx.say(g, "d", kPetra, "four", fx.now - 2 * kHour);
+    fx.say(g, "s", kPetra, "Petra joined", fx.now - 2 * kHour).system = true;
+    fx.say(g, "e", kPetra, "five", fx.now - kHour);
+    ASSERT_TRUE(fx.svc->configure({{"enabled", true}}));
+    ASSERT_TRUE(fx.svc->sync_now());
+    const auto ids = [](const std::vector<StoredTeamsMessage>& v) {
+        std::string out;
+        for (const auto& m : v) out += m.id;
+        return out;
+    };
+    EXPECT_EQ(ids(fx.svc->messages(g, 0, fx.now, 100)), "abcde");
+    EXPECT_EQ(ids(fx.svc->messages(g, fx.now - 3 * kHour, fx.now - kHour, 100)), "bcd");  // [from, to)
+    EXPECT_EQ(ids(fx.svc->messages(g, 0, fx.now, 2)), "de");                              // the newest, oldest first
+    EXPECT_EQ(ids(fx.svc->messages_before(g, fx.now - 150 * 60'000, "c", 0, 10)), "ab");
+    EXPECT_EQ(ids(fx.svc->messages_before(g, fx.now - kHour, "e", 0, 2)), "cd");
+    EXPECT_EQ(ids(fx.svc->messages_before(g, fx.now - kHour, "e", fx.now - 2 * kHour, 10)), "d");
+    EXPECT_TRUE(fx.svc->messages_before(g, fx.now, "z", 0, 0).empty());
+    EXPECT_EQ(ids(fx.svc->messages_after(g, fx.now - 3 * kHour, "b", fx.now, 10)), "cde");
+    EXPECT_EQ(ids(fx.svc->messages_after(g, fx.now - 3 * kHour, "b", fx.now - kHour, 10)), "cd");
+    EXPECT_EQ(ids(fx.svc->messages_after(g, 0, "", fx.now, 1)), "a");
+    EXPECT_TRUE(fx.svc->messages("19:none", 0, fx.now, 10).empty());
+}
+
+// client/daily-report: messages from others since a time, addressed to the user (a mention or a one-to-one chat) or in
+// a conversation the user wrote in since active_since; newest first; the user's own and system messages never.
+TEST(TeamsService, RelevantSinceForTheDailyReport) {
+    TeamsFixture fx;
+    const std::string chat = "19:a_b@unq.gbl.spaces", group = "19:grp@thread.v2", quiet = "19:quiet@thread.v2";
+    fx.cache.conversations.push_back({quiet, "group", "Quiet", fx.now});
+    fx.say(chat, "c1", kPetra, "Hi Jan", fx.now - 3 * kHour);
+    fx.say(chat, "c0", kPetra, "before", fx.now - 3 * kDay);
+    fx.say(group, "g1", kPetra, "@Jan budget?", fx.now - 2 * kHour).mention_mris = {kMe};
+    fx.say(quiet, "q1", kPetra, "lunch?", fx.now - 2 * kHour - 1000);
+    fx.say(quiet, "q2", kPetra, "anyone?", fx.now - kHour);
+    fx.say(quiet, "qs", kPetra, "Petra renamed the chat", fx.now - kHour).system = true;
+    fx.say(chat, "c2", kMe, "Sure", fx.now - kHour / 2);
+    ASSERT_TRUE(fx.svc->configure({{"enabled", true}}));
+    ASSERT_TRUE(fx.svc->sync_now());
+    const auto ids = [](const std::vector<StoredTeamsMessage>& v) {
+        std::string out;
+        for (const auto& m : v) out += m.id + " ";
+        return out;
+    };
+    EXPECT_EQ(ids(fx.svc->relevant_since(fx.now - kDay, fx.now - kDay, 10)), "g1 c1 ");
+    // The user wrote in the quiet group: its messages from others count too.
+    fx.say(quiet, "q3", kMe, "me too", fx.now - 10 * kHour);
+    ASSERT_TRUE(fx.svc->sync_now());
+    EXPECT_EQ(ids(fx.svc->relevant_since(fx.now - kDay, fx.now - kDay, 10)), "q2 g1 q1 c1 ");
+    EXPECT_EQ(ids(fx.svc->relevant_since(fx.now - kDay, fx.now - 5 * kHour, 10)), "g1 c1 ");  // written there too long ago
+    EXPECT_EQ(ids(fx.svc->relevant_since(fx.now - kDay, fx.now - kDay, 2)), "q2 g1 ");
+}
+
+// A conversation's name: its topic, else the other people in it, else what kind of conversation it is.
+TEST(TeamsService, ConversationNamesAndIds) {
+    TeamsFixture fx;
+    fx.cache.conversations = {{"19:a_b@unq.gbl.spaces", "chat", "", fx.now - kHour},
+                              {"19:grp@thread.v2", "group", "Project Falcon", fx.now},
+                              {"19:empty@thread.v2", "meeting", "", fx.now - kDay}};
+    fx.say("19:a_b@unq.gbl.spaces", "c1", kPetra, "Hi", fx.now - kHour);
+    fx.say("19:a_b@unq.gbl.spaces", "c2", kMe, "Hello", fx.now - kHour);
+    ASSERT_TRUE(fx.svc->configure({{"enabled", true}}));
+    ASSERT_TRUE(fx.svc->sync_now());
+    EXPECT_EQ(fx.svc->conversation_ids(),
+              (std::vector<std::string>{"19:grp@thread.v2", "19:a_b@unq.gbl.spaces", "19:empty@thread.v2"}));  // newest activity first
+    const auto chat = fx.svc->conversation("19:a_b@unq.gbl.spaces");
+    ASSERT_TRUE(chat);
+    EXPECT_EQ(chat->type, "chat");
+    EXPECT_EQ(fx.svc->display_name(*chat), "Petra Malá");
+    EXPECT_EQ(fx.svc->display_name(*fx.svc->conversation("19:grp@thread.v2")), "Project Falcon");
+    EXPECT_EQ(fx.svc->display_name(*fx.svc->conversation("19:empty@thread.v2")), "Meeting chat");
+    EXPECT_FALSE(fx.svc->conversation("19:none"));
+}
+
+// Knowledge items (client/knowledge-graph Teams Chat Source): one per conversation and local day; a malformed id or a
+// day without messages is no item.
+TEST(TeamsService, KnowledgeItemsPerConversationDay) {
+    TeamsFixture fx;
+    const std::string g = "19:grp@thread.v2";
+    fx.say(g, "g1", kPetra, "Supplier B is signed", fx.now - kHour);
+    fx.say(g, "g0", kPetra, "Older news", fx.now - 3 * kDay);
+    EXPECT_TRUE(fx.svc->knowledge_ids().empty());  // not turned on
+    ASSERT_TRUE(fx.svc->configure({{"enabled", true}}));
+    ASSERT_TRUE(fx.svc->sync_now());
+    const std::string today = TeamsService::day_id(g, fx.now - kHour);
+    const auto ids = fx.svc->knowledge_ids();
+    EXPECT_EQ(ids.size(), 2u);
+    EXPECT_NE(std::find(ids.begin(), ids.end(), today), ids.end());
+    const auto item = fx.svc->knowledge_item(today);
+    ASSERT_TRUE(item);
+    EXPECT_EQ(jstr(*item, "ref"), "teams:" + g);
+    EXPECT_NE(jstr(*item, "title").find("Project Falcon"), std::string::npos);
+    EXPECT_NE(jstr(*item, "body").find("Supplier B is signed"), std::string::npos);
+    EXPECT_EQ(jstr(*item, "body").find("Older news"), std::string::npos);
+    EXPECT_FALSE(fx.svc->knowledge_item(g));                    // no day
+    EXPECT_FALSE(fx.svc->knowledge_item(g + "|2026-1-1"));     // not a date
+    EXPECT_FALSE(fx.svc->knowledge_item(g + "|2001-01-01"));   // no messages that day
+    EXPECT_FALSE(fx.svc->knowledge_item("19:none|2026-11-30"));
+}
