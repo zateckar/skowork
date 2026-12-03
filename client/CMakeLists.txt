@@ -41,6 +41,7 @@ target_compile_options(md4c PRIVATE -w)
 
 # --- portable libraries ---------------------------------------------------------------------------------
 add_subdirectory(src/base)
+add_subdirectory(src/contract)
 add_subdirectory(src/policy)
 add_subdirectory(src/extract)
 add_subdirectory(src/tools)
