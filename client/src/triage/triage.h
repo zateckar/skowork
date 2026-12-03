@@ -196,12 +196,8 @@ public:
     Status thread_deleted(const std::string& thread_id);
 
     // ---- the Daily report (improve-triage-results D3) ----
-    struct DigestItem {
-        std::string thread_id, title, from, at, reason, category, scope, item_id;
-    };
-    struct Digest {
-        std::vector<DigestItem> info, action;
-    };
+    using DigestItem = report::DigestTriage;
+    using Digest = report::TriageDigest;
     // Unreported information items of the last 7 days and the open action items.
     Digest digest();
     // The report included these information items.
