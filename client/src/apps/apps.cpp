@@ -304,7 +304,7 @@ json AppInfo::to_json() const {
     json j = {{"id", id},       {"name", manifest.name}, {"description", manifest.description}, {"entry", manifest.entry},
               {"mcp_tools", manifest.mcp_tools}, {"folder", folder}, {"size", size}, {"running", running},
               {"needs_confirmation", needs_confirmation}};
-    j["last_used"] = last_used ? iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(last_used))) : std::string{};
+    j["last_used"] = last_used ? iso8601_utc_ms(last_used) : std::string{};
     if (!problem.empty()) j["problem"] = problem;
     return j;
 }

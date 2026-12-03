@@ -8,6 +8,8 @@ namespace wb {
 
 std::vector<std::string> split(std::string_view s, char sep);
 std::string trim(std::string_view s);
+// Trims only the given characters from both ends, e.g. trim(s, " 	") keeps line breaks.
+std::string trim(std::string_view s, std::string_view chars);
 std::string to_lower(std::string_view s);
 // Lower-case ASCII with the Czech and German letters folded to their base letter, so "Uložit" matches "ulozit".
 std::string fold_latin(std::string_view s);

@@ -181,7 +181,7 @@ Status MailSync::sync_folder(const StoredFolder& f, SyncReport& r, const std::sh
         const bool backfill = full && store_.sync_extra(key).empty();
         if (full)
             link = "/me/mailFolders/" + url_encode(f.id) + "/messages/delta?$filter=" +
-                   url_encode("receivedDateTime ge " + iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(cutoff)))) +
+                   url_encode("receivedDateTime ge " + iso8601_utc_ms(cutoff)) +
                    "&$expand=" + url_encode(label_expand());
         std::set<std::string> seen;
         bool expired = false;
@@ -298,8 +298,8 @@ Status MailSync::sync_calendar(SyncReport& r, const std::shared_ptr<CancelToken>
         const bool full = link.empty();
         const bool backfill = full && previous.empty();
         if (full)
-            link = "/me/calendarView/delta?startDateTime=" + url_encode(iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(from)))) +
-                   "&endDateTime=" + url_encode(iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(to)))) +
+            link = "/me/calendarView/delta?startDateTime=" + url_encode(iso8601_utc_ms(from)) +
+                   "&endDateTime=" + url_encode(iso8601_utc_ms(to)) +
                    "&$expand=" + url_encode(label_expand());
         std::set<std::string> seen;
         bool expired = false;

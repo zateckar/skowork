@@ -208,7 +208,7 @@ void Replayer::run(ReplayRequest r, Variant v, std::string id) {
                 triage::ClassifyOptions options;
                 options.instructions = v.text("triage.instructions");
                 options.feature = "eval.triage";
-                if (now_ms > 0) options.now = iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(now_ms)));
+                if (now_ms > 0) options.now = iso8601_utc_ms(now_ms);
                 model::Usage used;
                 options.usage = &used;
                 std::string answer;

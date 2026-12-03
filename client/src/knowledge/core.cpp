@@ -127,8 +127,6 @@ std::vector<std::string_view> lines_of(std::string_view s) {
 
 bool blank(std::string_view s) { return std::all_of(s.begin(), s.end(), is_space); }
 
-std::string trimmed(std::string_view s) { return trim(s); }
-
 // Where a window of at most `max` bytes starting at `start` should end: after the last whitespace in its second half,
 // else at a code-point boundary.
 size_t cut_point(std::string_view s, size_t start, size_t max) {
@@ -146,7 +144,7 @@ std::string overlap_tail(std::string_view s) {
     size_t p = s.size() - kOverlapChars;
     while (p < s.size() && !is_space(s[p])) ++p;
     if (p >= s.size()) p = boundary_at_or_before(s, s.size() - kOverlapChars);
-    return trimmed(s.substr(p));
+    return trim(s.substr(p));
 }
 
 // Splits text longer than kChunkChars into overlapping windows.
@@ -155,7 +153,7 @@ std::vector<std::string> windows(std::string_view s) {
     size_t start = 0;
     while (start < s.size()) {
         const size_t end = cut_point(s, start, kChunkChars);
-        std::string piece = trimmed(s.substr(start, end - start));
+        std::string piece = trim(s.substr(start, end - start));
         if (!piece.empty()) out.push_back(std::move(piece));
         if (end >= s.size()) break;
         // Step back by the overlap to a word start, but always move forward.
@@ -178,7 +176,7 @@ public:
         heading_ = std::move(heading);
     }
     void unit(std::string_view text, long long at = 0, std::string_view sep = "\n\n") {
-        const std::string t = trimmed(text);
+        const std::string t = trim(text);
         if (t.empty()) return;
         if (t.size() > kChunkChars) {
             finish();
@@ -267,7 +265,7 @@ std::vector<Chunk> chunk_document(std::string_view input) {
         para.clear();
     };
     for (std::string_view line : lines_of(text)) {
-        const std::string t = trimmed(line);
+        const std::string t = trim(line);
         size_t hashes = 0;
         while (hashes < t.size() && t[hashes] == '#') ++hashes;
         if (hashes >= 1 && hashes <= 6 && hashes < t.size() && t[hashes] == ' ') {
@@ -293,7 +291,7 @@ std::vector<Chunk> chunk_code(std::string_view input) {
     std::string unit, first;
     bool prev_blank = true, prev_closer = false;
     const auto flush = [&] {
-        const std::string t = trimmed(unit);
+        const std::string t = trim(unit);
         if (!t.empty()) {
             Packer p(out);
             p.section(bounded(first, 120));
@@ -310,7 +308,7 @@ std::vector<Chunk> chunk_code(std::string_view input) {
         const bool closer = c0 == '}' || c0 == ')' || c0 == ']';
         const bool top = !is_blank && !is_space(c0) && !closer;
         if (top && (prev_blank || prev_closer) && unit.size() >= kChunkChars / 2) flush();
-        if (first.empty() && top) first = trimmed(line);
+        if (first.empty() && top) first = trim(line);
         unit += line;
         unit.push_back('\n');
         prev_blank = is_blank;
@@ -326,7 +324,7 @@ std::string strip_quoted(std::string_view input) {
     std::string out;
     const auto starts_ci = [](std::string_view s, std::string_view p) { return s.size() >= p.size() && iequals(s.substr(0, p.size()), p); };
     for (size_t i = 0; i < lines.size(); ++i) {
-        const std::string t = trimmed(lines[i]);
+        const std::string t = trim(lines[i]);
         if (starts_with(t, "-----Original Message") || starts_with(t, "-----Ursprüngliche Nachricht") ||
             starts_with(t, "-----Původní zpráva") || starts_with(t, "________________________________"))
             break;
@@ -334,7 +332,7 @@ std::string strip_quoted(std::string_view input) {
         if (starts_ci(t, "From:") || starts_ci(t, "Von:") || starts_ci(t, "Od:")) {
             bool header = false;
             for (size_t k = i + 1; k < lines.size() && k <= i + 3; ++k) {
-                const std::string n = trimmed(lines[k]);
+                const std::string n = trim(lines[k]);
                 if (starts_ci(n, "Sent:") || starts_ci(n, "Gesendet:") || starts_ci(n, "Odesláno:") || starts_ci(n, "Date:") ||
                     starts_ci(n, "Datum:"))
                     header = true;
@@ -380,7 +378,7 @@ std::vector<Chunk> chunk_transcript(const std::vector<Turn>& turns) {
         std::vector<std::string> speakers;
         size_t j = i;
         while (j < turns.size() && (j == i || (turns[j].at - start < kTranscriptWindowMs && text.size() < kChunkChars * 2))) {
-            const std::string t = trimmed(decode_text(turns[j].text));
+            const std::string t = trim(decode_text(turns[j].text));
             const std::string who = bounded(decode_text(turns[j].speaker), 80);
             if (!t.empty()) {
                 if (!text.empty()) text.push_back('\n');
@@ -403,7 +401,7 @@ std::vector<Chunk> chunk_messages(const std::vector<Turn>& messages) {
     std::vector<Chunk> out;
     Packer p(out);
     for (const auto& m : messages) {
-        const std::string t = trimmed(decode_text(m.text));
+        const std::string t = trim(decode_text(m.text));
         if (t.empty()) continue;
         p.unit(bounded(decode_text(m.speaker), 80) + ": " + t, m.at);
     }

@@ -37,4 +37,11 @@ TEST(Encoding, RejectsInvalidInput) {
 TEST(Encoding, Hex) {
     const bytes b = {0x00, 0xab, 0xff};
     EXPECT_EQ(hex_encode(b), "00abff");
+    EXPECT_EQ(hex_encode(b, true), "00ABFF");
+    EXPECT_EQ(hex_encode(std::string_view("A\n")), "410a");
+    EXPECT_EQ(hex_encode(bytes{}), "");
+    EXPECT_EQ(hex_byte(0x0f), "0f");
+    EXPECT_EQ(hex_byte(0xe0, true), "E0");
+    EXPECT_EQ(hex_u64(0x0123456789abcdefULL), "0123456789abcdef");
+    EXPECT_EQ(hex_u64(0), "0000000000000000");
 }

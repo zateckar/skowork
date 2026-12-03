@@ -1,4 +1,5 @@
 #include "tools/shell_classify.h"
+#include "base/strings.h"
 
 #include <algorithm>
 #include <cctype>
@@ -101,15 +102,10 @@ std::optional<std::string> destructive_match(std::string_view command, const std
 
 namespace {
 
-std::string lower(std::string_view s) {
-    std::string r(s);
-    for (auto& c : r) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return r;
-}
 
 // The runtime a program word starts, or "".
 std::string runtime_of(std::string_view word) {
-    std::string w = lower(word);
+    std::string w = to_lower(word);
     if (const auto slash = w.find_last_of("\\/"); slash != std::string::npos) w = w.substr(slash + 1);
     const auto ends = [&w](std::string_view ext) { return w.size() > ext.size() && w.compare(w.size() - ext.size(), ext.size(), ext) == 0; };
     if (ends(".exe")) w.resize(w.size() - 4);
@@ -190,7 +186,7 @@ std::vector<std::string> script_runtimes(std::string_view command) {
             continue;
         }
         if (!at_command) continue;
-        const std::string w = lower(t.text);
+        const std::string w = to_lower(t.text);
         if (w == "&" || w == ".") continue;  // call operators: the program follows
         // An assignment ($out = python x.py): the program follows the variable and the operator.
         if (w.starts_with('$') || (!w.empty() && w.size() <= 2 && w.back() == '=')) continue;

@@ -4,6 +4,7 @@
 
 #include <bcrypt.h>
 
+#include <climits>
 #include <cstring>
 
 namespace wb {
@@ -33,6 +34,41 @@ bytes hash(LPCWSTR alg, const bytes* key, const std::uint8_t* data, size_t n) {
     if (!BCRYPT_SUCCESS(st)) out.clear();
     return out;
 }
+
+}  // namespace
+
+Sha256Hasher::Sha256Hasher() {
+    unique_alg a;
+    if (!BCRYPT_SUCCESS(::BCryptOpenAlgorithmProvider(a.put(), BCRYPT_SHA256_ALGORITHM, nullptr, 0))) return;
+    DWORD objlen = 0, n = 0;
+    if (!BCRYPT_SUCCESS(::BCryptGetProperty(a.get(), BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objlen), sizeof objlen, &n, 0)))
+        return;
+    obj_.resize(objlen);
+    BCRYPT_HASH_HANDLE h = nullptr;
+    if (!BCRYPT_SUCCESS(::BCryptCreateHash(a.get(), &h, obj_.data(), objlen, nullptr, 0, 0))) return;
+    alg_ = a.release();
+    hash_ = h;
+}
+
+Sha256Hasher::~Sha256Hasher() {
+    if (hash_) ::BCryptDestroyHash(hash_);
+    if (alg_) ::BCryptCloseAlgorithmProvider(alg_, 0);
+}
+
+bool Sha256Hasher::update(const void* data, size_t n) {
+    if (!hash_ || n > ULONG_MAX) return false;
+    return BCRYPT_SUCCESS(
+        ::BCryptHashData(hash_, static_cast<PUCHAR>(const_cast<void*>(data)), static_cast<ULONG>(n), 0));
+}
+
+bytes Sha256Hasher::finish() {
+    if (!hash_) return {};
+    bytes out(32);
+    if (!BCRYPT_SUCCESS(::BCryptFinishHash(hash_, out.data(), static_cast<ULONG>(out.size()), 0))) out.clear();
+    return out;
+}
+
+namespace {
 
 const json* find_key(const json& jwks, const std::string& kid, const std::string& kty) {
     const json* keys = jobj(jwks, "keys");
@@ -113,6 +149,20 @@ bytes random_bytes(size_t n) {
 }
 
 std::string random_urlsafe(size_t n_bytes) { return base64url_encode(random_bytes(n_bytes)); }
+
+std::uint64_t random_u64() {
+    std::uint64_t v = 0;
+    (void)::BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&v), sizeof v, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    return v;
+}
+
+int random_int(int lo, int hi) {
+    const std::uint64_t span = static_cast<std::uint64_t>(static_cast<std::int64_t>(hi) - lo) + 1;
+    const std::uint64_t limit = UINT64_MAX - UINT64_MAX % span;  // reject the biased tail
+    std::uint64_t v = random_u64();
+    while (v >= limit) v = random_u64();
+    return static_cast<int>(lo + static_cast<std::int64_t>(v % span));
+}
 
 bytes sha256(std::string_view data) {
     return hash(BCRYPT_SHA256_ALGORITHM, nullptr, reinterpret_cast<const std::uint8_t*>(data.data()), data.size());

@@ -25,7 +25,22 @@ std::string iso8601_utc(sys_clock::time_point t) {
     return buf;
 }
 
+std::string iso8601_utc_ms(long long unix_ms) { return iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(unix_ms))); }
+
 std::string iso8601_utc_now() { return iso8601_utc(sys_clock::now()); }
+
+std::string compact_utc_stamp(long long unix_ms) {
+    const std::time_t secs = static_cast<std::time_t>(unix_ms / 1000);
+    std::tm tm{};
+#ifdef _WIN32
+    gmtime_s(&tm, &secs);
+#else
+    gmtime_r(&secs, &tm);
+#endif
+    char buf[32];
+    std::strftime(buf, sizeof buf, "%Y%m%d-%H%M%S", &tm);
+    return buf;
+}
 
 long long unix_millis_now() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(sys_clock::now().time_since_epoch()).count();

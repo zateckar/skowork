@@ -32,7 +32,10 @@ public:
 const Clock& system_clock();
 
 std::string iso8601_utc(sys_clock::time_point t);  // 2026-10-22T08:15:30.123Z
+std::string iso8601_utc_ms(long long unix_ms);  // iso8601_utc of Unix milliseconds
 std::string iso8601_utc_now();
+// "20261022-081530": UTC, second precision, safe in file and folder names.
+std::string compact_utc_stamp(long long unix_ms);
 long long unix_millis_now();
 // Unix milliseconds of an ISO-8601 date-time: "2026-10-23T09:12:00Z", fractions of any length, a "+01:00" offset, or no
 // zone at all (read as UTC, as Graph's dateTime with timeZone "UTC"). A plain date is midnight UTC. Years 1700-2200 only.

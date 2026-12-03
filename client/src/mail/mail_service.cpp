@@ -332,7 +332,7 @@ json MailService::status() {
     j["account"] = account();
     j["scopes"] = cfg.scopes;
     const long long last = store_.last_sync();
-    j["last_sync"] = last ? iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(last))) : "";
+    j["last_sync"] = last ? iso8601_utc_ms(last) : "";
     {
         const std::lock_guard lock(mx_);
         j["sync_error"] = last_error_;

@@ -56,11 +56,11 @@ bool is_string(const json& j, const char* key, size_t max) {
 }
 
 std::string local_date(long long ms, int tz_offset_min) {
-    return iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(ms + tz_offset_min * 60'000LL))).substr(0, 10);
+    return iso8601_utc_ms(ms + tz_offset_min * 60'000LL).substr(0, 10);
 }
 
 std::string local_date_time(long long ms, int tz_offset_min) {
-    return iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(ms + tz_offset_min * 60'000LL))).substr(0, 16);
+    return iso8601_utc_ms(ms + tz_offset_min * 60'000LL).substr(0, 16);
 }
 
 const char* weekday_name(long long local_day) {

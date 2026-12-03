@@ -2,10 +2,11 @@
 #include "eval/registry.h"
 
 #include <algorithm>
-#include <random>
 
+#include "base/encoding.h"
 #include "base/strings.h"
 #include "base/time.h"
+#include "platform/crypto.h"
 #include "ui/generated_surface.h"
 
 namespace wb::agenda {
@@ -44,15 +45,7 @@ void log_agenda_decision(const Env& env, const std::string& kind, const Item& be
 constexpr long long kDayMs = 86'400'000;
 constexpr long long kHourMs = 3'600'000;
 
-std::string new_id() {
-    static std::mt19937_64 rng{std::random_device{}()};
-    static std::mutex mx;
-    const std::lock_guard lock(mx);
-    static const char* hex = "0123456789abcdef";
-    std::string id = "ag_";
-    for (int i = 0; i < 16; ++i) id += hex[rng() % 16];
-    return id;
-}
+std::string new_id() { return "ag_" + hex_encode(random_bytes(8)); }
 
 long long local_day(long long ms, int tz) {
     const long long local = ms + tz * 60'000LL;
@@ -62,7 +55,7 @@ long long local_day(long long ms, int tz) {
 int weekday(long long day) { return static_cast<int>(((day + 3) % 7 + 7) % 7); }  // 0 = Monday
 
 std::string local_text(long long ms, int tz, bool with_time) {
-    const std::string iso = iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(ms + tz * 60'000LL)));
+    const std::string iso = iso8601_utc_ms(ms + tz * 60'000LL);
     return with_time ? iso.substr(0, 10) + " " + iso.substr(11, 5) : iso.substr(0, 10);
 }
 

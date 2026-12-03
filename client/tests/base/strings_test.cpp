@@ -16,6 +16,14 @@ TEST(Strings, Basics) {
     EXPECT_FALSE(constant_time_equals("abc", "ab"));
 }
 
+TEST(Strings, TrimOnlyTheGivenCharacters) {
+    EXPECT_EQ(trim(" \tkey: value \t", " \t"), "key: value");
+    EXPECT_EQ(trim("\n x \n", " \t"), "\n x \n");  // line breaks are kept
+    EXPECT_EQ(trim(" \t ", " \t"), "");
+    EXPECT_EQ(trim("", " \t"), "");
+    EXPECT_EQ(trim("\r\nx\r\n", " \t\n\r"), "x");
+}
+
 TEST(Strings, Utf8TruncateNeverSplitsACodePoint) {
     const std::string s = "aé€😀";  // 1 + 2 + 3 + 4 bytes
     EXPECT_EQ(utf8_truncate(s, 2), "a");

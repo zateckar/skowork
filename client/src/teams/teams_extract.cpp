@@ -9,23 +9,15 @@
 #include <unordered_map>
 #include <utility>
 
+#include "base/encoding.h"
+#include "base/strings.h"
 #include "teams/bytes.h"
 #include "teams/v8value.h"
 
 namespace wb::teams {
 namespace {
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (auto& ch : out) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    return out;
-}
-
 bool contains(std::string_view hay, std::string_view needle) { return hay.find(needle) != std::string_view::npos; }
-bool ends_with(std::string_view s, std::string_view suffix) {
-    return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;
-}
-bool starts_with(std::string_view s, std::string_view prefix) { return s.substr(0, prefix.size()) == prefix; }
 
 // The member at a dotted path ("threadProperties.topic"), or nullptr.
 const json* at(const json& j, std::string_view path) {
@@ -90,7 +82,7 @@ std::string user_mri_from_db_name(std::string_view name) {
         start = colon + 1;
     }
     if (guids.size() < 2) return {};
-    return "8:orgid:" + lower(guids.back());
+    return "8:orgid:" + to_lower(guids.back());
 }
 
 // A JSON value that may arrive as a JSON-encoded string.
@@ -145,9 +137,9 @@ bool parse_message(const json& m, const json& chain, const std::string& map_key,
                   first_time(m, {"deleteTime", "deletionTime", "deletetime"}) > 0;
 
     const std::string message_type = first_text(m, {"messageType", "messagetype", "type"});
-    const std::string mt = lower(message_type);
+    const std::string mt = to_lower(message_type);
     out.system = starts_with(mt, "threadactivity/") || starts_with(mt, "event/") || starts_with(mt, "control/");
-    const std::string content_type = lower(first_text(m, {"contentType", "contenttype"}));
+    const std::string content_type = to_lower(first_text(m, {"contentType", "contenttype"}));
     out.html = first_text(m, {"content", "body"});
     if (mt == "text" || content_type == "text") {  // plain text message: kept as is, only trimmed
         const auto b = out.html.find_first_not_of(" \t\r\n");
@@ -171,9 +163,7 @@ bool parse_message(const json& m, const json& chain, const std::string& map_key,
     if (out.version.empty()) {
         std::uint64_t h = fnv1a(out.html);
         h = fnv1a(std::to_string(out.edited_ms) + (out.deleted ? "|d" : "|"), h);
-        static const char* hex = "0123456789abcdef";
-        out.version = "h:";
-        for (int i = 15; i >= 0; --i) out.version += hex[(h >> (4 * i)) & 0xf];
+        out.version = "h:" + hex_u64(h);
     }
     return true;
 }
@@ -201,7 +191,7 @@ bool parse_profile(const json& v, TeamsProfile& out) {
     out.email = first_text(v, {"email", "mail", "userPrincipalName", "upn"});
     if (out.email.empty()) {
         std::string sip = first_text(v, {"sipAddress"});
-        if (starts_with(lower(sip), "sip:")) sip = sip.substr(4);
+        if (starts_with(to_lower(sip), "sip:")) sip = sip.substr(4);
         out.email = sip;
     }
     return true;
@@ -325,11 +315,11 @@ long long time_ms(const json& v) {
 }
 
 std::string conversation_type(const json& conversation, std::string_view id) {
-    const std::string tt = lower(first_text(conversation, {"threadProperties.threadType", "threadType"}));
-    const std::string pt = lower(first_text(conversation, {"threadProperties.productThreadType", "productThreadType"}));
+    const std::string tt = to_lower(first_text(conversation, {"threadProperties.threadType", "threadType"}));
+    const std::string pt = to_lower(first_text(conversation, {"threadProperties.productThreadType", "productThreadType"}));
     const auto one_on_one = [&] {
         if (ends_with(id, "@unq.gbl.spaces")) return true;
-        const std::string unique = lower(first_text(conversation, {"threadProperties.uniquerosterthread"}));
+        const std::string unique = to_lower(first_text(conversation, {"threadProperties.uniquerosterthread"}));
         const json* tp = at(conversation, "threadProperties");
         if (unique == "true" || (tp && jbool(*tp, "uniquerosterthread"))) return true;
         if (const json* members = at(conversation, "members"); members && members->is_array() && members->size() == 2)
@@ -367,13 +357,13 @@ std::string html_to_text(std::string_view html) {
             if (closing) tag.remove_prefix(1);
             std::size_t n = 0;
             while (n < tag.size() && std::isalnum(static_cast<unsigned char>(tag[n]))) ++n;
-            const std::string name = lower(tag.substr(0, n));
+            const std::string name = to_lower(tag.substr(0, n));
             i = close + 1;
             if (!closing && (name == "script" || name == "style")) {
                 const std::string end_tag = "</" + name;
                 std::size_t end = std::string_view::npos;
                 for (std::size_t k = html.find("</", i); k != std::string_view::npos; k = html.find("</", k + 2)) {
-                    if (lower(html.substr(k, end_tag.size())) == end_tag) {
+                    if (to_lower(html.substr(k, end_tag.size())) == end_tag) {
                         end = k;
                         break;
                     }

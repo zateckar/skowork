@@ -21,8 +21,6 @@ bool transient(const Error& e) {
            starts_with(e.code, "http_5") || e.code == "http_429" || e.code == "MESSAGING_OFF";
 }
 
-std::string lower(const std::string& s) { return to_lower(s); }
-
 }  // namespace
 
 MessagingService::MessagingService(Database& db, MessagingEnv env) : db_(db), env_(std::move(env)) {
@@ -186,7 +184,7 @@ long long MessagingService::newest_seq(const std::string& chat) {
 json MessagingService::chat_view(const json& data) {
     json c = data;
     const std::string id = jstr(c, "id");
-    const std::string mine = lower(me());
+    const std::string mine = to_lower(me());
     auto st = db_.prepare("SELECT COUNT(*) FROM msg_messages WHERE chat = ? AND pending = 0 AND seq > ? AND lower(sender) != ?");
     st.bind(1, id).bind(2, jint(c, "read_seq")).bind(3, mine);
     c["unread"] = st.step() ? st.col_int(0) : 0;
@@ -201,7 +199,7 @@ json MessagingService::chat_view(const json& data) {
     // For a direct Chat, the other user and their Presence.
     if (jstr(c, "kind") == "direct")
         for (const auto& m : c.value("members", json::array()))
-            if (lower(jstr(m, "user_name")) != mine) {
+            if (to_lower(jstr(m, "user_name")) != mine) {
                 c["peer"] = m;
                 break;
             }
@@ -438,7 +436,7 @@ void MessagingService::on_push(const std::string& type, const json& payload) {
         (void)sync();
         notify(jstr(payload, "chat"));
     } else if (type == "presence-changed") {
-        const std::string user = lower(jstr(payload, "user_name"));
+        const std::string user = to_lower(jstr(payload, "user_name"));
         const std::string presence = jstr(payload, "presence");
         if (user.empty() || presence.empty()) return;
         bool changed = false;
@@ -454,7 +452,7 @@ void MessagingService::on_push(const std::string& type, const json& payload) {
                 bool hit = false;
                 if (d.contains("members") && d["members"].is_array())
                     for (auto& mem : d["members"])
-                        if (lower(jstr(mem, "user_name")) == user && jstr(mem, "presence") != presence) {
+                        if (to_lower(jstr(mem, "user_name")) == user && jstr(mem, "presence") != presence) {
                             mem["presence"] = presence;
                             hit = true;
                         }

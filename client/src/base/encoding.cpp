@@ -62,8 +62,8 @@ std::optional<bytes> base64_decode(std::string_view s) { return decode(s, false)
 std::string base64url_encode(const std::uint8_t* data, size_t n) { return encode(data, n, kUrl, false); }
 std::optional<bytes> base64url_decode(std::string_view s) { return decode(s, true); }
 
-std::string hex_encode(const std::uint8_t* data, size_t n) {
-    static constexpr char digits[] = "0123456789abcdef";
+std::string hex_encode(const std::uint8_t* data, size_t n, bool upper) {
+    const char* digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
     std::string s;
     s.reserve(n * 2);
     for (size_t i = 0; i < n; ++i) {
@@ -71,6 +71,12 @@ std::string hex_encode(const std::uint8_t* data, size_t n) {
         s.push_back(digits[data[i] & 0xF]);
     }
     return s;
+}
+
+std::string hex_u64(std::uint64_t v) {
+    std::uint8_t be[8];
+    for (int i = 0; i < 8; ++i) be[i] = static_cast<std::uint8_t>(v >> (8 * (7 - i)));
+    return hex_encode(be, sizeof be);
 }
 
 }  // namespace wb

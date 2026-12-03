@@ -71,12 +71,12 @@ double policy_number(const PolicyLookup& p, const std::string& key, double fallb
 
 std::string iso_day(long long ms) {
     if (ms <= 0) return {};
-    return iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(ms))).substr(0, 10);
+    return iso8601_utc_ms(ms).substr(0, 10);
 }
 
 std::string iso(long long ms) {
     if (ms <= 0) return {};
-    return iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(ms)));
+    return iso8601_utc_ms(ms);
 }
 
 // The Source context of an item the user wrote or holds (a note or a Chat): the user is the author, the addressing is

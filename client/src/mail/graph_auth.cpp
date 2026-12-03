@@ -6,7 +6,6 @@
 #include "platform/http.h"
 #include "platform/log.h"
 
-#include <random>
 
 namespace wb::mail {
 namespace {
@@ -22,10 +21,7 @@ bool needs_interaction(const std::string& error) {
     return error == "interaction_required" || error == "consent_required" || error == "login_required";
 }
 
-int pick_port() {
-    static std::mt19937 rng{std::random_device{}()};
-    return std::uniform_int_distribution<int>(49152, 65000)(rng);
-}
+int pick_port() { return random_int(49152, 65000); }
 
 }  // namespace
 
