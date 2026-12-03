@@ -11,6 +11,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace wb::runtime {
@@ -118,6 +119,13 @@ struct ToolOutput {
         ToolOutput o = failure(std::move(content));
         o.outcome_unknown = true;
         return o;
+    }
+    // A request that may have reached its target without an answer coming back: an unknown outcome when the call can
+    // have an effect (`may_have_effect`: it was sent and the tool is not declared read), else a plain failure.
+    // `unknown_note` is appended to `content` only for the unknown outcome.
+    static ToolOutput lost(bool may_have_effect, std::string content, std::string_view unknown_note) {
+        if (!may_have_effect) return failure(std::move(content));
+        return unknown(std::move(content) + std::string(unknown_note));
     }
 };
 

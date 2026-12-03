@@ -65,6 +65,15 @@ std::string unknown_prompt(const std::string& tool, bool after_shutdown) {
 
 bool reserved_id(const std::string& id) { return builtin::reserved(id); }
 
+// The approval rationale is the runtime's argument, not the tool's: it is taken out of every call before dispatch, so
+// no tool family has to. A tool whose own schema declares an argument of that name keeps it.
+void strip_rationale(const ToolDef& d, json& args) {
+    if (!args.is_object()) return;
+    const json* props = d.parameters.is_object() ? jobj(d.parameters, "properties") : nullptr;
+    if (props && props->is_object() && props->contains("rationale")) return;
+    args.erase("rationale");
+}
+
 // A built-in tool with the recovery its id has in builtin_tools.h, the single source the run store also reads.
 ToolDef builtin_tool(ToolDef t) {
     t.recovery = builtin::replay_safe(t.id) ? Recovery::replay_safe : Recovery::unknown;
@@ -1404,6 +1413,8 @@ private:
                 return true;
             }
             args.erase("rationale");
+        } else {
+            strip_rationale(*def, args);  // a model may send one unasked
         }
 
         if (def->precheck) {
@@ -1559,6 +1570,7 @@ private:
                 w.info.call_id = cid;
                 w.info.tool = tool;
                 w.info.args = kind == "approve_edited" && action.resolution.contains("args") ? action.resolution["args"] : action.payload["args"];
+                strip_rationale(*def, w.info.args);  // edited arguments come from the user, not through decide_call
                 w.info.rationale = jstr(action.payload, "rationale");
                 w.info.risk = parse_risk(jstr(action.payload, "risk")).value_or(Risk::destructive);
                 w.info.risk_declared = risk_is_declared(*def);

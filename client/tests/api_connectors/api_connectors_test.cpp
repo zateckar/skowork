@@ -260,12 +260,12 @@ TEST(ApiConnectorTools, InvalidArgumentsAreRefusedBeforeAnyRequest) {
     EXPECT_TRUE(f.cp.requests().empty());
 }
 
-TEST(ApiConnectorTools, ACallGoesOnlyToTheControlPlaneWithoutRationale) {
+TEST(ApiConnectorTools, ACallGoesOnlyToTheControlPlane) {
     ManagerFixture f;
     f.cp.answer = [](const test::LoopbackHttpServer::Request&) { return json_reply(200, "OK", {{"status", 200}, {"body", {{"id", "42"}}}, {"truncated", false}}); };
     f.set_policy(bundle_with(json::array({orders_connector()})));
     f.start().apply();
-    const auto out = f.call("api:orders-api/getOrder", {{"id", "42"}, {"rationale", "to answer the user"}});
+    const auto out = f.call("api:orders-api/getOrder", {{"id", "42"}});  // the runtime strips the rationale (RuntimeTools tests)
     EXPECT_TRUE(out.ok) << out.content;
     EXPECT_NE(out.content.find("\"id\":\"42\""), std::string::npos);
     ASSERT_TRUE(out.provenance.has_value());
