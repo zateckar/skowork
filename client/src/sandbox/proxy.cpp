@@ -19,8 +19,6 @@ constexpr DWORD kHeadTimeoutMs = 30000;
 constexpr long kIdleTimeoutS = 300;
 constexpr const char* kUser = "skowork";
 
-SOCKET as_socket(std::uintptr_t s) { return static_cast<SOCKET>(s); }
-
 bool send_all(SOCKET s, const char* p, size_t n) {
     while (n > 0) {
         const int k = ::send(s, p, static_cast<int>(std::min<size_t>(n, 1 << 20)), 0);
@@ -103,10 +101,9 @@ SOCKET connect_pinned(const std::string& host, int port, bool loopback_ok, std::
                                                              &reinterpret_cast<const sockaddr_in*>(a->ai_addr)->sin_addr)[0] == 127);
         if (forbidden_address(a->ai_addr) && !(loopback_ok && loopback)) continue;
         only_forbidden = false;
-        SOCKET s = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-        if (s == INVALID_SOCKET) continue;
-        if (::connect(s, a->ai_addr, static_cast<int>(a->ai_addrlen)) == 0) out = s;
-        else ::closesocket(s);
+        unique_socket s(::socket(a->ai_family, a->ai_socktype, a->ai_protocol));
+        if (!s) continue;
+        if (::connect(s.get(), a->ai_addr, static_cast<int>(a->ai_addrlen)) == 0) out = s.release();
     }
     ::freeaddrinfo(res);
     if (out == INVALID_SOCKET) why = only_forbidden ? "the host resolves to a local address" : "the connection failed";
@@ -254,19 +251,19 @@ void EgressProxy::stop() {
 
 void EgressProxy::accept_loop(std::uintptr_t l) {
     for (;;) {
-        SOCKET c = ::accept(as_socket(l), nullptr, nullptr);
-        if (c == INVALID_SOCKET) return;  // closed by stop()
+        unique_socket c(::accept(as_socket(l), nullptr, nullptr));
+        if (!c) return;  // closed by stop()
         {
             const std::lock_guard lock(mx_);
             if (connections_.load() >= kMaxConnections) {
-                reply(c, 503, "Service Unavailable");
-                ::closesocket(c);
+                reply(c.get(), 503, "Service Unavailable");
                 continue;
             }
             ++connections_;
-            open_sockets_.push_back(static_cast<std::uintptr_t>(c));
+            open_sockets_.push_back(static_cast<std::uintptr_t>(c.get()));
         }
-        std::thread([this, c] { serve(static_cast<std::uintptr_t>(c)); }).detach();
+        // serve() owns the socket from here and closes it in its finish step.
+        std::thread([this, raw = static_cast<std::uintptr_t>(c.release())] { serve(raw); }).detach();
     }
 }
 

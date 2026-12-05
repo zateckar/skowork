@@ -23,8 +23,6 @@ constexpr DWORD kHeadTimeoutMs = 30000;
 constexpr long long kLaunchTtlMs = 2 * 60 * 1000;
 constexpr auto kResponseIdle = std::chrono::minutes(5);
 
-SOCKET as_socket(std::uintptr_t s) { return static_cast<SOCKET>(s); }
-
 bool send_all(SOCKET s, std::string_view data) {
     while (!data.empty()) {
         const int k = ::send(s, data.data(), static_cast<int>(std::min<size_t>(data.size(), 1 << 20)), 0);
@@ -214,19 +212,19 @@ void AppServer::stop() {
 
 void AppServer::accept_loop(std::uintptr_t l) {
     for (;;) {
-        SOCKET c = ::accept(as_socket(l), nullptr, nullptr);
-        if (c == INVALID_SOCKET) return;
+        unique_socket c(::accept(as_socket(l), nullptr, nullptr));
+        if (!c) return;
         {
             const std::lock_guard lock(mx_);
             if (connections_ >= kMaxConnections) {
-                reply(c, 503, "Service Unavailable", "busy\n");
-                ::closesocket(c);
+                reply(c.get(), 503, "Service Unavailable", "busy\n");
                 continue;
             }
             ++connections_;
-            open_.push_back(static_cast<std::uintptr_t>(c));
+            open_.push_back(static_cast<std::uintptr_t>(c.get()));
         }
-        std::thread([this, c] { serve(static_cast<std::uintptr_t>(c)); }).detach();
+        // serve() owns the socket from here and closes it in its finish step.
+        std::thread([this, raw = static_cast<std::uintptr_t>(c.release())] { serve(raw); }).detach();
     }
 }
 

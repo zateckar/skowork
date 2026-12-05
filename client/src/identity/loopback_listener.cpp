@@ -20,8 +20,6 @@ constexpr char kPage[] =
 
 constexpr SOCKET kInvalid = INVALID_SOCKET;
 
-SOCKET as_socket(std::uintptr_t s) { return static_cast<SOCKET>(s); }
-
 void close_socket(std::uintptr_t& s) {
     if (as_socket(s) != kInvalid) ::closesocket(as_socket(s));
     s = static_cast<std::uintptr_t>(kInvalid);
@@ -150,8 +148,9 @@ void LoopbackListener::run(std::chrono::steady_clock::time_point deadline) {
         if (::select(0, &set, nullptr, nullptr, &tv) <= 0) continue;
         for (auto s : sockets_) {
             if (as_socket(s) == kInvalid || !FD_ISSET(as_socket(s), &set)) continue;
-            SOCKET c = ::accept(as_socket(s), nullptr, nullptr);
-            if (c == kInvalid) continue;
+            const unique_socket accepted(::accept(as_socket(s), nullptr, nullptr));
+            if (!accepted) continue;
+            const SOCKET c = accepted.get();
             const std::string target = read_target(c);
             const auto q = target.find('?');
             const std::string path = target.substr(0, q);
@@ -167,7 +166,6 @@ void LoopbackListener::run(std::chrono::steady_clock::time_point deadline) {
             } else {
                 respond(c, 404, "Not Found", "<!doctype html><title>Not found</title>");
             }
-            ::closesocket(c);
             if (!delivered.empty()) break;
         }
     }
