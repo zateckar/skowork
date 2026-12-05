@@ -245,8 +245,14 @@ Result<std::string> install_speech_archive(const fs::path& data_root, const fs::
     const fs::path final_dir = pkgs / widen(version);
     if (fs::is_regular_file(final_dir / L"complete.json", ec)) return version;  // already active; staging is removed
     fs::remove_all(final_dir, ec);  // an unfinished leftover of this version
-    fs::rename(staging, final_dir, ec);
-    if (ec) return make_error("io", "the speech package cannot be activated: " + ec.message());
+    // A scanner or the search indexer opens the newly extracted files for a moment (as in removal below): retry briefly.
+    for (int attempt = 0;; ++attempt) {
+        if (::MoveFileExW(staging.c_str(), final_dir.c_str(), 0)) break;
+        const DWORD e = ::GetLastError();
+        if (attempt == 39 || (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION))
+            return make_error("io", "the speech package cannot be activated: " + error_text(e));
+        ::Sleep(50);
+    }
     scope.keep = true;
     return version;
 }
@@ -328,7 +334,7 @@ Result<bool> remove_speech_version(const fs::path& data_root, const std::string&
     for (int attempt = 0;; ++attempt) {
         if (::MoveFileExW(dir.c_str(), moved.c_str(), 0)) break;
         const DWORD e = ::GetLastError();
-        if (attempt == 9 || (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION)) return defer();
+        if (attempt == 39 || (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION)) return defer();
         ::Sleep(50);
     }
     fs::remove_all(moved, ec);  // anything left is deleted at the next start
