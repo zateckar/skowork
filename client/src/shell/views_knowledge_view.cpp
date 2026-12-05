@@ -29,8 +29,6 @@ namespace {
 
 const char* const kTabs[] = {"files", "notes", "threads", "mail", "calendar", "meetings", "teams"};
 
-bool blank(const std::u16string& s) { return s.find_first_not_of(u" \t\r\n") == std::u16string::npos; }
-
 // A tab (Selected Tabs, improve-plain-information D6): the chosen one is drawn with an accent underline and is
 // selected for UI Automation.
 class TabButton : public ui::Button {
@@ -468,7 +466,7 @@ void KnowledgeView::close_reader() {
 }
 
 void KnowledgeView::search() {
-    if (blank(query_)) {
+    if (ui::blank16(query_)) {
         clear_search();
         return;
     }
@@ -568,7 +566,7 @@ void KnowledgeView::import_folder() {
 }
 
 void KnowledgeView::save_note() {
-    if (blank(note_title_) && blank(note_text_)) return;
+    if (ui::blank16(note_title_) && ui::blank16(note_text_)) return;
     json params = {{"id", note_id_}, {"title", ui::to_utf8(note_title_)}, {"text", ui::to_utf8(note_text_)}};
     if (!note_id_ && note_origin_.is_object()) params["origin"] = note_origin_;
     act("knowledge.note.save", params, [this](const json& r) {
@@ -2336,7 +2334,7 @@ void KnowledgeView::ask_decision(long long review_id, const std::string& decisio
     d->add_button("knowledge-decide-cancel", shell_.t("knowledge.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
     auto commit = [this, dp, reason, missing, required, review_id, decision, generation] {
         const std::string why = ui::to_utf8(reason->text());
-        if (required && blank(reason->text())) {
+        if (required && ui::blank16(reason->text())) {
             missing->set_text(shell_.t("knowledge.reason_missing"));
             shell_.announce(shell_.t("knowledge.reason_missing"));
             return;

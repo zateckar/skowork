@@ -78,10 +78,6 @@ private:
     std::function<void()> choose_;
 };
 
-bool blank(const std::u16string& s) {
-    return s.find_first_not_of(u" \t\r\n") == std::u16string::npos;
-}
-
 }  // namespace
 
 ComposerView::ComposerView(Shell& shell, std::string thread_key)
@@ -355,7 +351,7 @@ void ComposerView::rebuild_attachments() {
 
 void ComposerView::send(bool steer) {
     if (busy_ || (!shell_.runs_blocked().empty() && !shell_.offline())) return;
-    if (blank(text_) && files_.empty()) return;
+    if (ui::blank16(text_) && files_.empty()) return;
     busy_ = true;
     rebuild_bar();
     if (save_timer_) shell_.window().cancel_timer(save_timer_);
@@ -574,7 +570,7 @@ void ComposerView::rebuild_bar() {
     const bool record = key_ == "new" && jbool(meetings, "manual");
     const bool capturing = jbool(meetings, "capturing");
     const bool dictating = shell_.dictation_phase() != Shell::DictationPhase::idle;
-    const bool empty = blank(text_) && files_.empty();  // nothing to send (Composer)
+    const bool empty = ui::blank16(text_) && files_.empty();  // nothing to send (Composer)
     const std::string state = std::string(running ? "r" : "") + (active ? "a" : "") + (blocked ? "b" : "") + (busy_ ? "s" : "") +
                               (empty ? "e" : "") +
                               (record ? "m" : "") + (capturing ? "c" : "") + (dictating ? "d" : "") + (recording_ ? "g" : "") +

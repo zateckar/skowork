@@ -32,8 +32,6 @@ ui::TextField* kept_field(Shell& shell, Node& parent, const std::string& id, con
     return field;
 }
 
-bool blank(const std::u16string& s) { return s.find_first_not_of(u" \t") == std::u16string::npos; }
-
 Node* row_box(Node& parent, const std::string& id = {}) {
     auto* r = id.empty() ? parent.emplace<Node>() : parent.emplace<Node>(id);
     r->axis = ui::Axis::row;
@@ -250,7 +248,7 @@ void PagePane::build_knowledge(Node& c) {
     if (!any_folder) text(*folders, shell_.t("settings.knowledge.no_folders"), Paint::text_secondary, "settings-knowledge-no-folders");
     kept_field(shell_, c, "settings-knowledge-folder", shell_.t("settings.knowledge.folder_path"), knowledge_folder_);
     button(c, "settings-knowledge-add-folder", shell_.t("settings.knowledge.add_folder"), [this] {
-        if (blank(knowledge_folder_)) return;
+        if (ui::blank16(knowledge_folder_)) return;
         act("knowledge", "knowledge.folder.add", {{"path", ui::to_utf8(knowledge_folder_)}}, [this](const json&) {
             knowledge_folder_.clear();
             load_knowledge();
@@ -306,7 +304,7 @@ void PagePane::build_knowledge(Node& c) {
     for (const char* kind : {"path", "type"}) {
         button(*adds, std::string("settings-knowledge-exclude-") + kind, shell_.t(std::string("settings.knowledge.exclude_") + kind),
                [this, kind = std::string(kind)] {
-                   if (blank(knowledge_exclusion_)) return;
+                   if (ui::blank16(knowledge_exclusion_)) return;
                    act("knowledge", "knowledge.exclusion.add", {{"kind", kind}, {"value", ui::to_utf8(knowledge_exclusion_)}}, [this](const json&) {
                        knowledge_exclusion_.clear();
                        load_knowledge();

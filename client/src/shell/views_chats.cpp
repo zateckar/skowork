@@ -22,8 +22,6 @@ using ui::TextStyle;
 
 namespace {
 
-bool blank(const std::u16string& s) { return s.find_first_not_of(u" \t\r\n") == std::u16string::npos; }
-
 Node* row_box(Node& parent, const std::string& id = {}) {
     auto* r = id.empty() ? parent.emplace<Node>() : parent.emplace<Node>(id);
     r->axis = ui::Axis::row;
@@ -83,9 +81,7 @@ private:
         return false;
     }
     std::u16string text() const {
-        const std::u16string t = field_->text();
-        const size_t a = t.find_first_not_of(u" \t\r\n"), b = t.find_last_not_of(u" \t\r\n");
-        return a == std::u16string::npos ? std::u16string() : t.substr(a, b - a + 1);
+        return ui::trim16(field_->text());
     }
     void query() {
         const std::u16string q = text();
@@ -295,7 +291,7 @@ void ChatsView::changed(const json& data) {
 
 void ChatsView::send() {
     const std::u16string text = drafts_[open_];
-    if (open_.empty() || blank(text)) return;
+    if (open_.empty() || ui::blank16(text)) return;
     const std::string id = open_;
     act("messaging.send", {{"chat", id}, {"text", ui::to_utf8(text)}}, [this, id](const json& r) {
         drafts_.erase(id);

@@ -1301,12 +1301,7 @@ void PagePane::ask_wipe() {
     ui::Dialog* dp = d.get();
     d->add_button("wipe-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
     std::weak_ptr<int> alive = alive_;
-    auto typed_ok = [field, word] {
-        std::u16string t = field->text();
-        while (!t.empty() && (t.back() == u' ' || t.back() == u'\t')) t.pop_back();
-        while (!t.empty() && (t.front() == u' ' || t.front() == u'\t')) t.erase(t.begin());
-        return t == word;
-    };
+    auto typed_ok = [field, word] { return ui::trim16(field->text()) == word; };
     ui::Button* confirm = nullptr;
     auto run = [this, alive, dp, err, typed_ok] {
         if (!typed_ok()) return;

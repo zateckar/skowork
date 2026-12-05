@@ -7,6 +7,7 @@
 
 #include "ui/bundles.h"
 #include "ui/layout.h"
+#include "ui/lifetime.h"
 #include "ui/list.h"
 #include "ui/markdown.h"
 #include "ui/strings.h"
@@ -29,6 +30,18 @@ TEST(Text16, InvalidBytesBecomeReplacement) {
     EXPECT_EQ(to_utf16("\xed\xa0\x80"), u"�");            // encoded surrogate
     EXPECT_EQ(to_utf16("\xe2\x82"), u"��");          // truncated
     EXPECT_EQ(to_utf8(std::u16string(1, char16_t(0xD800))), "\xef\xbf\xbd");
+}
+
+TEST(Text16, TrimAndBlankUseSpaceTabCrLf) {
+    EXPECT_EQ(trim16(u"  \t\r\nDELETE \r\n\t "), u"DELETE");
+    EXPECT_EQ(trim16(u"a b"), u"a b");  // inner whitespace stays
+    EXPECT_EQ(trim16(u" \t\r\n"), u"");
+    EXPECT_EQ(trim16(u""), u"");
+    EXPECT_EQ(trim16(u"\u00A0x\u00A0"), u"\u00A0x\u00A0");  // only space, tab, CR and LF are whitespace
+    EXPECT_TRUE(blank16(u""));
+    EXPECT_TRUE(blank16(u" \t\r\n "));
+    EXPECT_FALSE(blank16(u" x "));
+    EXPECT_FALSE(blank16(u"\u00A0"));
 }
 
 // --- Markdown -----------------------------------------------------------------------------------------------
