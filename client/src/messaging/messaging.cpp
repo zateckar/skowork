@@ -6,6 +6,7 @@
 #include "platform/crypto.h"
 #include "platform/log.h"
 
+
 #include <algorithm>
 #include <map>
 #include <set>
@@ -48,7 +49,11 @@ std::string MessagingService::state(const std::string& key, const std::string& f
 Status MessagingService::set_state(const std::string& key, const std::string& value) { return checked(state_.put(key, value), "state"); }
 
 Status MessagingService::checked(Status s, const char* what) {
-    if (s) return s;
+    if (s) {
+        const std::lock_guard lock(error_mx_);
+        storage_error_.clear();  // the cache takes writes again
+        return s;
+    }
     const std::string text = std::string(what) + ": " + s.error().message;
     log::warn(kLog, "a cache write failed: " + text);
     const std::lock_guard lock(error_mx_);
@@ -271,7 +276,12 @@ long long MessagingService::unread_total() {
 bool MessagingService::busy() { return state("busy", "0") == "1"; }
 
 json MessagingService::status() {
-    return {{"enabled", enabled()}, {"connected", connected()}, {"me", me()}, {"busy", busy()}, {"unread", enabled() ? unread_total() : 0}};
+    return {{"enabled", enabled()},
+            {"connected", connected()},
+            {"me", me()},
+            {"busy", busy()},
+            {"unread", enabled() ? unread_total() : 0},
+            {"storage_error", last_storage_error()}};
 }
 
 // ---- catch-up and the outbox ---------------------------------------------------------------------------------------
