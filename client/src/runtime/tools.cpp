@@ -1,6 +1,7 @@
 #include "runtime/tools.h"
 
 #include "base/strings.h"
+#include "platform/win.h"
 
 #include <windows.h>
 
@@ -57,15 +58,11 @@ Status RunControl::assign_process(void* process_handle) {
     {
         const std::lock_guard lock(mx_);
         if (!job_ && !cancelled_.load()) {
-            HANDLE job = ::CreateJobObjectW(nullptr, nullptr);
-            if (!job) return make_error("job", "cannot create the job object for the Run");
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            if (!::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info)) {
-                ::CloseHandle(job);
-                return make_error("job", "cannot configure the job object for the Run");
-            }
-            job_ = job;
+            auto job = make_job(info);
+            if (!job) return make_error("job", "cannot create the job object for the Run: " + job.error().message);
+            job_ = job->release();
         }
         if (job_ && !cancelled_.load()) {
             if (!::AssignProcessToJobObject(static_cast<HANDLE>(job_), static_cast<HANDLE>(process_handle)))
