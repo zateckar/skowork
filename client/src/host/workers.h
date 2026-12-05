@@ -49,11 +49,13 @@ public:
     WorkerHost& operator=(const WorkerHost&) = delete;
 
     // Runs one request in the role's worker, starting it when needed. Blocks; call from a pool thread.
-    // Errors: "resource_limit" when the worker exceeded its memory budget, "worker_failed", "worker_start".
+    // Errors: "resource_limit" when the worker exceeded its memory budget, "worker_failed", "worker_start", and
+    // "stopping" once stop_all has run (no worker is started after that).
     Result<json> call(WorkerRole role, const std::string& method, const json& params);
 
     [[nodiscard]] bool running(WorkerRole role);
     [[nodiscard]] unsigned long pid(WorkerRole role);
+    // Ends every worker; later calls fail with "stopping" instead of starting new ones.
     void stop_all();
 
 private:
@@ -64,6 +66,7 @@ private:
     std::mutex mx_;
     // A call holds its worker, so stop_all cannot free a worker a call is still using (improve-client-internals D2).
     std::map<WorkerRole, std::shared_ptr<Worker>> workers_;
+    bool stopped_ = false;  // under mx_; set by stop_all
     std::array<std::mutex, kWorkerRoleCount> role_mx_;  // one request at a time per role
 };
 

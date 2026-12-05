@@ -1,10 +1,12 @@
 #include "platform/crypto.h"
 
+#include "platform/log.h"
 #include "platform/win.h"
 
 #include <bcrypt.h>
 
 #include <climits>
+#include <cstdlib>
 #include <cstring>
 
 namespace wb {
@@ -143,8 +145,11 @@ Status verify_es256(const Jwt& jwt, const json& jwk) {
 
 bytes random_bytes(size_t n) {
     bytes out(n);
-    if (!BCRYPT_SUCCESS(::BCryptGenRandom(nullptr, out.data(), static_cast<ULONG>(n), BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
+    if (const NTSTATUS st = ::BCryptGenRandom(nullptr, out.data(), static_cast<ULONG>(n), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+        !BCRYPT_SUCCESS(st)) {
+        log::error("crypto", "BCryptGenRandom failed: " + hex_u64(static_cast<std::uint32_t>(st)));
         out.clear();
+    }
     return out;
 }
 
@@ -152,7 +157,12 @@ std::string random_urlsafe(size_t n_bytes) { return base64url_encode(random_byte
 
 std::uint64_t random_u64() {
     std::uint64_t v = 0;
-    (void)::BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&v), sizeof v, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    if (const NTSTATUS st = ::BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&v), sizeof v, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+        !BCRYPT_SUCCESS(st)) {
+        // There is no value to signal failure with, and a predictable one must not pass for random: stop the process.
+        log::error("crypto", "BCryptGenRandom failed: " + hex_u64(static_cast<std::uint32_t>(st)));
+        std::abort();
+    }
     return v;
 }
 

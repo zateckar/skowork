@@ -14,6 +14,7 @@
 #include <thread>
 
 #include "host/rpc.h"
+#include "platform/com.h"
 #include "shell/main_window.h"
 #include "shell/shell.h"
 #include "support/inbox_harness.h"
@@ -31,7 +32,7 @@ public:
     ShellThread(RpcRegistry& rpc, int width, std::function<long long()> now, bool show = false, bool async_rpc = false,
                 std::string lang = "en", bool high_contrast = false) {
         thread_ = std::thread([this, &rpc, width, now, show, async_rpc, lang, high_contrast] {
-            ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            const wb::com_init com(COINIT_APARTMENTTHREADED);
             // The app is per-monitor DPI aware (its manifest); this test process is not.
             ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             WNDCLASSW wc{};
@@ -102,7 +103,6 @@ public:
             main_.reset();
             link_.reset();
             ::DestroyWindow(runner_);
-            ::CoUninitialize();
         });
         std::unique_lock<std::mutex> l(m_);
         cv_.wait(l, [this] { return ready_; });

@@ -11,6 +11,7 @@
 #include <fstream>
 #include <set>
 #include "base/encoding.h"
+#include "platform/com.h"
 
 #include "shell/derive.h"
 #include "shell/format.h"
@@ -56,7 +57,7 @@ Shell::Shell(HostLink& host, const MainWindow::Options& options, std::function<v
                 if (alive.lock()) fn();
             });
         },
-        [this](uintptr_t id) { window_->cancel_timer(id); }, [] { return now_millis(); },
+        [this](uintptr_t id) { window_->cancel_timer(id); }, [] { return unix_millis_now(); },
         [this] { thread_->update_feed(); });
     window_->on_key = [this](const ui::KeyEvent& e) { return on_key(e); };
     window_->on_close_request = [this] {
@@ -130,7 +131,7 @@ Shell::~Shell() {
     }
 }
 
-long long Shell::now() const { return options_.now ? options_.now() : now_millis(); }
+long long Shell::now() const { return options_.now ? options_.now() : unix_millis_now(); }
 
 const ThreadEntry* Shell::entry(const std::string& id) const {
     for (const auto& e : entries_)
@@ -770,11 +771,10 @@ void Shell::load_image(const std::string& thread_id, const FileRef& file, std::f
         img->bytes.assign(bytes->begin(), bytes->end());
         // Decoding a large image takes tens of milliseconds: off the window's thread when the app gives a worker.
         auto decode = [img] {
-            const HRESULT co = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            const com_init com;
             auto bmp = ui::decode_image(img->bytes.data(), img->bytes.size(), 2048);
             if (bmp) img->bitmap = std::move(*bmp);
             else img->error = bmp.error().message;
-            if (SUCCEEDED(co)) ::CoUninitialize();
         };
         if (options_.background && options_.post) {
             options_.background([decode, finish, post = options_.post] {

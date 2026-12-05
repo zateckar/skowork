@@ -1,5 +1,6 @@
 #include "base/url.h"
 
+#include "base/encoding.h"
 #include "base/strings.h"
 
 #include <cctype>
@@ -82,7 +83,6 @@ std::optional<Url> parse_url(std::string_view s) {
 }
 
 std::string url_encode(std::string_view s) {
-    static constexpr char hex[] = "0123456789ABCDEF";
     std::string out;
     out.reserve(s.size() * 3);
     for (const char ch : s) {
@@ -91,26 +91,19 @@ std::string url_encode(std::string_view s) {
             out += static_cast<char>(c);
         } else {
             out += '%';
-            out += hex[c >> 4];
-            out += hex[c & 15];
+            out += hex_byte(c, true);
         }
     }
     return out;
 }
 
 std::string url_decode(std::string_view s) {
-    auto nibble = [](char c) -> int {
-        if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-        return -1;
-    };
     std::string out;
     out.reserve(s.size());
     for (size_t i = 0; i < s.size(); ++i) {
         if (s[i] == '%' && i + 2 < s.size()) {
-            const int hi = nibble(s[i + 1]);
-            const int lo = nibble(s[i + 2]);
+            const int hi = hex_digit(s[i + 1]);
+            const int lo = hex_digit(s[i + 2]);
             if (hi >= 0 && lo >= 0) {
                 out += static_cast<char>(hi * 16 + lo);
                 i += 2;

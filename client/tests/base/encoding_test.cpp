@@ -45,3 +45,12 @@ TEST(Encoding, Hex) {
     EXPECT_EQ(hex_u64(0x0123456789abcdefULL), "0123456789abcdef");
     EXPECT_EQ(hex_u64(0), "0000000000000000");
 }
+
+TEST(Encoding, HexDigitReadsEitherCaseAndRejectsTheRest) {
+    EXPECT_EQ(hex_digit('0'), 0);
+    EXPECT_EQ(hex_digit('9'), 9);
+    EXPECT_EQ(hex_digit('a'), 10);
+    EXPECT_EQ(hex_digit('F'), 15);
+    for (const char c : {'g', 'G', '/', ':', '@', '`', ' ', '\0', static_cast<char>(0xC3)}) EXPECT_EQ(hex_digit(c), -1) << static_cast<int>(c);
+    static_assert(hex_digit('b') == 11);
+}

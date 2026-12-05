@@ -177,6 +177,23 @@ Status Database::transaction(const std::function<Status()>& fn) {
     return result;
 }
 
+Status Database::read_transaction(const std::function<Status()>& fn) {
+    const std::lock_guard lock(mx_);
+    if (in_transaction()) return fn();
+    if (auto s = exec("BEGIN;"); !s) return s;
+    struct Rollback {
+        Database* db;
+        ~Rollback() {
+            if (db) (void)db->exec("ROLLBACK;");
+        }
+    } guard{this};
+    Status result = fn();
+    if (!result) return result;
+    if (auto c = exec("COMMIT;"); !c) return c;
+    guard.db = nullptr;
+    return result;
+}
+
 long long Database::last_insert_id() const { return sqlite3_last_insert_rowid(db_); }
 int Database::changes() const { return sqlite3_changes(db_); }
 bool Database::in_transaction() const { return db_ && sqlite3_get_autocommit(db_) == 0; }

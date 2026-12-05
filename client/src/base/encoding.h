@@ -29,6 +29,13 @@ inline std::string hex_encode(std::string_view s, bool upper = false) {
     return hex_encode(reinterpret_cast<const std::uint8_t*>(s.data()), s.size(), upper);
 }
 inline std::string hex_byte(std::uint8_t b, bool upper = false) { return hex_encode(&b, 1, upper); }
+// The value of one hex digit (either case), or -1 for any other character.
+constexpr int hex_digit(char c) noexcept {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
 // The 16 hex digits of v, most significant first.
 std::string hex_u64(std::uint64_t v);
 

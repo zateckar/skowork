@@ -52,13 +52,6 @@ constexpr long long kHourMs = 3'600'000;
 
 std::string new_id() { return "ag_" + hex_encode(random_bytes(8)); }
 
-long long local_day(long long ms, int tz) {
-    const long long local = ms + tz * 60'000LL;
-    return local >= 0 ? local / kDayMs : (local - kDayMs + 1) / kDayMs;
-}
-
-int weekday(long long day) { return static_cast<int>(((day + 3) % 7 + 7) % 7); }  // 0 = Monday
-
 std::string local_text(long long ms, int tz, bool with_time) {
     const std::string iso = iso8601_utc_ms(ms + tz * 60'000LL);
     return with_time ? iso.substr(0, 10) + " " + iso.substr(11, 5) : iso.substr(0, 10);
@@ -606,7 +599,7 @@ bool Service::is_preparation_run(const std::string& run_id) {
 }
 
 std::string Service::day_key(long long now) {
-    return std::to_string(local_day(now, env_.tz_offset_min ? env_.tz_offset_min(now) : 0));
+    return std::to_string(day_index(now, env_.tz_offset_min ? env_.tz_offset_min(now) : 0));
 }
 
 void Service::reminders(long long now) {
@@ -617,8 +610,8 @@ void Service::reminders(long long now) {
     for (auto it : store_.open_between(now, now + 4 * kDayMs)) {
         std::vector<std::pair<std::string, long long>> due_reminders;
         if (s.remind_day_before) {
-            long long day = local_day(it.due_at, tz) - 1;
-            while (weekday(day) >= 5) --day;  // the working day before
+            long long day = day_index(it.due_at, tz) - 1;
+            while (weekday_mon0(day) >= 5) --day;  // the working day before
             due_reminders.emplace_back("day_before", day * kDayMs + 9 * kHourMs - tz * 60'000LL);
         }
         if (s.remind_hour_before && it.has_time) due_reminders.emplace_back("hour_before", it.due_at - kHourMs);
@@ -651,9 +644,9 @@ void Service::auto_prepare(long long now) {
             return;  // one per tick
         }
         // One refresh, one working day before the due date, when a linked source changed (design D5).
-        long long day = local_day(it.due_at, tz) - 1;
-        while (weekday(day) >= 5) --day;
-        const bool refresh_day = local_day(now, tz) >= day;
+        long long day = day_index(it.due_at, tz) - 1;
+        while (weekday_mon0(day) >= 5) --day;
+        const bool refresh_day = day_index(now, tz) >= day;
         const bool source_changed =
             std::any_of(it.sources.begin(), it.sources.end(), [&](const ItemSource& s) { return s.at > it.prepared_at; });
         if (!it.refreshed && refresh_day && source_changed) {

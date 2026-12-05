@@ -333,10 +333,12 @@ struct App {
     std::atomic<bool> wipe_on_exit{false};
     std::atomic<int> pending_remote_removals{0};
     std::atomic<bool> quitting{false};
-    std::string last_status_dump;
+    std::string last_status_dump;  // main thread only
     unsigned ticks = 0;
 
     json status();
+    // Sends the status to an open window (main thread): always, or only when it differs from the last one sent.
+    void push_status(bool only_when_changed = false);
     void tick();
     void check_storage_quota();
     void handle_launch(const LaunchArgs& args);
@@ -371,6 +373,15 @@ struct App {
 };
 
 App* g_app = nullptr;
+
+void App::push_status(bool only_when_changed) {
+    if (!ui || !ui->is_open()) return;
+    json s = status();
+    std::string dump = s.dump();
+    if (only_when_changed && dump == last_status_dump) return;
+    last_status_dump = std::move(dump);
+    ui->emit("status", s);
+}
 
 json App::status() {
     json j;
@@ -523,14 +534,7 @@ void App::tick() {
     // The scheduler and the file watch run in the background, one pass at a time (design D5): a slow pass does not hold
     // the window, and the next pass starts only after it ended.
     if (sched && periodic) periodic->offer(calendar_offsets && ticks % 15 == 5);
-    if (ui && ui->is_open()) {
-        json s = status();
-        std::string dump = s.dump();
-        if (dump != last_status_dump) {
-            last_status_dump = std::move(dump);
-            ui->emit("status", s);
-        }
-    }
+    push_status(true);
     // Policy refresh at least every 6 hours (client/policy-enforcement Policy Retrieval And Refresh).
     if (policy && connected && ticks % 60 == 15 && policy->refresh_due()) refresh_policy("periodic");
     if (skill_sync && connected && ticks % 600 == 45 && system_clock().unix_seconds() - skills_synced_at.load() >= 24 * 3600)
@@ -1921,9 +1925,7 @@ void App::start_report() {
     };
     re.now = [] { return system_clock().unix_millis(); };
     re.local = [](long long ms) {
-        const std::time_t tt = static_cast<std::time_t>(ms / 1000);
-        std::tm lt{};
-        localtime_s(&lt, &tt);
+        const std::tm lt = local_tm(ms);
         return report::LocalTime{lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, lt.tm_wday, lt.tm_hour, lt.tm_min};
     };
     re.paused = [this] { return gate.paused(); };
@@ -3465,12 +3467,7 @@ void App::start_mcp() {
         return agent && agent->runtime().remove_tool(id);
     };
     me.on_status = [this] {
-        MainThread::post([this] {
-            if (!ui || !ui->is_open()) return;
-            json s = status();
-            last_status_dump = s.dump();
-            ui->emit("status", s);
-        });
+        MainThread::post([this] { push_status(); });
     };
     auto m = std::make_shared<mcp::McpManager>(std::move(me));
     {
@@ -3489,12 +3486,7 @@ void App::start_mcp() {
     };
     ce.remove_tool = [this](const std::string& id) { return agent && agent->runtime().remove_tool(id); };
     ce.on_status = [this] {
-        MainThread::post([this] {
-            if (!ui || !ui->is_open()) return;
-            json s = status();
-            last_status_dump = s.dump();
-            ui->emit("status", s);
-        });
+        MainThread::post([this] { push_status(); });
     };
     auto connector_m = std::make_shared<connectors::ConnectorManager>(std::move(ce));
     {

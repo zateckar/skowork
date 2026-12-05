@@ -1,23 +1,13 @@
 #include "report/collect.h"
 
 #include "base/strings.h"
+#include "base/time.h"
 
 #include <cstdio>
 #include <ctime>
 
 namespace wb::report {
 namespace {
-
-std::tm local_tm(long long ms) {
-    const std::time_t t = static_cast<std::time_t>(ms / 1000);
-    std::tm out{};
-#ifdef _WIN32
-    localtime_s(&out, &t);
-#else
-    localtime_r(&t, &out);
-#endif
-    return out;
-}
 
 long long ms_of(std::tm t) {
     t.tm_isdst = -1;
@@ -26,12 +16,7 @@ long long ms_of(std::tm t) {
 
 }  // namespace
 
-std::string local_minute(long long ms) {
-    const std::tm lt = local_tm(ms);
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%04d-%02d-%02d %02d:%02d", lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, lt.tm_hour, lt.tm_min);
-    return buf;
-}
+std::string local_minute(long long ms) { return local_minute_text(ms); }
 
 DayWindow day_window(long long now_ms, const Settings& settings) {
     DayWindow w;

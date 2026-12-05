@@ -4,6 +4,7 @@
 // dev/scripts/fetch-node-runtime.ps1) and skip without it.
 #include "apps/apps.h"
 #include "base/strings.h"
+#include "platform/socket.h"
 #include "sandbox/proxy.h"
 #include "sandbox/sandbox.h"
 #include "support/runtime_harness.h"
@@ -96,9 +97,9 @@ struct Rig {
 
 // A raw HTTP request to the loopback listener; the whole response (the server closes the connection).
 std::string http(int port, const std::string& request) {
-    WSADATA w;
-    ::WSAStartup(MAKEWORD(2, 2), &w);
-    SOCKET s = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (!ensure_winsock()) return {};
+    const unique_socket sock(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
+    const SOCKET s = sock.get();
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -109,8 +110,6 @@ std::string http(int port, const std::string& request) {
         char buf[8192];
         for (int n; (n = ::recv(s, buf, sizeof buf, 0)) > 0;) out.append(buf, static_cast<size_t>(n));
     }
-    ::closesocket(s);
-    ::WSACleanup();
     return out;
 }
 

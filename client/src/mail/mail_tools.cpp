@@ -4,9 +4,11 @@
 // Mail content is untrusted (provenance mail).
 #include "base/encoding.h"
 #include "base/strings.h"
+#include "base/time.h"
 #include "base/url.h"
 #include "mail/graph_parse.h"
 #include "mail/mail_service.h"
+#include "platform/crypto.h"
 #include "tools/text.h"
 
 #include <algorithm>
@@ -28,8 +30,7 @@ std::string iso(long long ms) { return iso8601_utc_ms(ms); }
 // The computer's local time with its offset ("2026-10-27T09:00:00+01:00"): the user's time zone for free slots.
 std::string local_iso(long long ms) {
     const std::time_t t = static_cast<std::time_t>(ms / 1000);
-    std::tm local{};
-    localtime_s(&local, &t);
+    const std::tm local = local_tm(ms);
     std::tm copy = local;
     const long long offset = static_cast<long long>(_mkgmtime(&copy)) - static_cast<long long>(t);
     char buf[40];
@@ -481,9 +482,7 @@ public:
             for (const auto& v : views)
                 if (i >= static_cast<long long>(v.size()) || v[static_cast<size_t>(i)] != '0') return false;
             if (working_hours) {
-                const std::time_t t = static_cast<std::time_t>((from + i * step) / 1000);
-                std::tm local{};
-                localtime_s(&local, &t);
+                const std::tm local = local_tm(from + i * step);
                 if (local.tm_wday == 0 || local.tm_wday == 6) return false;
                 const int minute = local.tm_hour * 60 + local.tm_min;
                 if (minute < 8 * 60 || minute + interval > 17 * 60) return false;
@@ -548,7 +547,7 @@ public:
         return ToolOutput::success(out.dump());
     }
 
-    static std::string random_hex_id() { return std::to_string(unix_millis_now()); }
+    static std::string random_hex_id() { return hex_u64(random_u64()); }
 
     ToolOutput respond(ToolContext& ctx, const json& a) {
         auto c = conn();

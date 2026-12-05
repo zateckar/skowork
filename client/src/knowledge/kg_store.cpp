@@ -2115,8 +2115,7 @@ Result<KnowledgeImpactPreview> KgStore::preview_evidence_snapshot(std::unordered
     {
         const std::lock_guard lock(db_->mutex());
         if (db_->user_version() < kKgEvidenceSchemaVersion) return make_error("schema", "Knowledge impact previews are not available yet.");
-        if (auto status = db_->exec("BEGIN"); !status) return status.error();
-        const auto read = [&]() -> Status {
+        const Status read = db_->read_transaction([&]() -> Status {
             const auto g = knowledge_generation();
             if (!g) return make_error("storage", "The knowledge generation is unavailable.");
             generation = *g;
@@ -2180,15 +2179,8 @@ Result<KnowledgeImpactPreview> KgStore::preview_evidence_snapshot(std::unordered
                 facts[support->second.first].supports[support->second.second].required_facts.push_back(sf.col_int(1));
             }
             return sf.status();
-        }();
-        if (!read) {
-            (void)db_->exec("ROLLBACK");
-            return read.error();
-        }
-        if (auto status = db_->exec("COMMIT"); !status) {
-            (void)db_->exec("ROLLBACK");
-            return status.error();
-        }
+        });
+        if (!read) return read.error();
     }
     auto impact = reconcile_impact(facts, evidence, removed);
     if (!impact) return make_error("invalid_graph", "The knowledge snapshot is incomplete or contains cyclic dependencies.");

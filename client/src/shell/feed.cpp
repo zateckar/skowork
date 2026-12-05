@@ -179,13 +179,13 @@ void stream_delta(std::map<std::string, std::string>& text, std::map<std::string
 void mark_reasoning(LiveText& live, const std::string& run_id, const std::string& at) {
     const auto r = live.reasoning.find(run_id);
     if (r != live.reasoning.end() && !r->second.empty()) return;
-    live.reasoning_since[run_id] = iso_millis(at).value_or(now_millis());
+    live.reasoning_since[run_id] = iso_millis(at).value_or(unix_millis_now());
 }
 
 // The first streamed output of a model call starts its live speed estimate (show-generation-speed design D2).
 void mark_output(LiveText& live, const std::string& run_id, long long last_seq, const std::string& at, const std::string& delta) {
     if (delta.empty() || live.output_since.contains(run_id)) return;
-    live.output_since[run_id] = iso_millis(at).value_or(now_millis());
+    live.output_since[run_id] = iso_millis(at).value_or(unix_millis_now());
     live.output_after[run_id] = last_seq;
 }
 
@@ -726,7 +726,7 @@ Apply apply_live_event(FeedSnapshot& snap, LiveText& live, const LiveRunEvent& e
         for (ActionItem& a : snap.actions)
             if (a.id == str(d, "id")) found = &a;
         if (found) {
-            found->resolved_at = ev.at.empty() ? iso_from_millis(now_millis()) : ev.at;
+            found->resolved_at = ev.at.empty() ? iso8601_utc_ms(unix_millis_now()) : ev.at;
             found->resolution = d.contains("resolution") ? d["resolution"] : json();
         }
         if (ev.run_id.empty()) return found ? Apply::ok : Apply::refetch;
@@ -881,33 +881,6 @@ std::vector<RailGroup> build_rail(const FeedSnapshot& snap, long long now_ms) {
         }
     }
     return groups;
-}
-
-long long now_millis() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
-
-std::string iso_from_millis(long long ms) {
-    long long days = ms / 86400000;
-    long long rem = ms % 86400000;
-    if (rem < 0) {
-        rem += 86400000;
-        --days;
-    }
-    // civil_from_days (Howard Hinnant)
-    days += 719468;
-    const long long era = (days >= 0 ? days : days - 146096) / 146097;
-    const long long doe = days - era * 146097;
-    const long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const long long mp = (5 * doy + 2) / 153;
-    const long long d = doy - (153 * mp + 2) / 5 + 1;
-    const long long m = mp < 10 ? mp + 3 : mp - 9;
-    const long long y = yoe + era * 400 + (m <= 2);
-    char buf[160];  // GCC bounds each long long field at 20 bytes; the timestamp itself is 24
-    std::snprintf(buf, sizeof buf, "%04lld-%02lld-%02lldT%02lld:%02lld:%02lld.%03lldZ", y, m, d, rem / 3600000,
-                  rem / 60000 % 60, rem / 1000 % 60, rem % 1000);
-    return buf;
 }
 
 }  // namespace wb::shell

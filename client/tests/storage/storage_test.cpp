@@ -14,6 +14,7 @@
 #include "storage/quota.h"
 #include "storage/withdrawal_outbox.h"
 #include "support/files.h"
+#include "support/temp_dir.h"
 
 #include <gtest/gtest.h>
 #include <sqlite3mc_amalgamation.h>
@@ -24,15 +25,12 @@
 #include <iostream>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <thread>
 
 using namespace wb;
 
 namespace {
-
-std::filesystem::path temp_root() {
-    return std::filesystem::path(local_appdata()) / L"skowork-test" / widen(random_urlsafe(6));
-}
 
 // kg.db as a client from before the evidence schema creates and migrates it.
 std::vector<Migration> pre_evidence_kg_migrations() {
@@ -48,18 +46,10 @@ void write_file(const std::filesystem::path& p, size_t n) {
     f << std::string(n, 'x');
 }
 
-struct TempRoot {
-    std::filesystem::path path = temp_root();
-    ~TempRoot() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
-};
-
 }  // namespace
 
 TEST(DataRoot, OwnerOnlyAclAndBinding) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto r = DataRoot::open(t.path);
     ASSERT_TRUE(r) << r.error().message;
     std::string detail;
@@ -71,7 +61,7 @@ TEST(DataRoot, OwnerOnlyAclAndBinding) {
 }
 
 TEST(WithdrawalOutbox, EncryptsIdentitiesAndRefusesToOverwriteCorruption) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     WithdrawalOutbox box(root->file("withdrawals.dpapi"));
@@ -102,7 +92,7 @@ TEST(WithdrawalOutbox, EncryptsIdentitiesAndRefusesToOverwriteCorruption) {
 }
 
 TEST(WithdrawalOutbox, ConcurrentWritersPreserveEveryRemoval) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     const auto file = root->file("withdrawals.dpapi");
@@ -174,7 +164,7 @@ TEST(WithdrawalOutbox, ChildProcessAppend) {
 }
 
 TEST(WithdrawalOutbox, SeparateProcessesPreserveEveryRemoval) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     const auto path = root->file("withdrawals.dpapi");
@@ -228,7 +218,7 @@ TEST(WithdrawalOutbox, SeparateProcessesPreserveEveryRemoval) {
 }
 
 TEST(WithdrawalOutbox, FailedReplacementPreservesPendingRemovals) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     const auto file = root->file("withdrawals.dpapi");
@@ -256,7 +246,7 @@ TEST(WithdrawalOutbox, FailedReplacementPreservesPendingRemovals) {
 }
 
 TEST(WithdrawalOutbox, InterruptedWipeCompletesBeforeReopeningTheProfile) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     std::ofstream(root->file("private-content.txt")) << "private content";
@@ -284,7 +274,7 @@ TEST(WithdrawalOutbox, InterruptedWipeCompletesBeforeReopeningTheProfile) {
 }
 
 TEST(WithdrawalOutbox, RetriesOnlyForTheBoundAccountAndKeepsConcurrentChanges) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     WithdrawalOutbox box(root->file("withdrawals.dpapi"));
@@ -334,7 +324,7 @@ TEST(WithdrawalOutbox, RetriesOnlyForTheBoundAccountAndKeepsConcurrentChanges) {
 }
 
 TEST(WithdrawalOutbox, DeleteAllStagesBoundRemovalsAndKeepsUnconfirmedOnes) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     WithdrawalOutbox box(root->file("withdrawals.dpapi"));
@@ -378,7 +368,7 @@ TEST(WithdrawalOutbox, DeleteAllStagesBoundRemovalsAndKeepsUnconfirmedOnes) {
 }
 
 TEST(DataRoot, RefusesARootBoundToAnotherUser) {
-    TempRoot t;
+    const wb::test::TempDir t;
     ASSERT_TRUE(DataRoot::open(t.path));
     std::ofstream(t.path / "binding.json", std::ios::trunc) << R"({"windows_sid":"S-1-5-21-1-2-3-1001"})";
     auto r = DataRoot::open(t.path);
@@ -392,7 +382,7 @@ TEST(DataRoot, PolicyRootMustBeInsideTheProfile) {
 }
 
 TEST(Database, EncryptedAtRestAndKeyBound) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -426,7 +416,7 @@ TEST(Database, EncryptedAtRestAndKeyBound) {
 // Downgrade gate (improve-proactive-durable-work 1.4): the key moves to kAppDbKey in one keys.bin write; a reader of
 // the legacy name gets a new key that cannot open the database, and the next adoption drops that stray key.
 TEST(KeyStoreGate, AdoptingMovesTheKeySoTheLegacyNameNoLongerOpensTheDatabase) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     db_key original{};
@@ -474,7 +464,7 @@ TEST(KeyStoreGate, AdoptingMovesTheKeySoTheLegacyNameNoLongerOpensTheDatabase) {
 }
 
 TEST(KeyStoreGate, AFreshProfileGetsOnlyTheGatedKey) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -487,7 +477,7 @@ TEST(KeyStoreGate, AFreshProfileGetsOnlyTheGatedKey) {
 }
 TEST(Database, LegacyAppMigrationOpensAndWritesANewerSchemaByDefault) {
     // Characterizes the legacy default; it is not evidence of a safe recovery migration.
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -516,7 +506,7 @@ TEST(Database, LegacyAppMigrationOpensAndWritesANewerSchemaByDefault) {
 }
 
 TEST(Database, FailedMigrationRestoresBackupAndOpensReadOnly) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -548,7 +538,7 @@ TEST(Database, FailedMigrationRestoresBackupAndOpensReadOnly) {
 }
 
 TEST(Database, MigrationsWithDuplicateOrNonPositiveVersionsAreRefused) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -571,7 +561,7 @@ TEST(Database, MigrationsWithDuplicateOrNonPositiveVersionsAreRefused) {
 }
 
 TEST(Database, BindFailuresAreRecordedAndStopTheStatement) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -594,7 +584,7 @@ TEST(Database, BindFailuresAreRecordedAndStopTheStatement) {
 }
 
 TEST(Database, InTransactionFollowsBeginAndSavepoints) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -614,8 +604,63 @@ TEST(Database, InTransactionFollowsBeginAndSavepoints) {
     EXPECT_FALSE((*db)->in_transaction());
 }
 
+TEST(Database, ReadTransactionReadsOneSnapshotAndAlwaysEnds) {
+    const wb::test::TempDir t;
+    auto root = DataRoot::open(t.path);
+    ASSERT_TRUE(root);
+    KeyStore keys(root->keys());
+    ASSERT_TRUE(keys.load());
+    auto key = keys.get_or_create("read.db");
+    ASSERT_TRUE(key);
+    auto db = Database::open(root->file("read.db"), *key);
+    ASSERT_TRUE(db);
+    auto other = Database::open(root->file("read.db"), *key);
+    ASSERT_TRUE(other);
+    ASSERT_TRUE((*db)->exec("CREATE TABLE n(v INTEGER); INSERT INTO n VALUES(1);"));
+    const auto count = [](Database& d) {
+        auto q = d.prepare("SELECT COUNT(*) FROM n");
+        return q.step() ? q.col_int(0) : -1;
+    };
+
+    // A write by another connection after the first read is not seen by the second read.
+    long long first = 0, second = 0;
+    EXPECT_TRUE((*db)->read_transaction([&]() -> Status {
+        EXPECT_TRUE((*db)->in_transaction());
+        first = count(**db);
+        EXPECT_TRUE((*other)->exec("INSERT INTO n VALUES(2);"));
+        second = count(**db);
+        return {};
+    }));
+    EXPECT_EQ(first, 1);
+    EXPECT_EQ(second, 1);
+    EXPECT_FALSE((*db)->in_transaction());
+    EXPECT_EQ(count(**db), 2);
+
+    // A failure or an exception ends the transaction and reaches the caller.
+    const Status failed = (*db)->read_transaction([&]() -> Status { return make_error("nope", "failed"); });
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, "nope");
+    EXPECT_FALSE((*db)->in_transaction());
+    EXPECT_THROW((void)(*db)->read_transaction([&]() -> Status { throw std::runtime_error("boom"); }), std::runtime_error);
+    EXPECT_FALSE((*db)->in_transaction());
+
+    // Inside a transaction it joins it: the outer write stays visible and the outer transaction stays open.
+    EXPECT_TRUE((*db)->transaction([&]() -> Status {
+        if (auto s = (*db)->exec("INSERT INTO n VALUES(3);"); !s) return s;
+        const Status inner = (*db)->read_transaction([&]() -> Status {
+            EXPECT_EQ(count(**db), 3);
+            return {};
+        });
+        EXPECT_TRUE(inner);
+        EXPECT_TRUE((*db)->in_transaction());
+        return inner;
+    }));
+    EXPECT_FALSE((*db)->in_transaction());
+    EXPECT_EQ(count(**db), 3);
+}
+
 TEST(Database, MigrationRefusesBlockedCheckpointWithoutOverwritingBackup) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -652,7 +697,7 @@ TEST(Database, MigrationRefusesBlockedCheckpointWithoutOverwritingBackup) {
 }
 
 TEST(Database, PrototypeEncryptedSnapshotWhileWriterReservationIsHeld) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -691,7 +736,7 @@ TEST(Database, PrototypeEncryptedSnapshotWhileWriterReservationIsHeld) {
 }
 
 TEST(Database, ConsistentKnowledgeMigrationSnapshotsAndRollsBackAllVersions) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -743,7 +788,7 @@ TEST(Database, ConsistentKnowledgeMigrationSnapshotsAndRollsBackAllVersions) {
 }
 
 TEST(Database, ConsistentKnowledgeMigrationCommitsLegacyWriterBarrierWithSchema) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -778,7 +823,7 @@ TEST(Database, ConsistentKnowledgeMigrationCommitsLegacyWriterBarrierWithSchema)
 }
 
 TEST(Database, EvidenceMigrationPreservesIndependentAndRequiredSupports) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -930,7 +975,7 @@ UPDATE knowledge_support_sets SET state='unsupported' WHERE id=200;
 // Task 7.6: a profile written by a client from before the evidence schema upgrades through the production open path,
 // and that older client then refuses the upgraded database instead of writing to it.
 TEST(Database, KnowledgeProfileUpgradesToEvidenceSchemaAndOlderClientRefusesIt) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -1011,7 +1056,7 @@ TEST(Database, KnowledgeProfileUpgradesToEvidenceSchemaAndOlderClientRefusesIt) 
 }
 
 TEST(Database, EvidenceMigrationFailureRollsBackSchemaAndWriterBarrier) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -1042,7 +1087,7 @@ TEST(Database, EvidenceMigrationFailureRollsBackSchemaAndWriterBarrier) {
 }
 
 TEST(Database, KnowledgeCategoryDecisionsSurviveSuggestionsAndMerges) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -1131,7 +1176,7 @@ UPDATE knowledge_support_sets SET state='unsupported' WHERE id=3;
 }
 
 TEST(Database, KnowledgeAnalysisBindsOnlyCurrentSupportedUtf8Excerpts) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -1199,7 +1244,7 @@ INSERT INTO knowledge_support_evidence(support_id,evidence_id) VALUES(1,1);
 
 // Task 8.5: one analysis's category suggestions and possible inconsistencies are saved together or not at all.
 TEST(Database, KnowledgeAnalysisBatchIsSavedWhollyOrNotAtAll) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -1302,7 +1347,7 @@ TEST(Database, KnowledgeAnalysisBatchIsSavedWhollyOrNotAtAll) {
 }
 
 TEST(Database, SourceRevisionKeepsUnchangedEvidenceAndIndependentSupport) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -1442,7 +1487,7 @@ TEST(Database, SourceRevisionKeepsUnchangedEvidenceAndIndependentSupport) {
 }
 
 TEST(Database, SourceRevisionRechecksOnlyFindingsWhoseExtractionInputsChanged) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -1550,7 +1595,7 @@ TEST(Database, SourceRevisionRechecksOnlyFindingsWhoseExtractionInputsChanged) {
 }
 
 TEST(Database, SourceRevisionInvalidatesDerivationsThroughRequiredFacts) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -1625,7 +1670,7 @@ TEST(Database, SourceRevisionInvalidatesDerivationsThroughRequiredFacts) {
 }
 
 TEST(Database, DerivationDepthAndRevisionHistoryAreBounded) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -1713,7 +1758,7 @@ TEST(Database, DerivationDepthAndRevisionHistoryAreBounded) {
 }
 
 TEST(Database, LargeSourceChangeWithdrawsInStepsAndRecoversIfInterrupted) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -1800,7 +1845,7 @@ TEST(Database, LargeSourceChangeWithdrawsInStepsAndRecoversIfInterrupted) {
 }
 
 TEST(Database, LargeSourceChangeIsStagedHiddenAndSwitched) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -1908,7 +1953,7 @@ TEST(Database, LargeSourceChangeIsStagedHiddenAndSwitched) {
 
 // Run explicitly as a local scale qualification; it builds a large encrypted scratch database.
 TEST(Database, DISABLED_KnowledgeCascadeScale) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -2098,7 +2143,7 @@ INSERT INTO knowledge_support_evidence(support_id,evidence_id) SELECT id,(id-1)/
 }
 
 TEST(Database, KnowledgeConflictDecisionRechecksEvidenceAndForgetsHistory) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -2167,7 +2212,7 @@ INSERT INTO knowledge_support_evidence(support_id,evidence_id) VALUES(1,1),(2,2)
 
 // improve-skowork-and-knowledge-control 7.4: the state filter separates current knowledge from history.
 TEST(Database, KnowledgeFactStateSeparatesCurrentKnowledgeFromHistory) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -2241,7 +2286,7 @@ INSERT INTO knowledge_support_facts(support_id,required_fact_id) VALUES(2,1);
 }
 
 TEST(Database, KnowledgeImpactSnapshotReportsIndependentAndRequiredSupport) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -2332,7 +2377,7 @@ WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<256)
 
 // Run explicitly as a local scale qualification; it builds a large encrypted scratch database.
 TEST(Database, DISABLED_KnowledgeImpactScale) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -2380,7 +2425,7 @@ WITH RECURSIVE n(x) AS (VALUES(100000) UNION ALL SELECT x-1 FROM n WHERE x>2)
 }
 
 TEST(Database, ForgetWaitsForMigrationWriterBeforeRemovingRecoveryCopy) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -2407,7 +2452,7 @@ TEST(Database, ForgetWaitsForMigrationWriterBeforeRemovingRecoveryCopy) {
 }
 
 TEST(Database, KnowledgeWriterRefusesNewerSchemaWithoutChangingData) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -2435,7 +2480,7 @@ TEST(Database, KnowledgeWriterRefusesNewerSchemaWithoutChangingData) {
 }
 
 TEST(Database, KnowledgeWriterBarrierRejectsLegacyConnectionOnCopiedEncryptedDatabase) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -2475,7 +2520,7 @@ TEST(Database, KnowledgeWriterBarrierRejectsLegacyConnectionOnCopiedEncryptedDat
 }
 
 TEST(Database, PrototypeKnowledgeSupportSetsOnCopiedEncryptedDatabase) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -2533,7 +2578,7 @@ TEST(Database, PrototypeKnowledgeSupportSetsOnCopiedEncryptedDatabase) {
 }
 
 TEST(AppStore, SettingsSecretsAndOutbox) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -2578,7 +2623,7 @@ TEST(Forget, RegisteredHandlersRun) {
 }
 
 TEST(DataRoot, DeleteEverythingReturnsToFirstRun) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     write_file(root->file("app.db"), 100);
@@ -2598,7 +2643,7 @@ TEST(DataRoot, DeleteEverythingReturnsToFirstRun) {
 }
 
 TEST(Quota, WarningAndIndexingPauseAtNinetyPercent) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     write_file(root->file("app.db"), 500 * 1024);
@@ -2622,7 +2667,7 @@ TEST(Quota, WarningAndIndexingPauseAtNinetyPercent) {
 }
 
 TEST(Quota, ChangedLimitIsUsedOnTheNextCheck) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     write_file(root->file("app.db"), 512 * 1024);
@@ -2638,7 +2683,7 @@ TEST(Quota, ChangedLimitIsUsedOnTheNextCheck) {
 }
 
 TEST(AgentSkillRecords, RecordsCreateUpdateRemoveAndHoldNoSkillText) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -2671,7 +2716,7 @@ TEST(AgentSkillRecords, RecordsCreateUpdateRemoveAndHoldNoSkillText) {
 }
 
 TEST(AgentSkillRecords, EditorDeletionRemovesTheRecordAndTheKeptVersion) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());
@@ -2700,7 +2745,7 @@ TEST(AgentSkillRecords, EditorDeletionRemovesTheRecordAndTheKeptVersion) {
 
 // One key/value state API for the services' state tables (triage_state, teams_state, ...).
 TEST(KvState, ReadsWritesCountsAndErases) {
-    TempRoot t;
+    const wb::test::TempDir t;
     auto root = DataRoot::open(t.path);
     ASSERT_TRUE(root);
     KeyStore keys(root->keys());

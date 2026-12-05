@@ -2,6 +2,7 @@
 
 #include "base/source_ref.h"
 #include "base/strings.h"
+#include "base/time.h"
 #include "platform/log.h"
 #include "storage/kv_state.h"
 #include "teams/indexeddb.h"
@@ -84,9 +85,7 @@ json schema(json props, std::vector<std::string> required = {}) {
 }
 
 std::string hhmm(long long ms) {
-    const std::time_t t = static_cast<std::time_t>(ms / 1000);
-    std::tm local{};
-    localtime_s(&local, &t);
+    const std::tm local = local_tm(ms);
     char buf[8];
     std::snprintf(buf, sizeof buf, "%02d:%02d", local.tm_hour, local.tm_min);
     return buf;
@@ -685,12 +684,7 @@ std::vector<std::string> TeamsService::conversation_ids() {
 // ---- knowledge (Teams Chat Source) ----
 
 std::string TeamsService::day_id(const std::string& conversation_id, long long at_ms) {
-    const std::time_t t = static_cast<std::time_t>(at_ms / 1000);
-    std::tm local{};
-    localtime_s(&local, &t);
-    char buf[16];
-    std::snprintf(buf, sizeof buf, "%04d-%02d-%02d", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
-    return teams_item_id(conversation_id, buf);
+    return teams_item_id(conversation_id, local_date_key(at_ms));
 }
 
 std::optional<json> TeamsService::knowledge_item(const std::string& id) {

@@ -1,5 +1,6 @@
 #include "ui/markdown.h"
 
+#include "base/encoding.h"
 #include "md4c.h"
 #include "ui/text16.h"
 
@@ -22,11 +23,9 @@ std::u16string entity(std::string_view s) {
         bool ok = true;
         for (size_t i = hex ? 3 : 2; i + 1 < s.size() && ok; ++i) {
             const char c = s[i];
-            uint32_t d = 0;
-            if (c >= '0' && c <= '9') d = static_cast<uint32_t>(c - '0');
-            else if (hex && c >= 'a' && c <= 'f') d = static_cast<uint32_t>(c - 'a' + 10);
-            else if (hex && c >= 'A' && c <= 'F') d = static_cast<uint32_t>(c - 'A' + 10);
-            else ok = false;
+            const int digit = hex ? hex_digit(c) : (c >= '0' && c <= '9' ? c - '0' : -1);
+            const uint32_t d = digit < 0 ? 0 : static_cast<uint32_t>(digit);
+            if (digit < 0) ok = false;
             cp = cp * (hex ? 16u : 10u) + d;
             if (cp > 0x10FFFF) ok = false;
         }

@@ -435,8 +435,8 @@ ModelResult<std::vector<RoleInfo>> ModelClient::refresh_roles(const RequestConte
         if (!resp.ok()) return resp.failure();
         if (!success(resp->status)) return failure_from_http(resp->status, resp->headers, resp->body);
         const auto body = parse_json(resp->body);
-        const json* data = body ? jobj(*body, "data") : nullptr;
-        if (!data || !data->is_array()) return malformed("model list");
+        const json* data = body ? jarr(*body, "data") : nullptr;
+        if (!data) return malformed("model list");
         std::vector<RoleInfo> roles;
         for (const auto& e : *data) {
             const auto role = parse_role(jstr(e, "id"));
@@ -497,13 +497,13 @@ ModelResult<EmbedResult> ModelClient::embed(const std::vector<std::string>& text
         });
         if (!r.ok()) return r.failure();
         const json& j = r.value();
-        const json* data = jobj(j, "data");
-        if (!data || !data->is_array() || data->size() != end - start) return malformed("embedding count");
+        const json* data = jarr(j, "data");
+        if (!data || data->size() != end - start) return malformed("embedding count");
         std::vector<std::vector<float>> vectors(end - start);
         for (const auto& item : *data) {
             const auto index = static_cast<size_t>(jint(item, "index", -1));
-            const json* emb = jobj(item, "embedding");
-            if (index >= vectors.size() || !emb || !emb->is_array() || !vectors[index].empty()) return malformed("embedding index");
+            const json* emb = jarr(item, "embedding");
+            if (index >= vectors.size() || !emb || !vectors[index].empty()) return malformed("embedding index");
             vectors[index].reserve(emb->size());
             for (const auto& x : *emb) vectors[index].push_back(x.is_number() ? x.get<float>() : 0.0F);
         }
@@ -547,8 +547,8 @@ ModelResult<std::vector<double>> ModelClient::rerank(const std::string& query, c
         return std::move(*parsed);
     });
     if (!r.ok()) return r.failure();
-    const json* results = jobj(r.value(), "results");
-    if (!results || !results->is_array()) return malformed("rerank results");
+    const json* results = jarr(r.value(), "results");
+    if (!results) return malformed("rerank results");
     std::vector<double> scores(passages.size(), 0.0);
     std::vector<bool> seen(passages.size(), false);
     for (const auto& item : *results) {
@@ -586,8 +586,8 @@ ModelResult<std::vector<std::vector<std::uint8_t>>> ModelClient::generate_images
     if (!success(resp->status)) return failure_from_http(resp->status, resp->headers, resp->body);
     auto parsed = parse_json(resp->body);
     if (!parsed) return malformed("image response is not JSON");
-    const json* data = jobj(*parsed, "data");
-    if (!data || !data->is_array() || data->empty()) return malformed("image data");
+    const json* data = jarr(*parsed, "data");
+    if (!data || data->empty()) return malformed("image data");
     std::vector<std::vector<std::uint8_t>> images;
     for (const auto& item : *data) {
         auto decoded = base64_decode(jstr(item, "b64_json"));

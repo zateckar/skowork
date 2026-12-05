@@ -3,6 +3,7 @@
 
 #include "base/source_ref.h"
 #include "base/strings.h"
+#include "base/time.h"
 #include "platform/crypto.h"
 #include "platform/log.h"
 #include "platform/win.h"
@@ -294,14 +295,7 @@ void KnowledgeService::notify() {
     if (env_.changed) env_.changed();
 }
 
-std::string KnowledgeService::today() const {
-    const std::time_t t = static_cast<std::time_t>(env_.clock->unix_seconds());
-    std::tm local{};
-    localtime_s(&local, &t);
-    char buf[16];
-    std::snprintf(buf, sizeof buf, "%04d-%02d-%02d", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
-    return buf;
-}
+std::string KnowledgeService::today() const { return local_date_key(env_.clock->unix_seconds() * 1000); }
 
 bool KnowledgeService::source_active(const std::string& kind) {
     const auto cfg = config();

@@ -1,5 +1,7 @@
 #include "telemetry/pattern.h"
 
+#include "base/encoding.h"
+
 #include <memory>
 
 namespace wb::telemetry {
@@ -22,13 +24,6 @@ Set class_set(char k) {
     }
     if (k == 'D' || k == 'W' || k == 'S') s.flip();
     return s;
-}
-
-int hex(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
 }
 
 bool is_alnum(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
@@ -173,7 +168,7 @@ private:
             c = 0;
             return true;
         case 'x': {
-            const int h = hex(peek()), l = hex(peek(1));
+            const int h = hex_digit(peek()), l = hex_digit(peek(1));
             if (h < 0 || l < 0) return fail("bad \\x escape");
             i_ += 2;
             c = static_cast<unsigned char>(h * 16 + l);

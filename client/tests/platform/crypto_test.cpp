@@ -7,6 +7,9 @@
 
 #include <gtest/gtest.h>
 
+#include <climits>
+#include <set>
+
 using namespace wb;
 
 TEST(Crypto, Sha256Vector) {
@@ -24,6 +27,27 @@ TEST(Crypto, RandomIsRandom) {
     EXPECT_EQ(random_bytes(32).size(), 32u);
     EXPECT_NE(random_urlsafe(32), random_urlsafe(32));
     EXPECT_EQ(random_urlsafe(32).size(), 43u);
+    EXPECT_NE(random_u64(), random_u64());
+}
+
+TEST(Crypto, RandomIntStaysInItsRangeAndCoversIt) {
+    std::set<int> seen;
+    for (int i = 0; i < 2000; ++i) {
+        const int v = random_int(-3, 3);
+        ASSERT_GE(v, -3);
+        ASSERT_LE(v, 3);
+        seen.insert(v);
+    }
+    EXPECT_EQ(seen.size(), 7u);  // each of 7 values is missed by 2000 draws with probability (6/7)^2000
+    EXPECT_EQ(random_int(5, 5), 5);
+    for (int i = 0; i < 100; ++i) {
+        const int wide = random_int(INT_MIN, INT_MAX);  // the whole int range: span 2^32 must not overflow
+        (void)wide;
+        const int top = random_int(INT_MAX - 1, INT_MAX);
+        EXPECT_TRUE(top == INT_MAX - 1 || top == INT_MAX);
+        const int bottom = random_int(INT_MIN, INT_MIN + 1);
+        EXPECT_TRUE(bottom == INT_MIN || bottom == INT_MIN + 1);
+    }
 }
 
 namespace {

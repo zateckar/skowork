@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <functional>
 #include <optional>
 #include <string>
@@ -42,5 +43,19 @@ long long unix_millis_now();
 std::optional<long long> parse_iso8601_ms(std::string_view text);
 // UTC date-time without a zone suffix and with 7 fraction digits, as Graph's dateTimeTimeZone wants.
 std::string iso8601_graph(long long unix_ms);
+
+// ---- Local dates ----
+// The computer's local calendar time of Unix milliseconds (localtime; milliseconds before 1970 round toward the past).
+std::tm local_tm(long long unix_ms);
+// "2026-10-30" and "2026-10-30 09:05" of calendar fields (month 1-12).
+std::string date_key(int year, int month, int day);
+std::string minute_text(int year, int month, int day, int hour, int minute);
+// The local date ("YYYY-MM-DD") and local date and minute ("YYYY-MM-DD hh:mm") of Unix milliseconds.
+std::string local_date_key(long long unix_ms);
+std::string local_minute_text(long long unix_ms);
+// The day number (days since 1970-01-01, rounded toward the past) of Unix milliseconds shifted by a fixed UTC offset.
+long long day_index(long long unix_ms, long long tz_offset_min);
+// The weekday of a day_index: 0 = Monday ... 6 = Sunday.
+int weekday_mon0(long long day);
 
 }  // namespace wb

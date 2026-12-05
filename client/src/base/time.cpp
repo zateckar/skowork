@@ -10,35 +10,52 @@ const Clock& system_clock() {
     return clock;
 }
 
-std::string iso8601_utc(sys_clock::time_point t) {
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(t.time_since_epoch()).count();
-    const std::time_t secs = static_cast<std::time_t>(ms / 1000);
-    std::tm tm{};
-#ifdef _WIN32
-    gmtime_s(&tm, &secs);
-#else
-    gmtime_r(&secs, &tm);
-#endif
-    char buf[80];  // GCC bounds the int fields at 78 bytes; the timestamp itself is 24
-    std::snprintf(buf, sizeof buf, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
-                  tm.tm_hour, tm.tm_min, tm.tm_sec, static_cast<int>(ms % 1000));
-    return buf;
+namespace {
+
+struct UtcParts {
+    long long year, month, day, hour, minute, second, millis;
+};
+
+// Splits Unix milliseconds into UTC calendar fields; days before 1970 and negative milliseconds round toward the past
+// (civil_from_days, Howard Hinnant).
+UtcParts utc_parts(long long unix_ms) {
+    long long days = unix_ms / 86'400'000;
+    long long rem = unix_ms % 86'400'000;
+    if (rem < 0) {
+        rem += 86'400'000;
+        --days;
+    }
+    days += 719468;
+    const long long era = (days >= 0 ? days : days - 146096) / 146097;
+    const long long doe = days - era * 146097;
+    const long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const long long mp = (5 * doy + 2) / 153;
+    const long long d = doy - (153 * mp + 2) / 5 + 1;
+    const long long m = mp < 10 ? mp + 3 : mp - 9;
+    return {yoe + era * 400 + (m <= 2 ? 1 : 0), m, d, rem / 3'600'000, rem / 60'000 % 60, rem / 1000 % 60, rem % 1000};
 }
 
-std::string iso8601_utc_ms(long long unix_ms) { return iso8601_utc(sys_clock::time_point(std::chrono::milliseconds(unix_ms))); }
+}  // namespace
+
+std::string iso8601_utc(sys_clock::time_point t) {
+    return iso8601_utc_ms(std::chrono::duration_cast<std::chrono::milliseconds>(t.time_since_epoch()).count());
+}
+
+std::string iso8601_utc_ms(long long unix_ms) {
+    const UtcParts p = utc_parts(unix_ms);
+    char buf[160];  // GCC bounds each long long field at 20 bytes; the timestamp itself is 24
+    std::snprintf(buf, sizeof buf, "%04lld-%02lld-%02lldT%02lld:%02lld:%02lld.%03lldZ", p.year, p.month, p.day, p.hour, p.minute,
+                  p.second, p.millis);
+    return buf;
+}
 
 std::string iso8601_utc_now() { return iso8601_utc(sys_clock::now()); }
 
 std::string compact_utc_stamp(long long unix_ms) {
-    const std::time_t secs = static_cast<std::time_t>(unix_ms / 1000);
-    std::tm tm{};
-#ifdef _WIN32
-    gmtime_s(&tm, &secs);
-#else
-    gmtime_r(&secs, &tm);
-#endif
-    char buf[32];
-    std::strftime(buf, sizeof buf, "%Y%m%d-%H%M%S", &tm);
+    const UtcParts p = utc_parts(unix_ms);
+    char buf[160];
+    std::snprintf(buf, sizeof buf, "%04lld%02lld%02lld-%02lld%02lld%02lld", p.year, p.month, p.day, p.hour, p.minute, p.second);
     return buf;
 }
 
@@ -115,6 +132,47 @@ std::optional<long long> parse_iso8601_ms(std::string_view s) {
     const long long days = days_from_civil(y, mo, d);
     return ((days * 86400 + h * 3600 + mi * 60 + sec) - offset_min * 60) * 1000 + ms;
 }
+
+std::tm local_tm(long long unix_ms) {
+    const auto t = static_cast<std::time_t>(unix_ms / 1000 - (unix_ms % 1000 < 0 ? 1 : 0));
+    std::tm out{};
+#ifdef _WIN32
+    localtime_s(&out, &t);
+#else
+    localtime_r(&t, &out);
+#endif
+    return out;
+}
+
+std::string date_key(int year, int month, int day) {
+    char buf[48];  // GCC bounds each int field at 11 bytes; the date itself is 10
+    std::snprintf(buf, sizeof buf, "%04d-%02d-%02d", year, month, day);
+    return buf;
+}
+
+std::string minute_text(int year, int month, int day, int hour, int minute) {
+    char buf[80];  // GCC bounds each int field at 11 bytes; the text itself is 16
+    std::snprintf(buf, sizeof buf, "%04d-%02d-%02d %02d:%02d", year, month, day, hour, minute);
+    return buf;
+}
+
+std::string local_date_key(long long unix_ms) {
+    const std::tm t = local_tm(unix_ms);
+    return date_key(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+}
+
+std::string local_minute_text(long long unix_ms) {
+    const std::tm t = local_tm(unix_ms);
+    return minute_text(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min);
+}
+
+long long day_index(long long unix_ms, long long tz_offset_min) {
+    constexpr long long kDayMs = 86'400'000;
+    const long long local = unix_ms + tz_offset_min * 60'000;
+    return local >= 0 ? local / kDayMs : (local - kDayMs + 1) / kDayMs;
+}
+
+int weekday_mon0(long long day) { return static_cast<int>(((day + 3) % 7 + 7) % 7); }  // 1970-01-01 was a Thursday
 
 std::string iso8601_graph(long long unix_ms) {
     const auto t = sys_clock::time_point(std::chrono::milliseconds(unix_ms));

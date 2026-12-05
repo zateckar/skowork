@@ -515,8 +515,8 @@ TEST(ShellModel, IsoTimestamps) {
     EXPECT_EQ(iso_millis("1970-01-01T00:00:00Z"), 0);
     EXPECT_EQ(iso_millis("1970-01-01T00:00:01.5Z"), 1500);
     EXPECT_EQ(iso_millis("2026-10-23T12:00:00+02:00"), iso_millis("2026-10-23T10:00:00Z"));
-    EXPECT_EQ(iso_from_millis(*iso_millis("2026-02-28T23:59:59.123Z")), "2026-02-28T23:59:59.123Z");
-    EXPECT_EQ(iso_from_millis(*iso_millis("2024-02-29T00:00:00Z")), "2024-02-29T00:00:00.000Z");
+    EXPECT_EQ(iso8601_utc_ms(*iso_millis("2026-02-28T23:59:59.123Z")), "2026-02-28T23:59:59.123Z");
+    EXPECT_EQ(iso8601_utc_ms(*iso_millis("2024-02-29T00:00:00Z")), "2024-02-29T00:00:00.000Z");
     EXPECT_FALSE(iso_millis(""));
     EXPECT_FALSE(iso_millis("2026-13-01T00:00:00Z"));
     EXPECT_FALSE(iso_millis("2026-10-23T10:00:00Zjunk"));
@@ -607,7 +607,7 @@ TEST(ShellInbox, OrderingAndLiveUpdates) {
 TEST(ShellInbox, DateGroupsInLocalTime) {
     // Thursday 23 October 2026, 15:00 local time.
     const long long now = local_millis(2026, 10, 23, 15);
-    auto at = [](int m, int d, int h, int mi) { return iso_from_millis(local_millis(2026, m, d, h, mi)); };
+    auto at = [](int m, int d, int h, int mi) { return iso8601_utc_ms(local_millis(2026, m, d, h, mi)); };
     EXPECT_EQ(date_group(false, at(10, 23, 0, 5), now), Group::today);
     EXPECT_EQ(date_group(false, at(10, 22, 23, 59), now), Group::yesterday);
     EXPECT_EQ(date_group(false, at(10, 20, 9, 0), now), Group::this_week);   // Tuesday
@@ -622,7 +622,7 @@ TEST(ShellInbox, DateGroupsInLocalTime) {
 
 TEST(ShellInbox, ListRowsWithPinnedAndCollapsedGroups) {
     const long long now = local_millis(2026, 10, 23, 15);
-    std::vector<ThreadEntry> entries = {entry("p", "2020-01-01T00:00:00Z"), entry("t", iso_from_millis(local_millis(2026, 10, 23, 9)))};
+    std::vector<ThreadEntry> entries = {entry("p", "2020-01-01T00:00:00Z"), entry("t", iso8601_utc_ms(local_millis(2026, 10, 23, 9)))};
     entries[0].pinned = true;
     V got;
     for (const auto& r : list_rows(entries, now, {}))
@@ -641,7 +641,7 @@ TEST(ShellInbox, ListRowsWithPinnedAndCollapsedGroups) {
 TEST(ShellInbox, TenThousandThreadsGroupQuickly) {
     const long long now = local_millis(2026, 10, 23, 15);
     std::vector<ThreadEntry> entries;
-    for (int i = 0; i < 10000; ++i) entries.push_back(entry("t" + std::to_string(i), iso_from_millis(now - i * 1000LL)));
+    for (int i = 0; i < 10000; ++i) entries.push_back(entry("t" + std::to_string(i), iso8601_utc_ms(now - i * 1000LL)));
     const auto started = std::chrono::steady_clock::now();
     const auto rows = list_rows(entries, now, {});
     EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::milliseconds(500));

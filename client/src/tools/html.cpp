@@ -1,5 +1,6 @@
 #include "tools/html.h"
 
+#include "base/encoding.h"
 #include "base/strings.h"
 
 #include <algorithm>
@@ -229,10 +230,7 @@ std::string decode_entities(std::string_view s) {
             size_t digits = 0;
             while (j < s.size() && digits < 8) {
                 const char c = s[j];
-                int d = -1;
-                if (c >= '0' && c <= '9') d = c - '0';
-                else if (hex && c >= 'a' && c <= 'f') d = c - 'a' + 10;
-                else if (hex && c >= 'A' && c <= 'F') d = c - 'A' + 10;
+                const int d = hex ? hex_digit(c) : (c >= '0' && c <= '9' ? c - '0' : -1);
                 if (d < 0) break;
                 v = v * (hex ? 16 : 10) + static_cast<std::uint32_t>(d);
                 ++j;
