@@ -122,8 +122,7 @@ SearchView::~SearchView() = default;
 
 void SearchView::reset() {
     ++generation_;
-    if (timer_) shell_.window().cancel_timer(timer_);
-    timer_ = 0;
+    timer_.cancel();
     field_->set_text(u"");
     status_->visible = false;
     results_->clear_children();
@@ -134,8 +133,7 @@ void SearchView::reset() {
 void SearchView::changed() {
     const std::string q = trimmed(field_->text());
     const uint64_t gen = ++generation_;
-    if (timer_) shell_.window().cancel_timer(timer_);
-    timer_ = 0;
+    timer_.cancel();
     if (q.empty()) {
         status_->visible = false;
         results_->clear_children();
@@ -143,11 +141,8 @@ void SearchView::changed() {
         invalidate();
         return;
     }
-    std::weak_ptr<int> alive = alive_;
-    timer_ = shell_.window().set_timer(kSearchDelayMs, [this, alive, q, gen] {
-        if (!alive.lock() || gen != generation_) return;
-        timer_ = 0;
-        query(q);
+    timer_.start(kSearchDelayMs, [this, q, gen] {
+        if (gen == generation_) query(q);
     });
 }
 

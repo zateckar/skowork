@@ -404,7 +404,7 @@ private:
     ui::TextField* field_ = nullptr;
     ui::Label* status_ = nullptr;
     ui::Node* results_ = nullptr;
-    UINT_PTR timer_ = 0;
+    ui::ScopedTimer timer_{shell_.window()};
     uint64_t generation_ = 0;
     ui::Lifetime alive_;
 };
@@ -516,7 +516,7 @@ private:
     size_t attaching_ = 0;
     std::optional<std::vector<Skill>> skill_list_;  // loaded when `/` is first typed
     size_t skill_index_ = 0;
-    UINT_PTR save_timer_ = 0;
+    ui::ScopedTimer save_timer_{shell_.window()};
     bool busy_ = false;
     bool recording_ = false;  // a Record meeting request is on its way
     std::string queued_sig_, bar_state_;  // what the queued list and the bar show
@@ -565,7 +565,7 @@ private:
     std::string progress_meeting_;      // the meeting progress_data_ belongs to
     json progress_data_ = nullptr;      // meetings.progress
     std::string progress_announced_;    // the stage last announced
-    UINT_PTR progress_timer_ = 0;
+    ui::ScopedTimer progress_timer_{shell_.window()};
     bool progress_busy_ = false;
     FeedView* feed_ = nullptr;
     std::unique_ptr<FeedView> kept_feed_;

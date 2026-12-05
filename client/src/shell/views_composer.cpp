@@ -156,13 +156,7 @@ void ComposerView::text_changed() {
 }
 
 void ComposerView::save_soon() {
-    if (save_timer_) shell_.window().cancel_timer(save_timer_);
-    std::weak_ptr<int> alive = alive_;
-    save_timer_ = shell_.window().set_timer(kSaveDelayMs, [this, alive] {
-        if (!alive.lock()) return;
-        save_timer_ = 0;
-        save_now();
-    });
+    save_timer_.start(kSaveDelayMs, [this] { save_now(); });
 }
 
 void ComposerView::save_now() {
@@ -354,8 +348,7 @@ void ComposerView::send(bool steer) {
     if (ui::blank16(text_) && files_.empty()) return;
     busy_ = true;
     rebuild_bar();
-    if (save_timer_) shell_.window().cancel_timer(save_timer_);
-    save_timer_ = 0;
+    save_timer_.cancel();
     dirty_ = false;  // the host takes the draft with the message
     const auto& snap = shell_.feed();
     const bool running = key_ != "new" && snap && snap->entry.id == key_ && running_run(*snap);

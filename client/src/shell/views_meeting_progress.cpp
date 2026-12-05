@@ -99,8 +99,7 @@ void ThreadPane::meetings_changed() {
 }
 
 void ThreadPane::load_progress() {
-    if (progress_timer_) shell_.window().cancel_timer(progress_timer_);
-    progress_timer_ = 0;
+    progress_timer_.cancel();
     std::weak_ptr<int> alive = alive_;
     const std::string id = progress_meeting_;
     shell_.call("meetings.progress", {{"id", id}}, [this, alive, id](Result<json> r) {
@@ -109,10 +108,8 @@ void ThreadPane::load_progress() {
         rebuild_progress();
         rebuild_meeting_facts();
         // Polled while it runs; the share done and the elapsed time change without an event.
-        if (r && running_stage(jstr(*r, "stage")) && !progress_timer_)
-            progress_timer_ = shell_.window().set_timer(kPollMs, [this, alive, id] {
-                if (!alive.lock()) return;
-                progress_timer_ = 0;
+        if (r && running_stage(jstr(*r, "stage")) && !progress_timer_.pending())
+            progress_timer_.start(kPollMs, [this, id] {
                 if (id == progress_meeting_) load_progress();
             });
     });
