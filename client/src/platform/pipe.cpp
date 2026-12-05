@@ -75,6 +75,8 @@ void PipeServer::accept_loop() {
             ::CloseHandle(pipe);
             return;
         }
+        // The next instance listens before this connection is served, so a client never finds no instance at all.
+        void* next = make_instance(false);
         const std::lock_guard lock(workers_mx_);
         workers_.emplace_back([this, pipe] {
             std::string req;
@@ -86,7 +88,7 @@ void PipeServer::accept_loop() {
             ::DisconnectNamedPipe(pipe);
             ::CloseHandle(pipe);
         });
-        pipe = nullptr;
+        pipe = next;
     }
 }
 
@@ -110,15 +112,22 @@ void PipeServer::stop() {
 }
 
 Result<std::string> pipe_call(const std::wstring& name, const std::string& request, unsigned timeout_ms) {
-    // All instances may be busy for a moment; another client can also take the instance WaitNamedPipe reported.
-    const ULONGLONG deadline = ::GetTickCount64() + timeout_ms;
+    // All instances may be busy for a moment; another client can also take the instance WaitNamedPipe reported. A
+    // server between two instances is briefly not found: that is retried for a short while, a missing server is not.
+    const ULONGLONG start = ::GetTickCount64();
+    const ULONGLONG deadline = start + timeout_ms;
     unique_file h;
     for (;;) {
         h.reset(::CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr));
         if (h) break;
         const DWORD err = ::GetLastError();
         const ULONGLONG now = ::GetTickCount64();
-        if (err != ERROR_PIPE_BUSY || now >= deadline) return make_error("connect", error_text(err));
+        if (now >= deadline) return make_error("connect", error_text(err));
+        if (err == ERROR_FILE_NOT_FOUND && now - start < 250) {
+            ::Sleep(5);
+            continue;
+        }
+        if (err != ERROR_PIPE_BUSY) return make_error("connect", error_text(err));
         ::WaitNamedPipeW(name.c_str(), static_cast<DWORD>(std::min<ULONGLONG>(deadline - now, 1000)));
     }
     if (!pipe_write_frame(h.get(), request)) return make_error("io", "write failed");
