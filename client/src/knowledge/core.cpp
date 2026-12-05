@@ -632,7 +632,7 @@ std::optional<Extraction> parse_extraction(std::string_view text, int chunk_coun
     if (!j || !j->is_object()) return std::nullopt;
     Extraction out;
     std::map<std::string, size_t> by_name;  // folded name -> index
-    if (const json* es = jobj(*j, "entities"); es && es->is_array()) {
+    if (const json* es = jarr(*j, "entities")) {
         for (const auto& e : *es) {
             if (out.entities.size() >= 100) break;
             const std::string name = bounded(decode_text(jstr(e, "name")), 200);
@@ -640,7 +640,7 @@ std::optional<Extraction> parse_extraction(std::string_view text, int chunk_coun
             if (name.empty() || std::find(entity_types().begin(), entity_types().end(), type) == entity_types().end()) continue;
             ExtractedEntity x{name, type, to_lower(bounded(decode_text(jstr(e, "email")), 200)), {}};
             if (x.email.find('@') == std::string::npos || x.email.find(' ') != std::string::npos) x.email.clear();
-            if (const json* cs = jobj(e, "chunks"); cs && cs->is_array())
+            if (const json* cs = jarr(e, "chunks"))
                 for (const auto& c : *cs)
                     if (c.is_number_integer() && c.get<long long>() >= 0 && c.get<long long>() < chunk_count &&
                         x.chunks.size() < 64)
@@ -658,7 +658,7 @@ std::optional<Extraction> parse_extraction(std::string_view text, int chunk_coun
             out.entities.push_back(std::move(x));
         }
     }
-    if (const json* rs = jobj(*j, "relations"); rs && rs->is_array()) {
+    if (const json* rs = jarr(*j, "relations")) {
         for (const auto& r : *rs) {
             if (out.relations.size() >= 200) break;
             ExtractedRelation x;
@@ -721,8 +721,8 @@ std::optional<std::vector<RelationScore>> parse_relation_scores(std::string_view
     auto j = parse_json(body.substr(open, close - open + 1));
     if (!j || !j->is_object()) return std::nullopt;
     std::vector<RelationScore> out;
-    const json* list = jobj(*j, "ratings");
-    if (!list || !list->is_array()) return out;
+    const json* list = jarr(*j, "ratings");
+    if (!list) return out;
     for (const auto& r : *list) {
         if (!r.is_object()) continue;
         const long long i = jint(r, "i", -1);
@@ -996,8 +996,8 @@ std::optional<std::vector<std::vector<int>>> parse_entity_groups(std::string_vie
     auto j = parse_json(body.substr(open, close - open + 1));
     if (!j || !j->is_object()) return std::nullopt;
     std::vector<std::vector<int>> out;
-    const json* list = jobj(*j, "groups");
-    if (!list || !list->is_array()) return out;
+    const json* list = jarr(*j, "groups");
+    if (!list) return out;
     std::vector<bool> used(static_cast<size_t>(std::max(count, 0)), false);
     for (const auto& g : *list) {
         if (!g.is_array()) continue;

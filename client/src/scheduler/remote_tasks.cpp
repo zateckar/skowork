@@ -203,7 +203,8 @@ void RemoteTasks::ask(const Row& r) {
     }
     std::string prompt = jstr(r.payload, "prompt");
     if (prompt.size() > kQuestionPromptChars) prompt = utf8_truncate(prompt, kQuestionPromptChars) + "...";
-    const size_t files = jobj(r.payload, "attachments") && jobj(r.payload, "attachments")->is_array() ? jobj(r.payload, "attachments")->size() : 0;
+    const json* attachments = jarr(r.payload, "attachments");
+    const size_t files = attachments ? attachments->size() : 0;
     std::string question = r.issuer_name + " sent you a Remote task. Run it?\n\n" + prompt;
     if (files > 0) question += "\n\n(" + std::to_string(files) + (files == 1 ? " attached file)" : " attached files)");
     auto action = env_.raise(*thread, question, {kAcceptChoice, kAlwaysAcceptChoice, kDeclineChoice});
@@ -254,7 +255,7 @@ void RemoteTasks::accepted(const Row& r) {
     // The prompt and the attachments are untrusted content from the issuer (client/policy-enforcement).
     std::string text = jstr(r.payload, "prompt");
     std::vector<std::string> refused;
-    if (const json* atts = jobj(r.payload, "attachments"); atts && atts->is_array() && !atts->empty()) {
+    if (const json* atts = jarr(r.payload, "attachments"); atts && !atts->empty()) {
         std::string list;
         for (const auto& a : *atts) {
             const std::string name = jstr(a, "name");

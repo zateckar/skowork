@@ -17,12 +17,6 @@ namespace {
 
 skills::SkillSource source_of(const json& p) { return {jstr(p, "frontmatter"), jstr(p, "body")}; }
 
-std::vector<std::string> strings_of(const json& p, const char* key) {
-    std::vector<std::string> out;
-    for (const auto& x : jstrings(p, key))
-        if (auto t = trim(x); !t.empty()) out.push_back(std::move(t));
-    return out;
-}
 
 json replacement_json(const skills::Replacement& r) { return {{"kind", r.kind}, {"original", r.original}, {"parameter", r.parameter}}; }
 
@@ -211,7 +205,7 @@ void SkillAuthoring::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
     rpc.add("skills.save", ex, [this](const json& p) { return save(jstr(p, "original"), source_of(p)); });
     rpc.add("skills.delete", ex, [this](const json& p) { return remove(jstr(p, "name")); });
     rpc.add("skills.restore", ex, [this](const json& p) { return restore(jstr(p, "name")); });
-    rpc.add("skills.files.add", ex, [this](const json& p) { return add_files(jstr(p, "name"), jstr(p, "folder"), strings_of(p, "paths")); });
+    rpc.add("skills.files.add", ex, [this](const json& p) { return add_files(jstr(p, "name"), jstr(p, "folder"), jstrings_trimmed(p, "paths")); });
     rpc.add("skills.files.remove", ex, [this](const json& p) { return remove_file(jstr(p, "name"), jstr(p, "path")); });
     rpc.add("skills.draft", ex, [this](const json& p) { return draft(jstr(p, "thread_id")); });
     rpc.add("skills.keep", ex, [](const json& p) -> Result<json> {
@@ -226,7 +220,7 @@ void SkillAuthoring::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
                     {"groups", env_.groups ? env_.groups() : std::vector<std::string>{}}};
     });
     rpc.add("skills.publish", ex, [this](const json& p) {
-        return publish(jstr(p, "name"), jstr(p, "scope"), strings_of(p, "users"), strings_of(p, "groups"));
+        return publish(jstr(p, "name"), jstr(p, "scope"), jstrings_trimmed(p, "users"), jstrings_trimmed(p, "groups"));
     });
     rpc.add("skills.published", ex, [this](const json&) { return published(); });
     rpc.add("skills.withdraw", ex, [this](const json& p) { return withdraw(jstr(p, "name"), jstr(p, "version")); });

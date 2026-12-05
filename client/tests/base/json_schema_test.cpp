@@ -90,3 +90,46 @@ TEST(Json, IntegersOutOfRangeFallBack) {
     EXPECT_EQ(jint(j, "f", -1), -1);
     EXPECT_FALSE(json_int(j["c"]));
 }
+
+TEST(Json, NumbersAreReadAsDoubles) {
+    const json j = *parse_json(R"({"a": 1.5, "b": 2, "c": "3", "d": null, "e": true})");
+    EXPECT_DOUBLE_EQ(jnum(j, "a"), 1.5);
+    EXPECT_DOUBLE_EQ(jnum(j, "b"), 2.0);
+    EXPECT_DOUBLE_EQ(jnum(j, "c", -1), -1);  // a string is no number
+    EXPECT_DOUBLE_EQ(jnum(j, "d", -1), -1);
+    EXPECT_DOUBLE_EQ(jnum(j, "e", -1), -1);
+    EXPECT_DOUBLE_EQ(jnum(j, "missing", -1), -1);
+    EXPECT_DOUBLE_EQ(jnum(json::array({1}), "a", -1), -1);  // not an object
+}
+
+TEST(Json, ArraysAreFoundOnlyWhenTheyAreArrays) {
+    const json j = *parse_json(R"({"a": [1, 2], "o": {"x": 1}, "s": "[]", "n": null})");
+    ASSERT_NE(jarr(j, "a"), nullptr);
+    EXPECT_EQ(jarr(j, "a")->size(), 2u);
+    EXPECT_EQ(jarr(j, "o"), nullptr);
+    EXPECT_EQ(jarr(j, "s"), nullptr);
+    EXPECT_EQ(jarr(j, "n"), nullptr);
+    EXPECT_EQ(jarr(j, "missing"), nullptr);
+    EXPECT_EQ(jarr(json("text"), "a"), nullptr);
+}
+
+TEST(Json, StringListsKeepTheStringsInOrder) {
+    const json j = *parse_json(R"({"a": ["x", 1, " y ", null, "", ["z"], "w"], "o": {"k": "v"}, "s": "x"})");
+    EXPECT_EQ(json_strings(j["a"]), (std::vector<std::string>{"x", " y ", "", "w"}));
+    EXPECT_TRUE(json_strings(j["o"]).empty());  // an object's values are not a list
+    EXPECT_TRUE(json_strings(j["s"]).empty());
+    EXPECT_EQ(jstrings(j, "a"), (std::vector<std::string>{"x", " y ", "", "w"}));
+    EXPECT_TRUE(jstrings(j, "o").empty());
+    EXPECT_TRUE(jstrings(j, "s").empty());
+    EXPECT_TRUE(jstrings(j, "missing").empty());
+    EXPECT_TRUE(jstrings(json::array({"x"}), "a").empty());  // not an object
+}
+
+TEST(Json, TrimmedStringListsDropBlankEntries) {
+    const json j = *parse_json(R"({"a": ["x", "  ", 1, " y\t", "", "\n z \n"], "o": {"k": "v"}})");
+    EXPECT_EQ(jstrings_trimmed(j, "a"), (std::vector<std::string>{"x", "y", "z"}));
+    EXPECT_EQ(json_strings_trimmed(j["a"]), (std::vector<std::string>{"x", "y", "z"}));
+    EXPECT_TRUE(jstrings_trimmed(j, "o").empty());
+    EXPECT_TRUE(jstrings_trimmed(j, "missing").empty());
+    EXPECT_TRUE(json_strings_trimmed(json("x")).empty());
+}

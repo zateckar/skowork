@@ -2,6 +2,8 @@
 // Untrusted input is parsed with parse_json(), which never throws.
 #pragma once
 
+#include "base/strings.h"
+
 #include <nlohmann/json.hpp>
 
 #include <climits>
@@ -92,6 +94,20 @@ inline std::vector<std::string> json_strings(const json& v) {
 inline std::vector<std::string> jstrings(const json& j, const char* key) {
     const json* a = jarr(j, key);
     return a ? json_strings(*a) : std::vector<std::string>{};
+}
+
+// The string elements of an array, trimmed (wb::trim), in order; strings that trim to nothing are skipped too.
+inline std::vector<std::string> json_strings_trimmed(const json& v) {
+    std::vector<std::string> out;
+    for (const auto& x : json_strings(v))
+        if (auto t = trim(x); !t.empty()) out.push_back(std::move(t));
+    return out;
+}
+
+// The trimmed, non-empty string elements of the array under key (see json_strings_trimmed).
+inline std::vector<std::string> jstrings_trimmed(const json& j, const char* key) {
+    const json* a = jarr(j, key);
+    return a ? json_strings_trimmed(*a) : std::vector<std::string>{};
 }
 
 }  // namespace wb

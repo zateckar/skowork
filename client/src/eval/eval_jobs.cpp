@@ -17,9 +17,7 @@ Result<ExportRequest> export_request_from_json(const json& params) {
     if (!from || !to) return make_error("invalid_params", "from and to are ISO dates, for example 2026-09-01.");
     r.from_ms = *from;
     r.to_ms = *to;
-    if (const json* s = jobj(params, "sources"); s && s->is_array())
-        for (const auto& x : *s)
-            if (x.is_string()) r.sources.insert(x.get<std::string>());
+    for (auto& s : jstrings(params, "sources")) r.sources.insert(std::move(s));
     r.audio = jbool(params, "audio");
     if (Status st = check_request(r); !st) return st.error();
     return r;

@@ -74,8 +74,8 @@ Result<SpeechManifest> parse_speech_manifest(std::string_view text) {
     SpeechManifest m;
     m.version = jstr(j, "version");
     if (!speech_version_ok(m.version)) return make_error("speech_package", "the package version is invalid");
-    const json* files = jobj(j, "files");
-    if (!files || !files->is_array() || files->empty() || files->size() > 64)
+    const json* files = jarr(j, "files");
+    if (!files || files->empty() || files->size() > 64)
         return make_error("speech_package", "the manifest lists no usable files");
     std::set<std::string> seen;
     for (const auto& f : *files) {

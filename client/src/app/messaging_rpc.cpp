@@ -4,11 +4,10 @@ namespace wb {
 
 namespace {
 
+// The non-empty strings of the array under key (names are passed on as they are, not trimmed).
 std::vector<std::string> names(const json& p, const char* key) {
-    std::vector<std::string> out;
-    if (const json* a = jobj(p, key); a && a->is_array())
-        for (const auto& x : *a)
-            if (x.is_string() && !x.get<std::string>().empty()) out.push_back(x.get<std::string>());
+    auto out = jstrings(p, key);
+    std::erase_if(out, [](const std::string& s) { return s.empty(); });
     return out;
 }
 

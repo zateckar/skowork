@@ -49,8 +49,8 @@ const json kCategory = {{"type", "string"},
 // The highest passage number a stored knowledge.search result body gives; 0 when it has none.
 int highest_number(const std::string& body) {
     const json j = json::parse(body, nullptr, false);
-    const json* results = j.is_object() ? jobj(j, "results") : nullptr;
-    if (!results || !results->is_array()) return 0;
+    const json* results = jarr(j, "results");
+    if (!results) return 0;
     int high = 0;
     for (const json& r : *results)
         if (r.is_object()) high = std::max(high, static_cast<int>(jint(r, "n")));
@@ -112,9 +112,7 @@ public:
         SearchOptions o;
         o.category = f->category;
         o.limit = static_cast<int>(std::clamp<long long>(jint(a, "limit", 8), 1, 20));
-        if (const json* s = jobj(a, "sources"); s && s->is_array())
-            for (const auto& x : *s)
-                if (x.is_string()) o.sources.push_back(x.get<std::string>());
+        o.sources = jstrings(a, "sources");
         o.run_id = ctx.run_id;
         o.thread_id = ctx.thread_id;
         o.team = true;

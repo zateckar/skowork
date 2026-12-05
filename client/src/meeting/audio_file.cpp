@@ -154,8 +154,8 @@ Result<json> stt_request(const std::string& method, const json& params) {
         if (!probe) return probe.error();
         return json{{"ready", true}};
     }
-    const json* paths = jobj(params, "tracks");
-    if (!paths || !paths->is_array() || paths->empty()) return make_error("invalid_params", "tracks is a list of files");
+    const json* paths = jarr(params, "tracks");
+    if (!paths || paths->empty()) return make_error("invalid_params", "tracks is a list of files");
     std::unique_ptr<SpeechEngine> engine;
 #ifdef SKOWORK_DEV_ENDPOINTS
     // Development builds keep the deterministic test engine unless a request or SKOWORK_STT_ENGINE asks for sherpa-onnx.
@@ -203,7 +203,7 @@ Result<json> stt_request(const std::string& method, const json& params) {
         parts.push_back({to_string(t->header.kind), t->header.start_ms, std::move(t->pcm), t->header.sample_rate});
     }
     std::vector<TrackAudio> tracks = join_parts(std::move(parts));
-    if (const json* v = jobj(params, "vocabulary"); v && v->is_array()) {
+    if (const json* v = jarr(params, "vocabulary")) {
         std::vector<std::string> terms;
         for (const auto& t : *v)
             if (t.is_string() && terms.size() < 400) terms.push_back(t.get<std::string>());
