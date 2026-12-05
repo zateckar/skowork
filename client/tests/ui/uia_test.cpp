@@ -108,6 +108,44 @@ private:
     std::unique_ptr<Window> window_;
 };
 
+}  // namespace
+
+// ScopedTimer: a one-shot timer that start() replaces and that its owner's end cancels.
+TEST(UiScopedTimer, FiresOnceReplacesAndCancels) {
+    UiThread t([](Window&) {});
+    std::atomic<int> fired{0}, replaced{0};
+    std::unique_ptr<ScopedTimer> timer;
+    t.run([&] {
+        timer = std::make_unique<ScopedTimer>(t.window());
+        EXPECT_FALSE(timer->pending());
+        timer->start(30, [&] { ++replaced; });
+        timer->start(30, [&] { ++fired; });  // replaces the run still pending
+        EXPECT_TRUE(timer->pending());
+    });
+    for (int i = 0; i < 250 && fired == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));  // a one-shot timer does not fire again
+    bool pending = true;
+    t.run([&] { pending = timer->pending(); });
+    EXPECT_EQ(fired, 1);
+    EXPECT_EQ(replaced, 0);
+    EXPECT_FALSE(pending);
+
+    // Cancelled by cancel(), and by the owner going.
+    std::atomic<int> late{0};
+    t.run([&] {
+        timer->start(30, [&] { ++late; });
+        timer->cancel();
+        EXPECT_FALSE(timer->pending());
+        timer->start(30, [&] { ++late; });
+        timer.reset();
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    t.run([] {});  // the window thread handled what was due
+    EXPECT_EQ(late, 0);
+}
+
+namespace {
+
 std::wstring take(BSTR b) {
     std::wstring s = b ? std::wstring(b, ::SysStringLen(b)) : std::wstring();
     ::SysFreeString(b);
