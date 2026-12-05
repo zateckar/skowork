@@ -1,6 +1,7 @@
 #include "shell/shell.h"
 
 #include "base/source_ref.h"
+#include "base/strings.h"
 
 #include <shobjidl.h>
 
@@ -1098,9 +1099,7 @@ void ask_text(Shell& s, const std::string& id, const std::u16string& title, cons
     field->set_text(initial);
     ui::Dialog* dp = d.get();
     auto commit = [dp, field, save] {
-        std::string text = ui::to_utf8(field->text());
-        const auto b = text.find_first_not_of(" \t");
-        text = b == std::string::npos ? std::string() : text.substr(b, text.find_last_not_of(" \t") - b + 1);
+        const std::string text = wb::trim(ui::to_utf8(field->text()), " \t");
         if (text.empty()) return;
         dp->close();
         save(text);

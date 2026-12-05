@@ -1,5 +1,6 @@
 // Full-Text Search (client/work-inbox): titles and messages of all Threads, archived ones included. The view takes
 // the Thread list's place; opening a hit opens its Thread scrolled to the matching message (FeedView::jump).
+#include "base/strings.h"
 #include "shell/format.h"
 #include "shell/shell.h"
 #include "ui/richtext.h"
@@ -73,9 +74,7 @@ private:
 };
 
 std::string trimmed(const std::u16string& s) {
-    std::string t = ui::to_utf8(s);
-    const auto b = t.find_first_not_of(" \t\r\n");
-    return b == std::string::npos ? std::string() : t.substr(b, t.find_last_not_of(" \t\r\n") - b + 1);
+    return wb::trim(ui::to_utf8(s), " \t\r\n");
 }
 
 }  // namespace

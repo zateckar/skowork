@@ -1,5 +1,7 @@
 #include "shell/format.h"
 
+#include "base/strings.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -206,9 +208,7 @@ std::string short_commit(const std::string& commit, size_t length) {
 
 std::string display_user(const json& user) {
     if (user.is_string()) {
-        std::string s = user.get<std::string>();
-        const auto b = s.find_first_not_of(" \t");
-        return b == std::string::npos ? std::string{} : s.substr(b, s.find_last_not_of(" \t") - b + 1);
+        return wb::trim(user.get<std::string>(), " \t");
     }
     if (!user.is_object()) return {};
     std::string name = jstr(user, "display_name", jstr(user, "name"));
