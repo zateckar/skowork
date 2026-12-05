@@ -113,8 +113,8 @@ Result<ServerInfo> parse_initialize(const json& result) {
 Result<std::vector<ToolInfo>> parse_tools_page(const json& result, std::string& next_cursor) {
     next_cursor.clear();
     if (!result.is_object()) return make_error("protocol", "tools/list returned no object");
-    const auto tools = result.find("tools");
-    if (tools == result.end() || !tools->is_array()) return make_error("protocol", "tools/list returned no tools array");
+    const json* tools = jarr(result, "tools");
+    if (!tools) return make_error("protocol", "tools/list returned no tools array");
     std::vector<ToolInfo> out;
     for (const auto& t : *tools) {
         if (!t.is_object()) continue;
@@ -155,7 +155,7 @@ CallText call_result_text(const json& result) {
     }
     c.is_error = jbool(result, "isError");
     bool any_text = false;
-    if (const json* content = jobj(result, "content"); content && content->is_array()) {
+    if (const json* content = jarr(result, "content")) {
         for (const auto& b : *content) {
             const std::string type = jstr(b, "type");
             if (type == "text") {
@@ -262,19 +262,6 @@ bool safe_relative_path(std::string_view p) {
     return true;
 }
 
-namespace {
-
-std::vector<std::string> string_list(const json& j, const char* key) {
-    std::vector<std::string> out;
-    const json* a = jobj(j, key);
-    if (!a || !a->is_array()) return out;
-    for (const auto& v : *a)
-        if (v.is_string()) out.push_back(v.get<std::string>());
-    return out;
-}
-
-}  // namespace
-
 Result<ServerEntry> parse_entry(const json& j) {
     if (!j.is_object()) return make_error("invalid_entry", "not an object");
     ServerEntry e;
@@ -283,8 +270,8 @@ Result<ServerEntry> parse_entry(const json& j) {
     e.name = jstr(j, "name", e.id);
     e.kind = jstr(j, "kind");
     e.spec_version = jstr(j, "spec_version", kDefaultProtocolVersion);
-    e.include_tools = string_list(j, "include_tools");
-    e.exclude_tools = string_list(j, "exclude_tools");
+    e.include_tools = jstrings(j, "include_tools");
+    e.exclude_tools = jstrings(j, "exclude_tools");
     if (const json* r = jobj(j, "risk"); r && r->is_object()) e.risk = *r;
     if (e.kind == "remote") {
         e.url = jstr(j, "url");
@@ -297,7 +284,7 @@ Result<ServerEntry> parse_entry(const json& j) {
                 return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
             }))
             return make_error("invalid_entry", e.id + ": a local server needs the package's SHA-256 (64 lower-case hex digits)");
-        e.args = string_list(j, "args");
+        e.args = jstrings(j, "args");
         if (e.args.empty() || !safe_relative_path(e.args.front()))
             return make_error("invalid_entry", e.id + ": args[0] must be a relative path inside the package");
         if (const json* env = jobj(j, "env"); env && env->is_object())

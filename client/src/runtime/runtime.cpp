@@ -190,9 +190,7 @@ ToolDef make_ask_user(bool surfaces_enabled) {
     t.run = [surfaces_enabled](ToolContext&, const json& args) {
         QuestionRequest q;
         q.prompt = jstr(args, "question");
-        if (const json* c = jobj(args, "choices"); c && c->is_array())
-            for (const auto& item : *c)
-                if (item.is_string()) q.choices.push_back(item.get<std::string>());
+        for (auto& item : jstrings(args, "choices")) q.choices.push_back(std::move(item));
         // The model's choices are suggestions; the user may always answer in their own words (Ask User Tool).
         // Only tools and client features raise Questions with fixed choices (Client-Raised Questions).
         q.free_text = true;
@@ -229,8 +227,8 @@ ToolDef make_update_plan() {
     t.core = true;
     t.own_data = true;  // no effect outside the Run
     t.run = [](ToolContext&, const json& args) {
-        const json* steps = jobj(args, "steps");
-        if (!steps || !steps->is_array() || steps->empty()) return ToolOutput::failure("The plan needs 1 to 20 steps.");
+        const json* steps = jarr(args, "steps");
+        if (!steps || steps->empty()) return ToolOutput::failure("The plan needs 1 to 20 steps.");
         if (steps->size() > 20) return ToolOutput::failure("The plan has more than 20 steps; at most 20 are allowed.");
         static const std::set<std::string> kStatus = {"pending", "running", "done", "failed", "skipped"};
         int running = 0, done = 0;
@@ -462,8 +460,8 @@ private:
 
     // Lazy Tool Loading: tools stay loaded for the Thread, in the order they were first loaded.
     void apply_tool_event(const StoredEvent& e) {
-        const json* t = jobj(e.payload, "tools");
-        if (!t || !t->is_array()) return;
+        const json* t = jarr(e.payload, "tools");
+        if (!t) return;
         for (const auto& id : *t) {
             if (!id.is_string()) continue;
             if (e.kind == "tools_loaded") mark_loaded(id.get<std::string>());
@@ -518,9 +516,7 @@ private:
             } else if (e.kind == "subagent_spec") {
                 // A subagent's tool set is fixed when it starts (design D5).
                 std::set<std::string> allowed;
-                if (const json* t = jobj(e.payload, "tools"); t && t->is_array())
-                    for (const auto& id : *t)
-                        if (id.is_string()) allowed.insert(id.get<std::string>());
+                for (auto& id : jstrings(e.payload, "tools")) allowed.insert(std::move(id));
                 for (const auto& id : allowed) mark_loaded(id);
                 allowed_ = std::move(allowed);
                 child_instructions_ = jstr(e.payload, "instructions");
@@ -1130,7 +1126,7 @@ private:
                     s.batch.reset();
                     s.calls.clear();
                     answered.clear();
-                    if (const json* c = jobj(e.payload, "tool_calls"); c && c->is_array() && !c->empty()) {
+                    if (const json* c = jarr(e.payload, "tool_calls"); c && !c->empty()) {
                         Batch b;
                         b.msg_seq = e.seq;
                         b.calls = *c;
@@ -1407,7 +1403,7 @@ private:
         const Risk dr = declared_risk(*def);
         std::string rationale;
         if (needs_rationale(*def, dr)) {
-            rationale = trim(args.contains("rationale") && args["rationale"].is_string() ? args["rationale"].get<std::string>() : "");
+            rationale = trim(jstr(args, "rationale"));
             if (rationale.empty()) {
                 add_result(cid, tool, false, "A rationale is required: add a `rationale` argument that says why this call is needed.");
                 return true;
@@ -1961,7 +1957,7 @@ private:
                 return;
             }
             std::set<std::string> requested;
-            if (const json* t = jobj(w.info.args, "tools"); t && t->is_array()) {
+            if (const json* t = jarr(w.info.args, "tools")) {
                 for (const auto& id : *t)
                     if (id.is_string()) requested.insert(id.get<std::string>());
             } else {
@@ -2151,12 +2147,10 @@ private:
         a.manifest.risk = jstr(j, "risk", "read");
         a.manifest.network = jstr(j, "network", "proxy");
         a.folder = jstr(j, "folder");
-        if (const json* rules = jobj(j, "interrupt_on"); rules && rules->is_array())
+        if (const json* rules = jarr(j, "interrupt_on"))
             for (const auto& r : *rules) {
                 skills::InterruptRule rule{jstr(r, "tool"), {}};
-                if (const json* res = jobj(r, "resolutions"); res && res->is_array())
-                    for (const auto& x : *res)
-                        if (x.is_string()) rule.resolutions.push_back(x.get<std::string>());
+                rule.resolutions = jstrings(r, "resolutions");
                 if (!rule.tool.empty()) a.manifest.interrupt_on.push_back(std::move(rule));
             }
         return a;
@@ -2807,7 +2801,7 @@ Result<std::string> AgentRuntime::retry_run(const std::string& thread_id) {
                 batch = nullptr;
                 started.clear();
                 answered.clear();
-                if (const json* c = jobj(e.payload, "tool_calls"); c && c->is_array() && !c->empty()) batch = *c;
+                if (const json* c = jarr(e.payload, "tool_calls"); c && !c->empty()) batch = *c;
             } else if (e.kind == "tool_call" || e.kind == "interrupt") {
                 started.insert(jstr(e.payload, "call_id"));
             } else if (e.kind == "tool_result") {
@@ -3133,7 +3127,7 @@ Status AgentRuntime::resolve_approval(const std::string& action_id, const Approv
     }
     }
     // A Skill's interrupt_on rule may accept only some resolutions (client/skills Skill Interrupt Rules).
-    if (const json* allowed = jobj(action->payload, "resolutions"); allowed && allowed->is_array()) {
+    if (const json* allowed = jarr(action->payload, "resolutions")) {
         const std::string kind = jstr(resolution, "kind");
         if (std::find(allowed->begin(), allowed->end(), json(kind)) == allowed->end())
             return make_error("resolution_not_allowed", "the Skill " + jstr(action->payload, "skill") + " does not accept " + kind +
@@ -3208,9 +3202,7 @@ Status AgentRuntime::answer_question(const std::string& action_id, const std::st
     if (action->kind != "question") return make_error("wrong_kind", "the Action item is not a Question");
     if (!action->open()) return make_error("already_resolved", "the Action item was already resolved");
     std::vector<std::string> choices;
-    if (const json* c = jobj(action->payload, "choices"); c && c->is_array())
-        for (const auto& item : *c)
-            if (item.is_string()) choices.push_back(item.get<std::string>());
+    for (auto& item : jstrings(action->payload, "choices")) choices.push_back(std::move(item));
     const bool free_text = jbool(action->payload, "free_text");
     const bool is_choice = std::find(choices.begin(), choices.end(), answer) != choices.end();
     if (!choices.empty() && !is_choice && !free_text) return make_error("invalid_answer", "the answer must be one of the choices");
