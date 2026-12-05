@@ -80,6 +80,9 @@ public:
     Statement prepare(std::string_view sql);
     // Runs fn inside BEGIN IMMEDIATE ... COMMIT; rolls back when fn fails (client/local-storage Crash-Safe Writes).
     Status transaction(const std::function<Status()>& fn);
+    // Runs fn inside a deferred BEGIN ... COMMIT so its reads see one consistent snapshot; rolls back when fn fails or
+    // throws. Inside an open transaction fn simply runs, as part of it.
+    Status read_transaction(const std::function<Status()>& fn);
     [[nodiscard]] long long last_insert_id() const;
     [[nodiscard]] int changes() const;
     // True inside an open transaction (BEGIN or a savepoint), i.e. when SQLite is not in autocommit mode.
