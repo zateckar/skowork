@@ -378,7 +378,7 @@ void ThreadPane::build_recovery(Node& banner) {
     // Calls whose outcome is unknown, and those still waiting for the user's answer.
     std::vector<std::string> unknown_tools;
     int unanswered = 0;
-    if (const json* u = jobj(r, "unknown"); u && u->is_array())
+    if (const json* u = jarr(r, "unknown"))
         for (const auto& op : *u) {
             unknown_tools.push_back(jstr(op, "tool"));
             if (jstr(op, "resolution").empty()) ++unanswered;
@@ -530,7 +530,7 @@ void RailPane::load(const std::string& run_id) {
         t.loaded = true;
         if (!r) {
             t.error = ui::to_utf16(r.error().message);
-        } else if (const json* evs = r->contains("events") ? &(*r)["events"] : nullptr; evs && evs->is_array()) {
+        } else if (const json* evs = jarr(*r, "events")) {
             for (const json& e : *evs) {
                 if (jstr(e, "kind") != "message") continue;
                 const json* p = jobj(e, "payload");

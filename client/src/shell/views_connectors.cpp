@@ -35,8 +35,8 @@ void PagePane::load_connectors() {
 }
 
 void PagePane::build_api_connectors(Node& c) {
-    const json* list = connectors_.is_object() ? jobj(connectors_, "connectors") : nullptr;
-    if (!list || !list->is_array()) {
+    const json* list = jarr(connectors_, "connectors");
+    if (!list) {
         loading_or_error(c, "connectors");
         return;
     }
@@ -50,7 +50,7 @@ void PagePane::build_api_connectors(Node& c) {
 
     // The bundle's view of each connector: usable tools and the reason none is usable. Missing until the bundle arrives.
     const json& status = shell_.status();
-    const json* bundle = status.is_object() && status.contains("api_connectors") && status["api_connectors"].is_array() ? &status["api_connectors"] : nullptr;
+    const json* bundle = jarr(status, "api_connectors");
 
     c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.connectors.api.heading"), TextStyle::body_strong)->role = ui::Role::heading;
     auto* items = c.emplace<Node>("settings-api-connectors");

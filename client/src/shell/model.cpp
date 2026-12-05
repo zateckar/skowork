@@ -66,7 +66,7 @@ RunInfo run_from(const json& j) {
     r.created_at = s(j, "created_at");
     r.started_at = s(j, "started_at");
     r.ended_at = s(j, "ended_at");
-    if (const json* ev = jobj(j, "events"); ev && ev->is_array())
+    if (const json* ev = jarr(j, "events"))
         for (const json& e : *ev) {
             StoredEvent se;
             se.seq = jint(e, "seq");
@@ -96,13 +96,13 @@ ActionItem action_from(const json& j) {
 FeedSnapshot snapshot_from(const json& j) {
     FeedSnapshot f;
     if (const json* e = jobj(j, "entry")) f.entry = entry_from(*e);
-    if (const json* a = jobj(j, "runs"); a && a->is_array())
+    if (const json* a = jarr(j, "runs"))
         for (const json& r : *a) f.runs.push_back(run_from(r));
-    if (const json* a = jobj(j, "subagents"); a && a->is_array())
+    if (const json* a = jarr(j, "subagents"))
         for (const json& r : *a) f.subagents.push_back(run_from(r));
-    if (const json* a = jobj(j, "actions"); a && a->is_array())
+    if (const json* a = jarr(j, "actions"))
         for (const json& x : *a) f.actions.push_back(action_from(x));
-    if (const json* a = jobj(j, "queued"); a && a->is_array())
+    if (const json* a = jarr(j, "queued"))
         for (const json& q : *a) f.queued.push_back({jint(q, "id"), s(q, "text"), s(q, "mode"), s(q, "created_at")});
     return f;
 }

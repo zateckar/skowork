@@ -145,7 +145,7 @@ void ThreadPane::rebuild_progress() {
         const std::string reason = jstr(p, "reason");
         text = shell_.t("thread.meeting.waiting." + (reason.empty() ? std::string("queued") : reason));
     } else if (stage == "transcribing") {
-        const double done = p.contains("done") && p["done"].is_number() ? p["done"].get<double>() : 0;
+        const double done = jnum(p, "done");
         const std::u16string percent = ui::to_utf16(std::to_string(static_cast<int>(std::floor(done * 100))));
         if (p.contains("left_ms") && p["left_ms"].is_number()) {
             const long long left = std::max(1LL, (jint(p, "left_ms") + 59'999) / 60'000);  // whole minutes, at least one

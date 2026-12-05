@@ -16,8 +16,8 @@ std::string auth_state(const json& s) { return jstr(sub(s, "auth"), "state"); }
 
 McpHealth mcp_health(const json& status) {
     McpHealth h;
-    const json* list = jobj(status, "mcp");
-    if (!list || !list->is_array()) return h;
+    const json* list = jarr(status, "mcp");
+    if (!list) return h;
     size_t bad = 0;
     for (const json& s : *list) {
         ++h.total;

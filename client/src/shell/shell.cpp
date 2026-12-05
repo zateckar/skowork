@@ -405,7 +405,7 @@ void Shell::load_folders(std::function<void()> then) {
     call("folders.list", json::object(), [this, then](Result<json> r) {
         if (!r) return;
         folders_.clear();
-        if (const json* a = jobj(*r, "folders"); a && a->is_array())
+        if (const json* a = jarr(*r, "folders"))
             for (const json& f : *a) folders_.push_back({jstr(f, "id"), jstr(f, "name")});
         refresh_nav();
         if (then) then();
@@ -421,7 +421,7 @@ void Shell::reload_list() {
         list_loading_ = false;
         std::vector<ThreadEntry> list;
         if (r) {
-            if (const json* a = jobj(*r, "entries"); a && a->is_array())
+            if (const json* a = jarr(*r, "entries"))
                 for (const json& e : *a) list.push_back(entry_from(e));
             next_cursor_ = jstr(*r, "next_cursor");
             if (const json* c = jobj(*r, "counts")) counts_ = counts_from(*c);
@@ -440,7 +440,7 @@ void Shell::load_more() {
         list_loading_ = false;
         if (!r) return;
         std::vector<ThreadEntry> list = entries_;
-        if (const json* a = jobj(*r, "entries"); a && a->is_array())
+        if (const json* a = jarr(*r, "entries"))
             for (const json& e : *a) {
                 ThreadEntry te = entry_from(e);
                 if (std::none_of(list.begin(), list.end(), [&](const ThreadEntry& x) { return x.id == te.id; }))

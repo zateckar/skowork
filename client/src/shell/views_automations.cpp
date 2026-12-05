@@ -84,8 +84,8 @@ void PagePane::automations_changed() {
 
 void PagePane::build_automations(Node& c) {
     text(c, shell_.t("settings.automations.body"), Paint::text_secondary);
-    const json* list = automations_.is_object() ? jobj(automations_, "triggers") : nullptr;
-    if (!list || !list->is_array()) {
+    const json* list = jarr(automations_, "triggers");
+    if (!list) {
         if (!errors_.contains("automations")) text(c, shell_.t("common.loading"), Paint::text_secondary);
     } else if (list->empty()) {
         text(c, shell_.t("settings.automations.empty"), Paint::text_secondary, "settings-automations-empty");
@@ -243,8 +243,8 @@ void PagePane::build_automation() {
     error_line(*c, "automation");
 
     Node* h = card("automation-history", shell_.t("automation.history_title"));
-    const json* hist = jobj(t, "history");
-    if (!hist || !hist->is_array() || hist->empty()) {
+    const json* hist = jarr(t, "history");
+    if (!hist || hist->empty()) {
         text(*h, shell_.t("automation.history_empty"), Paint::text_secondary, "automation-history-empty");
         return;
     }
@@ -266,7 +266,7 @@ void PagePane::build_automation() {
             item->emplace<ui::Label>(shell_.ui(), shell_.t("automation.duration", {{"seconds", u16(std::to_string((jint(o, "duration_ms") + 500) / 1000))}}),
                                      TextStyle::caption, Paint::text_secondary, true)
                 ->role = ui::Role::none;
-        if (const json* attempts = jobj(o, "attempts"); attempts && attempts->is_array())
+        if (const json* attempts = jarr(o, "attempts"))
             for (const json& a : *attempts) {
                 const std::u16string n = u16(std::to_string(jint(a, "n")));
                 const std::string outcome = jstr(a, "outcome", "running");
@@ -436,7 +436,7 @@ void AutomationEditor::load() {
     std::weak_ptr<int> alive = alive_;
     shell_.call("automations.list", json::object(), [this, alive](Result<json> r) {
         if (!alive.lock() || !r) return;
-        if (const json* k = jobj(*r, "kinds"); k && k->is_array()) {
+        if (const json* k = jarr(*r, "kinds")) {
             kinds_.clear();
             for (const auto& x : *k)
                 if (x.is_string()) kinds_.push_back(x.get<std::string>());

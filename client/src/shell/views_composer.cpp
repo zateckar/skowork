@@ -126,7 +126,7 @@ ComposerView::ComposerView(Shell& shell, std::string thread_key)
         if (!text_.empty() || !files_.empty()) return;  // the user started before the draft arrived
         text_ = ui::to_utf16(jstr(*r, "text"));
         field_->set_text(text_);
-        if (const json* a = jobj(*r, "attachments"); a && a->is_array())
+        if (const json* a = jarr(*r, "attachments"))
             for (const json& x : *a) files_.push_back({jstr(x, "id"), jstr(x, "name"), jint(x, "size")});
         rebuild_attachments();
         rebuild_skills();
@@ -229,7 +229,7 @@ void ComposerView::rebuild_skills() {
         shell_.call("skills.list", json::object(), [this, alive](Result<json> r) {
             if (!alive.lock() || !r) return;
             skill_list_->clear();
-            if (const json* a = jobj(*r, "skills"); a && a->is_array())
+            if (const json* a = jarr(*r, "skills"))
                 for (const json& s : *a) skill_list_->push_back({jstr(s, "name"), jstr(s, "description")});
             rebuild_skills();
             relayout();
@@ -410,7 +410,7 @@ void ComposerView::record_meeting(bool choose, const ui::Rect& anchor) {
         if (!choose && !fallback.empty()) return start_recording(fallback);
         // Several applications play audio, or none: the user picks; nothing is recorded until then.
         auto menu = std::make_unique<ui::Menu>("record-meeting-menu", shell_.t("composer.record_meeting_sources"));
-        if (const json* src = jobj(*r, "sources"); src && src->is_array())
+        if (const json* src = jarr(*r, "sources"))
             for (const json& s : *src) {
                 const std::string source = jstr(s, "source");
                 const std::u16string label = source == "system" ? shell_.t("settings.meetings.source_system")

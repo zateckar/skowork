@@ -100,7 +100,7 @@ void fold_event(std::vector<FeedItem>& items, std::map<std::string, size_t>& too
             ToolResult r{jbool(p, "ok"), str(p, "content"), {}, {}, {}, str(p, "outcome") == "unknown"};
             if (r.ok) r.citations = citations_of(items[t->second].tool, r.content);
             r.publish_route = publish_route_of(items[t->second].tool, items[t->second].args, r.ok);
-            if (const json* files = p.is_object() ? jobj(p, "files") : nullptr; files && files->is_array())
+            if (const json* files = jarr(p, "files"))
                 for (const json& f : *files)
                     r.files.push_back({jstr(f, "id"), jstr(f, "name"), jstr(f, "mime"), jint(f, "size"), static_cast<int>(jint(f, "width")),
                                        static_cast<int>(jint(f, "height"))});
@@ -348,8 +348,8 @@ std::vector<Citation> cited_in_text(const std::string& text, const std::map<long
 }
 
 std::string publish_route_of(const std::string& tool, const json& args, bool ok) {
-    if (!ok || tool != "skills.save" || !args.is_object() || !args.contains("name") || !args["name"].is_string()) return {};
-    const std::string name = args["name"].get<std::string>();
+    if (!ok || tool != "skills.save") return {};
+    const std::string name = jstr(args, "name");  // empty (refused below) when it is missing or not a string
     if (name.empty() || name.size() > 64 || name.front() == '-') return {};
     for (const char c : name)
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return {};
@@ -360,8 +360,8 @@ std::vector<Citation> citations_of(const std::string& tool, const std::string& c
     std::vector<Citation> out;
     if (tool != "knowledge.search") return out;
     const json body = json::parse(content, nullptr, false);
-    const json* results = body.is_object() ? jobj(body, "results") : nullptr;
-    if (!results || !results->is_array()) return out;
+    const json* results = jarr(body, "results");
+    if (!results) return out;
     for (const json& r : *results) {
         if (!r.is_object() || jstr(r, "ref").empty()) continue;
         out.push_back({jint(r, "n"), jstr(r, "title"), jstr(r, "ref"), jstr(r, "source"), jstr(r, "date")});
@@ -467,8 +467,8 @@ std::vector<PlanStep> plan_of(const std::vector<FeedItem>& items, size_t from, s
     for (size_t i = from; i < to && i < items.size(); ++i) {
         const FeedItem& it = items[i];
         if (it.type != ItemType::tool || it.tool != "update_plan" || !it.result || !it.result->ok) continue;
-        const json* list = it.args.is_object() ? jobj(it.args, "steps") : nullptr;
-        if (!list || !list->is_array()) continue;
+        const json* list = jarr(it.args, "steps");
+        if (!list) continue;
         std::vector<PlanStep> next;
         for (const json& s : *list) next.push_back({jstr(s, "title"), jstr(s, "status")});
         steps = std::move(next);
@@ -860,7 +860,7 @@ std::vector<RailGroup> build_rail(const FeedSnapshot& snap, long long now_ms) {
         std::map<std::string, long long> call_message;
         for (const StoredEvent& e : run.events) {
             if (e.kind == "message")
-                if (const json* calls = jobj(e.payload, "tool_calls"); calls && calls->is_array())
+                if (const json* calls = jarr(e.payload, "tool_calls"))
                     for (const json& c : *calls) call_message[str(c, "id")] = e.seq;
             if (e.kind != "subagent") continue;
             const std::string call_id = str(e.payload, "call_id");

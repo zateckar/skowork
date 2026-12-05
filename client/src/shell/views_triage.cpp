@@ -52,7 +52,7 @@ void PagePane::build_triage(Node& c) {
         // Scope: mail folders, and the calendar.
         c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.triage.scope"), TextStyle::body_strong)->role = ui::Role::heading;
         std::vector<std::string> folders;
-        if (const json* f = jobj(s, "folders"); f && f->is_array())
+        if (const json* f = jarr(s, "folders"))
             for (const auto& x : *f)
                 if (x.is_string()) folders.push_back(x.get<std::string>());
         auto* list = c.emplace<Node>("triage-folders");
@@ -120,7 +120,7 @@ void PagePane::build_triage(Node& c) {
 
         // Status.
         // improve-item-preparation D5: series the user stopped preparing, each with Resume.
-        if (const json* stopped = jobj(s, "stopped_series"); stopped && stopped->is_array() && !stopped->empty()) {
+        if (const json* stopped = jarr(s, "stopped_series"); stopped && !stopped->empty()) {
             c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.triage.stopped_series"), TextStyle::body_strong)->role = ui::Role::heading;
             text(c, shell_.t("settings.triage.stopped_series_body"), Paint::text_secondary);
             for (const auto& series : *stopped) {

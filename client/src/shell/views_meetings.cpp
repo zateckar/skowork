@@ -63,7 +63,7 @@ void PagePane::build_meetings(Node& c) {
             });
         })->enabled = !actions_.busy();
         // Capture Trouble Indication: the tracks without a working stream.
-        if (const json* tr = jobj(*cap, "trouble"); tr && tr->is_array() && !tr->empty()) {
+        if (const json* tr = jarr(*cap, "trouble"); tr && !tr->empty()) {
             bool mic = false, audio = false;
             for (const auto& t : *tr) (t == "local" || t == "mic" ? mic : audio) = true;
             const std::u16string trouble = mic && audio ? shell_.t("settings.meetings.trouble_both")
@@ -150,7 +150,7 @@ void PagePane::build_meetings(Node& c) {
                 ask_forget("meetings", title, "meetings.forget", {{"id", id}}, [this] { load_meetings(); });
             }, ui::Button::Kind::subtle)->enabled = !actions_.busy();
             // Echo Review: how many segments were left out, the list, and Restore.
-            if (const json* echo = jobj(m, "echo"); echo && echo->is_array() && !echo->empty()) {
+            if (const json* echo = jarr(m, "echo"); echo && !echo->empty()) {
                 const bool echo_open = meetings_echo_open_ == id;
                 auto* er = item->emplace<Node>();
                 er->axis = ui::Axis::row;
