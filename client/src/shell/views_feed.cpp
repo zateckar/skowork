@@ -381,8 +381,8 @@ private:
         }
         // Provenance: the untrusted inputs read before the request.
         caption(shell_.t("approval.provenance"));
-        const json* prov = jobj(p, "untrusted_context");
-        if (!prov || !prov->is_array() || prov->empty()) {
+        const json* prov = jarr(p, "untrusted_context");
+        if (!prov || prov->empty()) {
             emplace<ui::Label>(u, shell_.t("approval.no_provenance"), TextStyle::body, Paint::text_secondary, true, id("no-provenance"));
         } else {
             auto* list = emplace<Node>(id("provenance"));
@@ -457,7 +457,7 @@ private:
                                TextStyle::body_strong, Paint::text, true, id("resolved"));
             return;
         }
-        if (const json* choices = jobj(p, "choices"); choices && choices->is_array() && !choices->empty()) {
+        if (const json* choices = jarr(p, "choices"); choices && !choices->empty()) {
             auto* row = emplace<Node>(id("choices"));
             row->axis = ui::Axis::row;
             row->gap = 8;

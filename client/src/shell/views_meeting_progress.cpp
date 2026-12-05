@@ -93,8 +93,7 @@ void ThreadPane::meetings_changed() {
 }
 
 void ThreadPane::load_progress() {
-    if (progress_timer_) shell_.window().cancel_timer(progress_timer_);
-    progress_timer_ = 0;
+    progress_timer_.cancel();
     std::weak_ptr<int> alive = alive_;
     const std::string id = progress_meeting_;
     shell_.call("meetings.progress", {{"id", id}}, [this, alive, id](Result<json> r) {
@@ -103,10 +102,8 @@ void ThreadPane::load_progress() {
         rebuild_progress();
         rebuild_meeting_facts();
         // Polled while it runs; the share done and the elapsed time change without an event.
-        if (r && running_stage(jstr(*r, "stage")) && !progress_timer_)
-            progress_timer_ = shell_.window().set_timer(kPollMs, [this, alive, id] {
-                if (!alive.lock()) return;
-                progress_timer_ = 0;
+        if (r && running_stage(jstr(*r, "stage")) && !progress_timer_.pending())
+            progress_timer_.start(kPollMs, [this, id] {
                 if (id == progress_meeting_) load_progress();
             });
     });
@@ -139,7 +136,7 @@ void ThreadPane::rebuild_progress() {
         const std::string reason = jstr(p, "reason");
         text = shell_.t("thread.meeting.waiting." + (reason.empty() ? std::string("queued") : reason));
     } else if (stage == "transcribing") {
-        const double done = p.contains("done") && p["done"].is_number() ? p["done"].get<double>() : 0;
+        const double done = jnum(p, "done");
         const std::u16string percent = ui::to_utf16(std::to_string(static_cast<int>(std::floor(done * 100))));
         if (p.contains("left_ms") && p["left_ms"].is_number()) {
             const long long left = std::max(1LL, (jint(p, "left_ms") + 59'999) / 60'000);  // whole minutes, at least one

@@ -1,8 +1,5 @@
 #include "app/automations_rpc.h"
 
-#include "scheduler/icu_zone.h"
-
-#include <cstdio>
 #include <memory>
 
 namespace wb {
@@ -14,17 +11,12 @@ void register_automations_rpc(RpcRegistry& rpc, AutomationsRpcEnv env) {
         scheduler::Scheduler* s = e->scheduler();
         if (!s) return unavailable();
         const std::string zone_id = e->local_zone ? e->local_zone() : std::string("UTC");
-        const auto zone = scheduler::icu_zone(zone_id);
         json remote = json::array();
         if (e->db) {
             auto q = e->db->prepare("SELECT task_id, issuer_name, state, thread_id, note, created_at FROM remote_tasks ORDER BY created_at DESC LIMIT 50");
-            while (q.step()) {
-                const scheduler::LocalTime l = zone ? (*zone)->local(q.col_int(5)) : scheduler::FixedZone().local(q.col_int(5));
-                char buf[32];
-                std::snprintf(buf, sizeof buf, "%04d-%02d-%02d %02d:%02d", l.year, l.month, l.day, l.hour, l.minute);
+            while (q.step())  // created_at in unix ms; the window shows it in its own format
                 remote.push_back({{"task_id", q.col_text(0)}, {"issuer_name", q.col_text(1)}, {"state", q.col_text(2)},
-                                  {"thread_id", q.col_text(3)}, {"note", q.col_text(4)}, {"created_text", buf}});
-            }
+                                  {"thread_id", q.col_text(3)}, {"note", q.col_text(4)}, {"created_at", q.col_int(5)}});
         }
         return json{{"triggers", s->list()}, {"kinds", s->available_kinds()}, {"local_zone", zone_id}, {"remote", remote}};
     });

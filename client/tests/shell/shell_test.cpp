@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <regex>
 
 #include "app/automations_rpc.h"
 #include "app/knowledge_rpc.h"
@@ -4363,7 +4364,7 @@ TEST(ShellAutomations, RemoteTaskHistory) {
     auto ins2 = f.in.env.db->prepare(
         "INSERT INTO remote_tasks(task_id, push_ref, issuer_id, issuer_name, payload, state, thread_id, note, expires_at, created_at, updated_at) "
         "VALUES(?,?,?,?,'{}',?,'',?,0,?,?)");
-    ins2.bind(1, "task-2").bind(2, 12).bind(3, "user:eva").bind(4, "Eva Novak").bind(5, "refused").bind(6, "Another installation claimed the task.").bind(7, now - 1000).bind(8, now);
+    ins2.bind(1, "task-2").bind(2, 12).bind(3, "user:eva").bind(4, "Eva Novak").bind(5, "refused").bind(6, "Another installation claimed the task.").bind(7, now - 3 * 86400000LL).bind(8, now);
     ASSERT_TRUE(ins2.run());
 
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
@@ -4383,6 +4384,11 @@ TEST(ShellAutomations, RemoteTaskHistory) {
     EXPECT_EQ(name_of("remote-task-1"), u"CI pipeline: succeeded");
     EXPECT_EQ(name_of("remote-task-2"), u"Eva Novak: taken elsewhere or withdrawn");
     EXPECT_EQ(label_text(w, "remote-note-task-2"), u"Another installation claimed the task.");
+    // The time a task came in, in the window's format (24-hour, d.m.yyyy): the time alone today, the date and time otherwise.
+    EXPECT_TRUE(std::regex_match(ui::to_utf8(label_text(w, "remote-created-task-1")), std::regex(R"(\d{2}:\d{2})")))
+        << ui::to_utf8(label_text(w, "remote-created-task-1"));
+    EXPECT_TRUE(std::regex_match(ui::to_utf8(label_text(w, "remote-created-task-2")), std::regex(R"(\d{1,2}\.\d{1,2}\.\d{4} \d{2}:\d{2})")))
+        << ui::to_utf8(label_text(w, "remote-created-task-2"));
     EXPECT_FALSE(w.exists("remote-open-task-2"));  // a refused task has no Thread
     ASSERT_TRUE(w.invoke("remote-open-task-1"));
     ASSERT_TRUE(w.until([&] { return w.shell().route().name == shell::RouteName::thread && w.shell().route().thread_id == thread; }));
@@ -8726,4 +8732,137 @@ TEST(ShellTriage, StopAndResumePreparingASeries) {
     ASSERT_TRUE(w.until([&] { return !w.exists("triage-resume-S"); }));
     EXPECT_TRUE(svc.status()["stopped_series"].empty());
     window = nullptr;
+}
+
+// ---- ActionRunner (shell/action_runner.h) --------------------------------------------------------------------------
+
+namespace {
+
+// A host method that answers only once released, so a test can act while the call is on its way.
+struct GatedMethod {
+    std::mutex mx;
+    std::condition_variable cv;
+    bool open = false;
+    int calls = 0;
+
+    void add(RpcRegistry& rpc, const std::string& name) {
+        rpc.add(name, RpcExposure::ui, [this](const json& p) -> Result<json> {
+            std::unique_lock<std::mutex> l(mx);
+            ++calls;
+            cv.wait(l, [this] { return open; });
+            return json{{"echo", p}};
+        });
+    }
+    void release() {
+        {
+            std::lock_guard<std::mutex> l(mx);
+            open = true;
+        }
+        cv.notify_all();
+    }
+    int count() {
+        std::lock_guard<std::mutex> l(mx);
+        return calls;
+    }
+};
+
+// A runner made and used on the window thread, with counters for what it hands back.
+struct RunnerProbe {
+    std::unique_ptr<shell::ActionRunner> runner;
+    int rebuilds = 0, done = 0;
+    std::vector<std::string> cleared;  // actions whose error was dropped as they started
+};
+
+}  // namespace
+
+// While an action runs the runner is busy and a second run is dropped without a host call; the first one's result
+// reaches `done`, and the runner is free again.
+TEST(ShellActionRunner, BusyDropsASecondRun) {
+    Fixture f;
+    GatedMethod slow;
+    slow.add(f.rpc, "test.slow");
+    {
+        ShellThread w(f.rpc, 1300, [&f] { return f.now(); }, false, /*async_rpc=*/true);
+        RunnerProbe p;
+        json got;
+        w.run([&] {
+            p.runner = std::make_unique<shell::ActionRunner>(w.shell(), [&p] { ++p.rebuilds; },
+                                                             [&p](const std::string& id, std::optional<std::u16string> e) {
+                                                                 if (!e) p.cleared.push_back(id);
+                                                             });
+            p.runner->run("first", "test.slow", {{"n", 1}}, [&](const json& r) {
+                ++p.done;
+                got = r;
+            });
+            EXPECT_TRUE(p.runner->busy());
+            p.runner->run("second", "test.slow", {{"n", 2}}, [&](const json&) { ++p.done; });
+        });
+        ASSERT_TRUE(w.until([&] { return slow.count() == 1; }));
+        slow.release();
+        ASSERT_TRUE(w.until([&] { return !p.runner->busy(); }));
+        w.run([&] {
+            EXPECT_EQ(p.done, 1);
+            EXPECT_EQ(got["echo"]["n"], 1);
+            EXPECT_EQ(p.cleared, std::vector<std::string>{"first"});
+            p.runner.reset();
+        });
+        EXPECT_EQ(slow.count(), 1);
+    }
+}
+
+// A result that comes back after the view moved on (current() is false) is dropped: `done` does not run, and the view
+// is rebuilt to leave the busy state.
+TEST(ShellActionRunner, StaleResultIsDropped) {
+    Fixture f;
+    GatedMethod slow;
+    slow.add(f.rpc, "test.slow");
+    {
+        ShellThread w(f.rpc, 1300, [&f] { return f.now(); }, false, /*async_rpc=*/true);
+        RunnerProbe p;
+        bool current = true;
+        w.run([&] {
+            p.runner = std::make_unique<shell::ActionRunner>(w.shell(), [&p] { ++p.rebuilds; },
+                                                             [](const std::string&, std::optional<std::u16string>) {});
+            p.runner->run("a", "test.slow", json::object(), [&p](const json&) { ++p.done; }, [&current] { return current; });
+            current = false;  // the view shows something else now
+        });
+        int before = 0;
+        w.run([&] { before = p.rebuilds; });
+        slow.release();
+        ASSERT_TRUE(w.until([&] { return !p.runner->busy(); }));
+        w.run([&] {
+            EXPECT_EQ(p.done, 0);
+            EXPECT_EQ(p.rebuilds, before + 1);
+            p.runner.reset();
+        });
+    }
+}
+
+// `done` may close the view, and the runner with it: nothing of the runner is touched afterwards.
+TEST(ShellActionRunner, DoneMayCloseTheView) {
+    Fixture f;
+    GatedMethod slow;
+    slow.add(f.rpc, "test.slow");
+    {
+        ShellThread w(f.rpc, 1300, [&f] { return f.now(); }, false, /*async_rpc=*/true);
+        RunnerProbe p;
+        auto rebuilds = std::make_shared<int>(0);  // outlives the runner
+        w.run([&] {
+            p.runner = std::make_unique<shell::ActionRunner>(w.shell(), [rebuilds] { ++*rebuilds; },
+                                                             [](const std::string&, std::optional<std::u16string>) {});
+            p.runner->run("close", "test.slow", json::object(), [&p](const json&) {
+                ++p.done;
+                p.runner.reset();  // the view goes
+            });
+        });
+        int before = 0;
+        w.run([&] { before = *rebuilds; });
+        slow.release();
+        ASSERT_TRUE(w.until([&] { return p.done == 1; }));
+        w.settle();
+        w.run([&] {
+            EXPECT_EQ(p.runner, nullptr);
+            EXPECT_EQ(*rebuilds, before);  // no rebuild after the view closed
+        });
+    }
 }

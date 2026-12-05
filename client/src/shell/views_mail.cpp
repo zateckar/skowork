@@ -142,8 +142,8 @@ void PagePane::build_mail(Node& c) {
     list->gap = 4;
     bool any = false;
     for (const char* kind : {"folder", "category"}) {
-        const json* values = user ? jobj(*user, std::string(kind) == "folder" ? "folders" : "categories") : nullptr;
-        if (!values || !values->is_array()) continue;
+        const json* values = user ? jarr(*user, std::string(kind) == "folder" ? "folders" : "categories") : nullptr;
+        if (!values) continue;
         for (const auto& v : *values) {
             if (!v.is_string()) continue;
             any = true;

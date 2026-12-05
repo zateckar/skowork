@@ -32,8 +32,6 @@ ui::TextField* kept_field(Shell& shell, Node& parent, const std::string& id, con
     return field;
 }
 
-bool blank(const std::u16string& s) { return s.find_first_not_of(u" \t") == std::u16string::npos; }
-
 Node* row_box(Node& parent, const std::string& id = {}) {
     auto* r = id.empty() ? parent.emplace<Node>() : parent.emplace<Node>(id);
     r->axis = ui::Axis::row;
@@ -131,7 +129,7 @@ void PagePane::build_knowledge(Node& c) {
     sources->role = ui::Role::list;
     sources->name = shell_.t("settings.knowledge.sources");
     sources->gap = 16;
-    if (const json* list = jobj(knowledge_, "sources"); list && list->is_array())
+    if (const json* list = jarr(knowledge_, "sources"))
         for (const auto& s : *list) {
             const std::string kind = jstr(s, "kind");
             const std::u16string label = shell_.t("settings.knowledge.source." + kind);
@@ -161,7 +159,7 @@ void PagePane::build_knowledge(Node& c) {
             if (const long long n = jint(s, "skipped_count"); n > 0) {
                 text(*item, shell_.t("settings.knowledge.skipped", {{"count", shell_.number(n)}}), Paint::text_secondary, "knowledge-skipped-" + kind);
                 int shown = 0;
-                if (const json* sk = jobj(s, "skipped"); sk && sk->is_array())
+                if (const json* sk = jarr(s, "skipped"))
                     for (const auto& x : *sk) {
                         if (++shown > 10) break;
                         // By file name with a translated reason (Plain Settings Details); the full id in the tooltip.
@@ -228,7 +226,7 @@ void PagePane::build_knowledge(Node& c) {
     folders->name = shell_.t("settings.knowledge.folders");
     folders->gap = 4;
     bool any_folder = false;
-    if (const json* fl = jobj(knowledge_, "folders"); fl && fl->is_array())
+    if (const json* fl = jarr(knowledge_, "folders"))
         for (const auto& f : *fl) {
             if (!f.is_string()) continue;
             any_folder = true;
@@ -250,7 +248,7 @@ void PagePane::build_knowledge(Node& c) {
     if (!any_folder) text(*folders, shell_.t("settings.knowledge.no_folders"), Paint::text_secondary, "settings-knowledge-no-folders");
     kept_field(shell_, c, "settings-knowledge-folder", shell_.t("settings.knowledge.folder_path"), knowledge_folder_);
     button(c, "settings-knowledge-add-folder", shell_.t("settings.knowledge.add_folder"), [this] {
-        if (blank(knowledge_folder_)) return;
+        if (ui::blank16(knowledge_folder_)) return;
         act("knowledge", "knowledge.folder.add", {{"path", ui::to_utf8(knowledge_folder_)}}, [this](const json&) {
             knowledge_folder_.clear();
             load_knowledge();
@@ -264,7 +262,7 @@ void PagePane::build_knowledge(Node& c) {
     const json* ex = jobj(knowledge_, "exclusions");
     if (!ex) ex = &empty;
     std::u16string policy_globs;
-    if (const json* pol = jobj(*ex, "policy"); pol && pol->is_array())
+    if (const json* pol = jarr(*ex, "policy"))
         for (const auto& g : *pol)
             if (g.is_string()) policy_globs += (policy_globs.empty() ? u"" : u", ") + u16(g.get<std::string>());
     if (!policy_globs.empty()) row(c, "settings-knowledge-policy-exclusions", shell_.t("settings.knowledge.policy_exclusions"), policy_globs);
@@ -273,7 +271,7 @@ void PagePane::build_knowledge(Node& c) {
     user->name = shell_.t("settings.mail.your_exclusions");
     user->gap = 4;
     bool any_ex = false;
-    if (const json* ul = jobj(*ex, "user"); ul && ul->is_array())
+    if (const json* ul = jarr(*ex, "user"))
         for (const auto& x : *ul) {
             any_ex = true;
             const std::string kind = jstr(x, "kind"), value = jstr(x, "value");
@@ -306,7 +304,7 @@ void PagePane::build_knowledge(Node& c) {
     for (const char* kind : {"path", "type"}) {
         button(*adds, std::string("settings-knowledge-exclude-") + kind, shell_.t(std::string("settings.knowledge.exclude_") + kind),
                [this, kind = std::string(kind)] {
-                   if (blank(knowledge_exclusion_)) return;
+                   if (ui::blank16(knowledge_exclusion_)) return;
                    act("knowledge", "knowledge.exclusion.add", {{"kind", kind}, {"value", ui::to_utf8(knowledge_exclusion_)}}, [this](const json&) {
                        knowledge_exclusion_.clear();
                        load_knowledge();
@@ -448,12 +446,12 @@ void PagePane::build_knowledge(Node& c) {
             if (const std::string v = jstr(knowledge_entity_, k); !v.empty())
                 row(*box, std::string("knowledge-entity-") + k, shell_.t(std::string("settings.knowledge.field_") + k), u16(v));
         row(*box, "knowledge-entity-mentions", shell_.t("settings.knowledge.mentions"), shell_.number(jint(knowledge_entity_, "mentions")));
-        if (const json* rels = jobj(knowledge_entity_, "relations"); rels && rels->is_array())
+        if (const json* rels = jarr(knowledge_entity_, "relations"))
             for (const auto& r : *rels)
                 text(*box, u16(jstr(r, "subject") + " \xE2\x80\x94 " + jstr(r, "predicate") + " \xE2\x80\x94 " + jstr(r, "object")), Paint::text_secondary);
-        if (const json* facts = jobj(knowledge_entity_, "facts"); facts && facts->is_array())
+        if (const json* facts = jarr(knowledge_entity_, "facts"))
             for (const auto& fct : *facts) text(*box, shell_.t("settings.knowledge.fact", {{"text", u16(jstr(fct, "text"))}}), Paint::text_secondary);
-        if (const json* aliases = jobj(knowledge_entity_, "aliases"); aliases && aliases->is_array() && aliases->size() > 1)
+        if (const json* aliases = jarr(knowledge_entity_, "aliases"); aliases && aliases->size() > 1)
             for (const auto& a : *aliases) {
                 if (!a.is_string()) continue;
                 const std::string alias = a.get<std::string>();

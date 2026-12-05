@@ -84,8 +84,8 @@ void PagePane::automations_changed() {
 
 void PagePane::build_automations(Node& c) {
     text(c, shell_.t("settings.automations.body"), Paint::text_secondary);
-    const json* list = automations_.is_object() ? jobj(automations_, "triggers") : nullptr;
-    if (!list || !list->is_array()) {
+    const json* list = jarr(automations_, "triggers");
+    if (!list) {
         if (!errors_.contains("automations")) text(c, shell_.t("common.loading"), Paint::text_secondary);
     } else if (list->empty()) {
         text(c, shell_.t("settings.automations.empty"), Paint::text_secondary, "settings-automations-empty");
@@ -194,8 +194,9 @@ void PagePane::build_automations(Node& c) {
         const std::u16string line = shell_.t("settings.automations.remote_item", {{"issuer", u16(jstr(r, "issuer_name"))}, {"state", state}});
         item->name = line;
         item->emplace<ui::Label>(shell_.ui(), line, TextStyle::body, Paint::text, true)->role = ui::Role::none;
-        if (const std::string at = jstr(r, "created_text"); !at.empty())
-            item->emplace<ui::Label>(shell_.ui(), u16(at), TextStyle::caption, Paint::text_secondary, true)->role = ui::Role::none;
+        if (const std::u16string at = fire_time(shell_, r, "created_at", "created_text"); !at.empty())
+            item->emplace<ui::Label>(shell_.ui(), at, TextStyle::caption, Paint::text_secondary, true, "remote-created-" + task)->role =
+                ui::Role::none;
         if (const std::string note = jstr(r, "note"); !note.empty())
             item->emplace<ui::Label>(shell_.ui(), u16(note), TextStyle::caption, Paint::text_secondary, true, "remote-note-" + task)->role =
                 ui::Role::none;
@@ -242,8 +243,8 @@ void PagePane::build_automation() {
     error_line(*c, "automation");
 
     Node* h = card("automation-history", shell_.t("automation.history_title"));
-    const json* hist = jobj(t, "history");
-    if (!hist || !hist->is_array() || hist->empty()) {
+    const json* hist = jarr(t, "history");
+    if (!hist || hist->empty()) {
         text(*h, shell_.t("automation.history_empty"), Paint::text_secondary, "automation-history-empty");
         return;
     }
@@ -265,7 +266,7 @@ void PagePane::build_automation() {
             item->emplace<ui::Label>(shell_.ui(), shell_.t("automation.duration", {{"seconds", u16(std::to_string((jint(o, "duration_ms") + 500) / 1000))}}),
                                      TextStyle::caption, Paint::text_secondary, true)
                 ->role = ui::Role::none;
-        if (const json* attempts = jobj(o, "attempts"); attempts && attempts->is_array())
+        if (const json* attempts = jarr(o, "attempts"))
             for (const json& a : *attempts) {
                 const std::u16string n = u16(std::to_string(jint(a, "n")));
                 const std::string outcome = jstr(a, "outcome", "running");
@@ -384,15 +385,10 @@ AutomationEditor::AutomationEditor(Shell& shell, const Route& route)
     auto* actions = emplace<Node>("automation-editor-actions");
     actions->axis = ui::Axis::row;
     actions->gap = 8;
-    save_ = actions->emplace<ui::Button>(shell_.ui(), "automation-save", shell_.t("automation_editor.save"), ui::Button::Kind::primary);
-    save_->width = Sizing::fit;
-    save_->on_click = [this] { save(); };
-    auto* back = actions->emplace<ui::Button>(shell_.ui(), "automation-back", shell_.t("automation.back"));
-    back->width = Sizing::fit;
-    back->on_click = [this] { shell_.navigate(settings_hash("automations")); };
-    delete_ = actions->emplace<ui::Button>(shell_.ui(), "automation-delete", shell_.t("automation_editor.delete"), ui::Button::Kind::subtle);
-    delete_->width = Sizing::fit;
-    delete_->on_click = [this] { ask_delete(); };
+    save_ = add_button(*actions, shell_.ui(), "automation-save", shell_.t("automation_editor.save"), [this] { save(); }, ui::Button::Kind::primary);
+    add_button(*actions, shell_.ui(), "automation-back", shell_.t("automation.back"), [this] { shell_.navigate(settings_hash("automations")); });
+    delete_ = add_button(*actions, shell_.ui(), "automation-delete", shell_.t("automation_editor.delete"), [this] { ask_delete(); },
+                         ui::Button::Kind::subtle);
     delete_->visible = !id_.empty();
     show_kind();
     load();
@@ -435,7 +431,7 @@ void AutomationEditor::load() {
     std::weak_ptr<int> alive = alive_;
     shell_.call("automations.list", json::object(), [this, alive](Result<json> r) {
         if (!alive.lock() || !r) return;
-        if (const json* k = jobj(*r, "kinds"); k && k->is_array()) {
+        if (const json* k = jarr(*r, "kinds")) {
             kinds_.clear();
             for (const auto& x : *k)
                 if (x.is_string()) kinds_.push_back(x.get<std::string>());
@@ -514,23 +510,19 @@ void AutomationEditor::save() {
 
 void AutomationEditor::ask_delete() {
     const std::u16string title = name_->text();
-    auto d = std::make_unique<ui::Dialog>(shell_.ui(), "automation-delete-dialog", shell_.t("automation_editor.delete_title", {{"name", title}}));
-    d->body().emplace<ui::Label>(shell_.ui(), shell_.t("automation_editor.delete_body"));
-    ui::Dialog* dp = d.get();
     std::weak_ptr<int> alive = alive_;
-    d->add_button("automation-delete-confirm", shell_.t("automation_editor.delete"), ui::Button::Kind::primary, [this, alive, dp, title] {
-        dp->close();
-        shell_.call("automations.delete", {{"id", id_}}, [this, alive, title](Result<json> r) {
-            if (!alive.lock()) return;
-            if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
-            shell_.announce(shell_.t("automation_editor.deleted", {{"name", title}}));
-            shell_.navigate(settings_hash("automations"));
-        });
-    });
-    ui::Button* cancel = d->add_button("automation-delete-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
-    shell_.window().modal().show(std::move(d));
-    shell_.window().tree().set_focus(cancel);  // a destructive action is never the default
-    shell_.window().render();
+    shell_.confirm({.dialog_id = "automation-delete-dialog", .confirm_id = "automation-delete-confirm", .cancel_id = "automation-delete-cancel",
+                    .body_id = {}, .title = shell_.t("automation_editor.delete_title", {{"name", title}}),
+                    .body = shell_.t("automation_editor.delete_body"), .confirm = shell_.t("automation_editor.delete"),
+                    .cancel = shell_.t("settings.cancel")},
+                   [this, alive, title] {
+                       shell_.call("automations.delete", {{"id", id_}}, [this, alive, title](Result<json> r) {
+                           if (!alive.lock()) return;
+                           if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
+                           shell_.announce(shell_.t("automation_editor.deleted", {{"name", title}}));
+                           shell_.navigate(settings_hash("automations"));
+                       });
+                   });
 }
 
 }  // namespace wb::shell

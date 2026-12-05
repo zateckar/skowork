@@ -3,11 +3,11 @@
 #pragma once
 
 #include <functional>
-#include <memory>
 #include <optional>
 #include <string>
 
 #include "base/json.h"
+#include "ui/lifetime.h"
 
 namespace wb::shell {
 
@@ -35,7 +35,7 @@ private:
     std::function<void()> rebuild_;
     SetError set_error_;
     std::optional<std::string> running_;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
 };
 
 }  // namespace wb::shell

@@ -78,10 +78,6 @@ private:
     std::function<void()> choose_;
 };
 
-bool blank(const std::u16string& s) {
-    return s.find_first_not_of(u" \t\r\n") == std::u16string::npos;
-}
-
 }  // namespace
 
 ComposerView::ComposerView(Shell& shell, std::string thread_key)
@@ -130,7 +126,7 @@ ComposerView::ComposerView(Shell& shell, std::string thread_key)
         if (!text_.empty() || !files_.empty()) return;  // the user started before the draft arrived
         text_ = ui::to_utf16(jstr(*r, "text"));
         field_->set_text(text_);
-        if (const json* a = jobj(*r, "attachments"); a && a->is_array())
+        if (const json* a = jarr(*r, "attachments"))
             for (const json& x : *a) files_.push_back({jstr(x, "id"), jstr(x, "name"), jint(x, "size")});
         rebuild_attachments();
         rebuild_skills();
@@ -160,13 +156,7 @@ void ComposerView::text_changed() {
 }
 
 void ComposerView::save_soon() {
-    if (save_timer_) shell_.window().cancel_timer(save_timer_);
-    std::weak_ptr<int> alive = alive_;
-    save_timer_ = shell_.window().set_timer(kSaveDelayMs, [this, alive] {
-        if (!alive.lock()) return;
-        save_timer_ = 0;
-        save_now();
-    });
+    save_timer_.start(kSaveDelayMs, [this] { save_now(); });
 }
 
 void ComposerView::save_now() {
@@ -233,7 +223,7 @@ void ComposerView::rebuild_skills() {
         shell_.call("skills.list", json::object(), [this, alive](Result<json> r) {
             if (!alive.lock() || !r) return;
             skill_list_->clear();
-            if (const json* a = jobj(*r, "skills"); a && a->is_array())
+            if (const json* a = jarr(*r, "skills"))
                 for (const json& s : *a) skill_list_->push_back({jstr(s, "name"), jstr(s, "description")});
             rebuild_skills();
             relayout();
@@ -355,11 +345,10 @@ void ComposerView::rebuild_attachments() {
 
 void ComposerView::send(bool steer) {
     if (busy_ || (!shell_.runs_blocked().empty() && !shell_.offline())) return;
-    if (blank(text_) && files_.empty()) return;
+    if (ui::blank16(text_) && files_.empty()) return;
     busy_ = true;
     rebuild_bar();
-    if (save_timer_) shell_.window().cancel_timer(save_timer_);
-    save_timer_ = 0;
+    save_timer_.cancel();
     dirty_ = false;  // the host takes the draft with the message
     const auto& snap = shell_.feed();
     const bool running = key_ != "new" && snap && snap->entry.id == key_ && running_run(*snap);
@@ -414,7 +403,7 @@ void ComposerView::record_meeting(bool choose, const ui::Rect& anchor) {
         if (!choose && !fallback.empty()) return start_recording(fallback);
         // Several applications play audio, or none: the user picks; nothing is recorded until then.
         auto menu = std::make_unique<ui::Menu>("record-meeting-menu", shell_.t("composer.record_meeting_sources"));
-        if (const json* src = jobj(*r, "sources"); src && src->is_array())
+        if (const json* src = jarr(*r, "sources"))
             for (const json& s : *src) {
                 const std::string source = jstr(s, "source");
                 const std::u16string label = source == "system" ? shell_.t("settings.meetings.source_system")
@@ -574,7 +563,7 @@ void ComposerView::rebuild_bar() {
     const bool record = key_ == "new" && jbool(meetings, "manual");
     const bool capturing = jbool(meetings, "capturing");
     const bool dictating = shell_.dictation_phase() != Shell::DictationPhase::idle;
-    const bool empty = blank(text_) && files_.empty();  // nothing to send (Composer)
+    const bool empty = ui::blank16(text_) && files_.empty();  // nothing to send (Composer)
     const std::string state = std::string(running ? "r" : "") + (active ? "a" : "") + (blocked ? "b" : "") + (busy_ ? "s" : "") +
                               (empty ? "e" : "") +
                               (record ? "m" : "") + (capturing ? "c" : "") + (dictating ? "d" : "") + (recording_ ? "g" : "") +

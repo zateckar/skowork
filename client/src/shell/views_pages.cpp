@@ -754,9 +754,9 @@ void PagePane::build_settings() {
 void PagePane::build_connections(Node& c) {
     text(c, shell_.t("settings.connectors.body"), Paint::text_secondary);
     const json& s = shell_.status();
-    const json* mcp = s.contains("mcp") && s["mcp"].is_array() ? &s["mcp"] : nullptr;
-    const json* listing = connectors_.is_object() ? jobj(connectors_, "connectors") : nullptr;
-    const bool api_listed = listing && listing->is_array() &&
+    const json* mcp = jarr(s, "mcp");
+    const json* listing = jarr(connectors_, "connectors");
+    const bool api_listed = listing &&
                             std::any_of(listing->begin(), listing->end(), [](const json& x) { return jstr(x, "kind") == "api"; });
     if (!mcp || mcp->empty()) {
         if (!api_listed) text(c, shell_.t("settings.connectors.empty"), Paint::text_secondary, "settings-connections-empty");
@@ -860,8 +860,8 @@ void PagePane::build_skills(Node& c) {
                 if (x.is_string()) s += (s.empty() ? "" : ", ") + x.get<std::string>();
         return s;
     };
-    const json* list = skills_.is_object() ? jobj(skills_, "skills") : nullptr;
-    if (!list || !list->is_array()) {
+    const json* list = jarr(skills_, "skills");
+    if (!list) {
         if (!errors_.contains("skills")) text(c, shell_.t("common.loading"), Paint::text_secondary);
     } else if (list->empty()) {
         text(c, shell_.t("settings.skills.empty"), Paint::text_secondary, "settings-skills-empty");
@@ -955,7 +955,7 @@ void PagePane::build_skills(Node& c) {
                 caption(shell_.t("settings.skills.source", {{"source", u16(src)}}), "skill-source-" + skill);
             if (const std::string v = jstr(s, "version"); !v.empty())
                 caption(shell_.t("settings.skills.version", {{"version", u16(v)}}), "skill-version-" + skill);
-            if (const json* others = jobj(s, "others"); others && others->is_array()) {
+            if (const json* others = jarr(s, "others")) {
                 size_t i = 0;
                 for (const json& o : *others) {
                     std::u16string line = shell_.t("settings.skills.other", {{"tier", label("settings.skills.tiers.", jstr(o, "tier"))},
@@ -1168,8 +1168,8 @@ void PagePane::build_files(Node& c) {
     const std::u16string grantable_words = fs ? folders_words(shell_, fs->value("grantable", json()), grantable_tip) : std::u16string();
     text(c, grantable.empty() ? shell_.t("settings.files.none_grantable") : shell_.t("settings.files.grantable", {{"folders", grantable_words}}),
          Paint::text_secondary, "files-grantable")->help = grantable_tip;
-    const json* grants = jobj(policy_, "grants");
-    if (!grants || !grants->is_array() || grants->empty()) {
+    const json* grants = jarr(policy_, "grants");
+    if (!grants || grants->empty()) {
         text(c, shell_.t("settings.files.empty"), Paint::text_secondary, "files-empty");
     } else {
         auto* list = c.emplace<Node>("files-grants");
@@ -1216,9 +1216,7 @@ void PagePane::build_privacy(Node& c) {
     std::u16string policy = shell_.t("settings.privacy.policy_none");
     if (p && !jstr(*p, "version").empty()) {
         std::string groups;
-        if (p->contains("groups") && (*p)["groups"].is_array())
-            for (const json& g : (*p)["groups"])
-                if (g.is_string()) groups += (groups.empty() ? "" : ", ") + g.get<std::string>();
+        for (const std::string& g : jstrings(*p, "groups")) groups += (groups.empty() ? "" : ", ") + g;
         policy = shell_.t("settings.privacy.policy_line", {{"version", u16(jstr(*p, "version"))}, {"groups", u16(groups)}});
     }
     row(c, "settings-policy", shell_.t("settings.privacy.policy"), policy);
@@ -1301,12 +1299,7 @@ void PagePane::ask_wipe() {
     ui::Dialog* dp = d.get();
     d->add_button("wipe-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
     std::weak_ptr<int> alive = alive_;
-    auto typed_ok = [field, word] {
-        std::u16string t = field->text();
-        while (!t.empty() && (t.back() == u' ' || t.back() == u'\t')) t.pop_back();
-        while (!t.empty() && (t.front() == u' ' || t.front() == u'\t')) t.erase(t.begin());
-        return t == word;
-    };
+    auto typed_ok = [field, word] { return ui::trim16(field->text()) == word; };
     ui::Button* confirm = nullptr;
     auto run = [this, alive, dp, err, typed_ok] {
         if (!typed_ok()) return;
@@ -1373,7 +1366,7 @@ void PagePane::build_telemetry() {
 
     // Crash Reports: each one is listed here for an hour before it is sent, and can be deleted.
     Node* cc = card("telemetry-crashes", shell_.t("telemetry.crashes.title"));
-    const json* crashes = v.contains("crashes") && v["crashes"].is_array() ? &v["crashes"] : nullptr;
+    const json* crashes = jarr(v, "crashes");
     if (!crashes || crashes->empty()) {
         text(*cc, shell_.t("telemetry.crashes.empty"), Paint::text_secondary, "telemetry-crashes-empty");
     } else {
@@ -1406,9 +1399,7 @@ void PagePane::build_telemetry() {
                                                                           {"size", format_bytes(static_cast<double>(jint(cr, "size")), shell_.ui().strings, d)}});
             item->emplace<ui::Label>(shell_.ui(), detail, TextStyle::caption, Paint::text_secondary, true, "telemetry-crash-detail-" + id)->role = ui::Role::none;
             std::string modules;
-            if (sum.contains("modules") && sum["modules"].is_array())
-                for (const json& m : sum["modules"])
-                    if (m.is_string()) modules += (modules.empty() ? "" : ", ") + m.get<std::string>();
+            for (const std::string& m : jstrings(sum, "modules")) modules += (modules.empty() ? "" : ", ") + m;
             if (!modules.empty())
                 item->emplace<ui::Label>(shell_.ui(), shell_.t("telemetry.crashes.modules", {{"threads", u16(std::to_string(jint(sum, "threads")))},
                                                                                               {"modules", u16(modules)}}),
@@ -1426,7 +1417,7 @@ void PagePane::build_telemetry() {
     }
 
     Node* rc = card("telemetry-records", shell_.t("telemetry.records.title"));    text(*rc, shell_.t("telemetry.records.intro"), Paint::text_secondary);
-    const json* recs = v.contains("records") && v["records"].is_array() ? &v["records"] : nullptr;
+    const json* recs = jarr(v, "records");
     if (!recs || recs->empty()) {
         text(*rc, shell_.t("telemetry.records.empty"), Paint::text_secondary, "telemetry-records-empty");
         return;
@@ -1502,7 +1493,7 @@ void PagePane::build_about() {
         l->padding.top = 6;
     }
     // client/desktop-host Third-Party Notices: the core's components, then the speech-to-text package's.
-    if (!version_.contains("notices") || !version_["notices"].is_array()) return;
+    if (!jarr(version_, "notices")) return;
     Node* n = card("notices", shell_.t("about.notices"));
     for (const char* package : {"core", "speech-to-text"}) {
         auto* h = n->emplace<ui::Label>(shell_.ui(), shell_.t(std::string("about.package.") + package), TextStyle::body_strong,

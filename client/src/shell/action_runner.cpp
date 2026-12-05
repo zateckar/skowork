@@ -9,9 +9,8 @@ void ActionRunner::run(const std::string& id, const std::string& method, const j
     if (running_) return;
     running_ = id;
     set_error_(id, std::nullopt);
-    std::weak_ptr<int> alive = alive_;
-    shell_.call(method, params, [this, alive, id, done = std::move(done), current = std::move(current)](Result<json> r) {
-        if (!alive.lock()) return;
+    shell_.call(method, params, alive_.guard([this, alive = std::weak_ptr<int>(alive_), id, done = std::move(done),
+                                              current = std::move(current)](Result<json> r) {
         running_.reset();
         if (current && !current()) {
             rebuild_();
@@ -26,7 +25,7 @@ void ActionRunner::run(const std::string& id, const std::string& method, const j
             if (!alive.lock()) return;  // done may leave the view (Save as note opens the Knowledge view)
         }
         rebuild_();
-    });
+    }));
     rebuild_();
 }
 

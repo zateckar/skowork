@@ -29,8 +29,6 @@ namespace {
 
 const char* const kTabs[] = {"files", "notes", "threads", "mail", "calendar", "meetings", "teams"};
 
-bool blank(const std::u16string& s) { return s.find_first_not_of(u" \t\r\n") == std::u16string::npos; }
-
 // A tab (Selected Tabs, improve-plain-information D6): the chosen one is drawn with an accent underline and is
 // selected for UI Automation.
 class TabButton : public ui::Button {
@@ -299,7 +297,7 @@ void KnowledgeView::load_list() {
             folders_ = r ? json{{"folders", (*r)["folders"]}, {"documents", (*r)["documents"]}} : json(nullptr);
             file_source_error_ = r ? u"" : u16(r.error().message);
             if (r) {
-                if (const json* sources = jobj(*r, "sources"); sources && sources->is_array())
+                if (const json* sources = jarr(*r, "sources"))
                     for (const auto& source : *sources)
                         if (jstr(source, "kind") == "files") file_source_error_ = u16(jstr(source, "error"));
             }
@@ -468,7 +466,7 @@ void KnowledgeView::close_reader() {
 }
 
 void KnowledgeView::search() {
-    if (blank(query_)) {
+    if (ui::blank16(query_)) {
         clear_search();
         return;
     }
@@ -505,7 +503,7 @@ void KnowledgeView::show_more_menu() {
     const std::string ext = jstr(item_, "ext_id");
     const std::u16string title = u16(jstr(item_, "title"));
     std::u16string impact = shell_.t("knowledge.impact_incomplete");
-    if (const auto* facts = jobj(item_, "facts"); facts && facts->is_array())
+    if (const auto* facts = jarr(item_, "facts"))
         impact = shell_.t("knowledge.impact_listed", {{"count", u16(std::to_string(facts->size()))}});
     auto m = std::make_unique<ui::Menu>("knowledge-more-menu", shell_.t("knowledge.more"));
     // Excluding or forgetting an indexed item is previewed by the host first; a note is the user's own text and asks plainly.
@@ -568,7 +566,7 @@ void KnowledgeView::import_folder() {
 }
 
 void KnowledgeView::save_note() {
-    if (blank(note_title_) && blank(note_text_)) return;
+    if (ui::blank16(note_title_) && ui::blank16(note_text_)) return;
     json params = {{"id", note_id_}, {"title", ui::to_utf8(note_title_)}, {"text", ui::to_utf8(note_text_)}};
     if (!note_id_ && note_origin_.is_object()) params["origin"] = note_origin_;
     act("knowledge.note.save", params, [this](const json& r) {
@@ -1018,7 +1016,7 @@ void KnowledgeView::fill_publish() {
             label(shell_.t("knowledge.publish.changes", {{"kept", u16(std::to_string(jint(v, "kept")))}, {"new", u16(std::to_string(jint(v, "new")))},
                                                          {"removed", u16(std::to_string(jint(v, "removed")))}}),
                   "knowledge-publish-changes");
-        if (const json* added = jobj(v, "added_groups"); added && added->is_array() && !added->empty()) {
+        if (const json* added = jarr(v, "added_groups"); added && !added->empty()) {
             std::u16string names;
             for (const auto& g : *added) names += (names.empty() ? u"" : u", ") + group_name(g.get<std::string>());
             label(shell_.t("knowledge.publish.added_groups", {{"groups", names}}), "knowledge-publish-added-groups", Paint::warning);
@@ -1203,7 +1201,7 @@ void KnowledgeView::rebuild() {
 
 void KnowledgeView::rebuild_messages() {
     messages_->clear_children();
-    if (const json* items = jobj(sharing_, "items"); items && items->is_array() &&
+    if (const json* items = jarr(sharing_, "items"); items &&
         std::any_of(items->begin(), items->end(), [](const json& item) { return jstr(item, "state") == "unsharing"; }))
         text(*messages_, shell_.t("knowledge.pending_withdrawal"), Paint::warning, "knowledge-pending-withdrawal");
     if (sharing_.is_object() && !jbool(sharing_, "enabled"))
@@ -2336,7 +2334,7 @@ void KnowledgeView::ask_decision(long long review_id, const std::string& decisio
     d->add_button("knowledge-decide-cancel", shell_.t("knowledge.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
     auto commit = [this, dp, reason, missing, required, review_id, decision, generation] {
         const std::string why = ui::to_utf8(reason->text());
-        if (required && blank(reason->text())) {
+        if (required && ui::blank16(reason->text())) {
             missing->set_text(shell_.t("knowledge.reason_missing"));
             shell_.announce(shell_.t("knowledge.reason_missing"));
             return;
@@ -2444,8 +2442,8 @@ void KnowledgeView::build_knowledge_list() {
     };
     if (knowledge_scope_.empty()) {
         list_->name = shell_.t("knowledge.categories");
-        const json* cats = jobj(categories_, "categories");
-        if (!cats || !cats->is_array()) {
+        const json* cats = jarr(categories_, "categories");
+        if (!cats) {
             text(*list_, shell_.t("common.loading"), Paint::text_secondary);
             return;
         }
@@ -2485,8 +2483,8 @@ void KnowledgeView::build_knowledge_list() {
     }
 
     if (knowledge_scope_ == "entities") {
-        const json* list = jobj(entities_, "entities");
-        if (!list || !list->is_array()) {
+        const json* list = jarr(entities_, "entities");
+        if (!list) {
             text(*list_, shell_.t("common.loading"), Paint::text_secondary);
             return;
         }
@@ -2507,8 +2505,8 @@ void KnowledgeView::build_knowledge_list() {
         more_button(entities_);
         return;
     }
-    const json* list = jobj(facts_, "facts");
-    if (!list || !list->is_array()) {
+    const json* list = jarr(facts_, "facts");
+    if (!list) {
         text(*list_, shell_.t("common.loading"), Paint::text_secondary);
         return;
     }
@@ -2556,8 +2554,8 @@ void KnowledgeView::build_review_list() {
     const auto loading = [&] { text(*list_, shell_.t("common.loading"), Paint::text_secondary); };
 
     if (review_kind_ == "changes") {
-        const json* list = jobj(review_changes_, "items");
-        if (!list || !list->is_array()) return loading();
+        const json* list = jarr(review_changes_, "items");
+        if (!list) return loading();
         if (list->empty()) text(*list_, shell_.t("knowledge.no_changes"), Paint::text_secondary, "knowledge-no-review-changes");
         for (const auto& r : *list) {
             const long long rid = jint(r, "id");
@@ -2580,8 +2578,8 @@ void KnowledgeView::build_review_list() {
         return;
     }
     if (review_kind_ == "categories") {
-        const json* list = jobj(suggestions_, "items");
-        if (!list || !list->is_array()) return loading();
+        const json* list = jarr(suggestions_, "items");
+        if (!list) return loading();
         build_category_names();
         const json* names = jobj(category_names_, "items");
         if (list->empty() && (!names || names->empty()))
@@ -2604,8 +2602,8 @@ void KnowledgeView::build_review_list() {
         more_button(suggestions_);
         return;
     }
-    const json* list = jobj(reviews_, "items");
-    if (!list || !list->is_array()) return loading();
+    const json* list = jarr(reviews_, "items");
+    if (!list) return loading();
     if (const json* c = jobj(reviews_, "consistency"); c && !jbool(*c, "active"))
         text(*list_, shell_.t("knowledge.consistency_off"), Paint::text_secondary, "knowledge-consistency-off");
     else if (c && jint(*c, "pending") > 0)
