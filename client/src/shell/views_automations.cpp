@@ -194,8 +194,9 @@ void PagePane::build_automations(Node& c) {
         const std::u16string line = shell_.t("settings.automations.remote_item", {{"issuer", u16(jstr(r, "issuer_name"))}, {"state", state}});
         item->name = line;
         item->emplace<ui::Label>(shell_.ui(), line, TextStyle::body, Paint::text, true)->role = ui::Role::none;
-        if (const std::string at = jstr(r, "created_text"); !at.empty())
-            item->emplace<ui::Label>(shell_.ui(), u16(at), TextStyle::caption, Paint::text_secondary, true)->role = ui::Role::none;
+        if (const std::u16string at = fire_time(shell_, r, "created_at", "created_text"); !at.empty())
+            item->emplace<ui::Label>(shell_.ui(), at, TextStyle::caption, Paint::text_secondary, true, "remote-created-" + task)->role =
+                ui::Role::none;
         if (const std::string note = jstr(r, "note"); !note.empty())
             item->emplace<ui::Label>(shell_.ui(), u16(note), TextStyle::caption, Paint::text_secondary, true, "remote-note-" + task)->role =
                 ui::Role::none;

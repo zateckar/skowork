@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <regex>
 
 #include "app/automations_rpc.h"
 #include "app/knowledge_rpc.h"
@@ -4363,7 +4364,7 @@ TEST(ShellAutomations, RemoteTaskHistory) {
     auto ins2 = f.in.env.db->prepare(
         "INSERT INTO remote_tasks(task_id, push_ref, issuer_id, issuer_name, payload, state, thread_id, note, expires_at, created_at, updated_at) "
         "VALUES(?,?,?,?,'{}',?,'',?,0,?,?)");
-    ins2.bind(1, "task-2").bind(2, 12).bind(3, "user:eva").bind(4, "Eva Novak").bind(5, "refused").bind(6, "Another installation claimed the task.").bind(7, now - 1000).bind(8, now);
+    ins2.bind(1, "task-2").bind(2, 12).bind(3, "user:eva").bind(4, "Eva Novak").bind(5, "refused").bind(6, "Another installation claimed the task.").bind(7, now - 3 * 86400000LL).bind(8, now);
     ASSERT_TRUE(ins2.run());
 
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
@@ -4383,6 +4384,11 @@ TEST(ShellAutomations, RemoteTaskHistory) {
     EXPECT_EQ(name_of("remote-task-1"), u"CI pipeline: succeeded");
     EXPECT_EQ(name_of("remote-task-2"), u"Eva Novak: taken elsewhere or withdrawn");
     EXPECT_EQ(label_text(w, "remote-note-task-2"), u"Another installation claimed the task.");
+    // The time a task came in, in the window's format (24-hour, d.m.yyyy): the time alone today, the date and time otherwise.
+    EXPECT_TRUE(std::regex_match(ui::to_utf8(label_text(w, "remote-created-task-1")), std::regex(R"(\d{2}:\d{2})")))
+        << ui::to_utf8(label_text(w, "remote-created-task-1"));
+    EXPECT_TRUE(std::regex_match(ui::to_utf8(label_text(w, "remote-created-task-2")), std::regex(R"(\d{1,2}\.\d{1,2}\.\d{4} \d{2}:\d{2})")))
+        << ui::to_utf8(label_text(w, "remote-created-task-2"));
     EXPECT_FALSE(w.exists("remote-open-task-2"));  // a refused task has no Thread
     ASSERT_TRUE(w.invoke("remote-open-task-1"));
     ASSERT_TRUE(w.until([&] { return w.shell().route().name == shell::RouteName::thread && w.shell().route().thread_id == thread; }));
