@@ -8783,6 +8783,7 @@ TEST(ShellActionRunner, BusyDropsASecondRun) {
     slow.add(f.rpc, "test.slow");
     {
         ShellThread w(f.rpc, 1300, [&f] { return f.now(); }, false, /*async_rpc=*/true);
+        w.run([&] { w.main().open("#/inbox"); });  // the window's Shell exists once it is open
         RunnerProbe p;
         json got;
         w.run([&] {
@@ -8818,6 +8819,7 @@ TEST(ShellActionRunner, StaleResultIsDropped) {
     slow.add(f.rpc, "test.slow");
     {
         ShellThread w(f.rpc, 1300, [&f] { return f.now(); }, false, /*async_rpc=*/true);
+        w.run([&] { w.main().open("#/inbox"); });  // the window's Shell exists once it is open
         RunnerProbe p;
         bool current = true;
         w.run([&] {
@@ -8845,6 +8847,7 @@ TEST(ShellActionRunner, DoneMayCloseTheView) {
     slow.add(f.rpc, "test.slow");
     {
         ShellThread w(f.rpc, 1300, [&f] { return f.now(); }, false, /*async_rpc=*/true);
+        w.run([&] { w.main().open("#/inbox"); });  // the window's Shell exists once it is open
         RunnerProbe p;
         auto rebuilds = std::make_shared<int>(0);  // outlives the runner
         w.run([&] {
