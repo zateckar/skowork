@@ -99,9 +99,7 @@ std::optional<AnalysisProposals> parse_analysis_proposals(std::string_view text,
             const auto fs = n.find("facts");
             if (nm == n.end() || !nm->is_string() || !why || fs == n.end() || !fs->is_array() || fs->empty() ||
                 fs->size() > facts.size()) return std::nullopt;
-            std::string display = nm->get<std::string>();
-            const auto b = display.find_first_not_of(" \t");
-            display = b == std::string::npos ? std::string() : display.substr(b, display.find_last_not_of(" \t") - b + 1);
+            const std::string display = trim(nm->get<std::string>(), " \t");
             if (display.empty() || display.size() > kMaxCategoryNameBytes ||
                 std::any_of(display.begin(), display.end(), [](char ch) { return static_cast<unsigned char>(ch) < 0x20; }))
                 return std::nullopt;
