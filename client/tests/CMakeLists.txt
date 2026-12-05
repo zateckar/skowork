@@ -146,6 +146,7 @@ if(WIN32)
   skowork_test(win_tests
     SOURCES
       platform/crypto_test.cpp
+      platform/win_test.cpp
       platform/dpapi_test.cpp
       platform/pipe_test.cpp
       platform/log_test.cpp
