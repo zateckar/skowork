@@ -19,7 +19,7 @@ public:
 
     [[nodiscard]] std::optional<std::string> find(const std::string& key) const;
     [[nodiscard]] std::string get(const std::string& key, const std::string& fallback = {}) const;
-    // The value as an integer; fallback when the key is missing, empty or not a number.
+    // The value as an integer; fallback when the key is missing, empty or not wholly a number (or out of range).
     [[nodiscard]] long long get_int(const std::string& key, long long fallback = 0) const;
     Status put(const std::string& key, const std::string& value);
     Status put_int(const std::string& key, long long value);

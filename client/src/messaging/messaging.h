@@ -8,6 +8,7 @@
 #include "base/result.h"
 #include "runtime/tools.h"
 #include "storage/database.h"
+#include "storage/kv_state.h"
 
 #include <atomic>
 #include <functional>
@@ -99,6 +100,7 @@ private:
 
     Database& db_;
     MessagingEnv env_;
+    KvState state_;  // msg_state
     std::mutex sync_mx_;  // one catch-up or outbox flush at a time
     std::atomic<bool> synced_{false};  // a catch-up succeeded since the connection came up
     std::mutex presence_mx_;

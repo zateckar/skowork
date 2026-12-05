@@ -5,7 +5,6 @@
 #include "base/url.h"
 #include "platform/crypto.h"
 #include "platform/log.h"
-#include "storage/kv_state.h"
 
 #include <algorithm>
 #include <map>
@@ -24,7 +23,7 @@ bool transient(const Error& e) {
 
 }  // namespace
 
-MessagingService::MessagingService(Database& db, MessagingEnv env) : db_(db), env_(std::move(env)) {
+MessagingService::MessagingService(Database& db, MessagingEnv env) : db_(db), env_(std::move(env)), state_(db, "msg_state") {
     // The Chats cached before this version get their Inbox entries, also while offline (once the user is known, since
     // a direct Chat's entry names the other user).
     if (!me().empty()) refresh_inbox();
@@ -44,13 +43,9 @@ void MessagingService::notify(const std::string& chat) {
 
 // ---- the cache -------------------------------------------------------------------------------------------------------
 
-std::string MessagingService::state(const std::string& key, const std::string& fallback) {
-    return KvState(db_, "msg_state").get(key, fallback);
-}
+std::string MessagingService::state(const std::string& key, const std::string& fallback) { return state_.get(key, fallback); }
 
-Status MessagingService::set_state(const std::string& key, const std::string& value) {
-    return checked(KvState(db_, "msg_state").put(key, value), "state");
-}
+Status MessagingService::set_state(const std::string& key, const std::string& value) { return checked(state_.put(key, value), "state"); }
 
 Status MessagingService::checked(Status s, const char* what) {
     if (s) return s;

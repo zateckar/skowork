@@ -2718,6 +2718,12 @@ TEST(KvState, ReadsWritesCountsAndErases) {
     ASSERT_TRUE(kv.put("a", "x"));
     EXPECT_EQ(kv.get("a"), "x");
     EXPECT_EQ(kv.get_int("a", 7), 7);  // not a number
+    ASSERT_TRUE(kv.put("a", "12abc"));
+    EXPECT_EQ(kv.get_int("a", 7), 7);  // only a numeric prefix
+    ASSERT_TRUE(kv.put("a", "99999999999999999999"));
+    EXPECT_EQ(kv.get_int("a", 7), 7);  // out of range
+    ASSERT_TRUE(kv.put("a", "-12"));
+    EXPECT_EQ(kv.get_int("a", 7), -12);
     ASSERT_TRUE(kv.bump("n"));
     ASSERT_TRUE(kv.bump("n", 4));
     EXPECT_EQ(kv.get_int("n"), 5);
