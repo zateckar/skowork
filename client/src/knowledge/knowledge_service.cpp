@@ -4670,13 +4670,9 @@ std::vector<std::string> KnowledgeService::sharing_policy() {
 std::vector<std::string> KnowledgeService::permitted_groups() {
     const auto policy = sharing_policy();
     if (policy.empty()) return {};
-    std::vector<std::string> out;
     const json cached = json::parse(store_->meta("share.permitted"), nullptr, false);
-    if (cached.is_array()) {
-        for (const auto& g : cached)
-            if (g.is_string()) out.push_back(g.get<std::string>());
-        return out;
-    }
+    if (cached.is_array()) return json_strings(cached);
+    std::vector<std::string> out;
     for (const auto& g : policy)
         if (g != "*") out.push_back(g);
     return out;

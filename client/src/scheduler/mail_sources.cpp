@@ -78,7 +78,7 @@ bool calendar_matches(const json& c, const json& e, const std::string& own_domai
     }
     if (c.contains("external_attendees")) {
         bool external = false;
-        if (const json* a = jobj(e, "attendees"); a && a->is_array())
+        if (const json* a = jarr(e, "attendees"))
             for (const auto& x : *a)
                 if (const std::string d = domain_of(jstr(x, "address")); !d.empty() && !own_domain.empty() && d != to_lower(own_domain)) external = true;
         if (external != jbool(c, "external_attendees", false)) return false;

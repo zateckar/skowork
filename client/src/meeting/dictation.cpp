@@ -123,7 +123,7 @@ Result<json> DictationService::stop() {
         return r.error();
     }
     std::string text;
-    if (const json* segs = jobj(*r, "segments"); segs && segs->is_array())
+    if (const json* segs = jarr(*r, "segments"))
         for (const auto& s : *segs) {
             const std::string t = trim(jstr(s, "text"));
             if (t.empty()) continue;

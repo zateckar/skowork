@@ -1,6 +1,7 @@
 #include "meeting/meeting_service.h"
 #include "eval/registry.h"
 
+#include "base/source_ref.h"
 #include "base/strings.h"
 #include "platform/crypto.h"
 #include "platform/log.h"
@@ -689,7 +690,7 @@ void MeetingService::transcribe_one(MeetingRecord m) {
         for (const auto& track : order) {
             std::vector<Turn> turns;
             if (turns_by_track && turns_by_track->is_object())
-                if (const json* t = jobj(*turns_by_track, track.c_str()); t && t->is_array())
+                if (const json* t = jarr(*turns_by_track, track.c_str()))
                     for (const auto& x : *t)
                         if (x.is_array() && x.size() == 3)
                             turns.push_back({x[0].get<long long>(), x[1].get<long long>(), x[2].get<int>()});
@@ -1147,7 +1148,7 @@ Status MeetingService::add_term(const std::string& term) {
         if (have.size() >= kMaxUserTerms)
             return make_error("limit", "You have " + std::to_string(kMaxUserTerms) + " terms, the most there can be. Remove one first.");
         if (Status s = store_->add_term(t, now()); !s) return s;
-        log_decision("term_add", "", "meeting:terms", json::object(), {{"term", t}});
+        log_decision("term_add", "", meeting_ref("terms"), json::object(), {{"term", t}});
     }
     notify();
     return {};

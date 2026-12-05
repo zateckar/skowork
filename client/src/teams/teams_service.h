@@ -9,6 +9,7 @@
 #include "base/time.h"
 #include "runtime/tools.h"
 #include "storage/database.h"
+#include "storage/kv_state.h"
 #include "teams/teams_extract.h"
 
 #include <atomic>
@@ -130,6 +131,7 @@ private:
     void publish(const std::vector<TeamsEvent>& events);
 
     TeamsEnv env_;
+    KvState kv_;  // teams_state
     std::mutex sync_mx_;
     std::mutex mx_;
     std::vector<std::function<void(const TeamsEvent&)>> listeners_;

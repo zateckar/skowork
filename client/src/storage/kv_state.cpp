@@ -2,6 +2,7 @@
 
 #include "storage/database.h"
 
+#include <charconv>
 #include <mutex>
 
 namespace wb {
@@ -25,11 +26,10 @@ std::string KvState::get(const std::string& key, const std::string& fallback) co
 long long KvState::get_int(const std::string& key, long long fallback) const {
     const auto v = find(key);
     if (!v || v->empty()) return fallback;
-    try {
-        return std::stoll(*v);
-    } catch (...) {
-        return fallback;
-    }
+    long long n = 0;
+    const char* end = v->data() + v->size();
+    const auto [ptr, ec] = std::from_chars(v->data(), end, n);
+    return ec == std::errc() && ptr == end ? n : fallback;  // the whole value: "12abc" is not a number
 }
 
 Status KvState::put(const std::string& key, const std::string& value) {

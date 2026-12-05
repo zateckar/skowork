@@ -1,5 +1,6 @@
 #include "scheduler/file_watcher.h"
 
+#include "base/strings.h"
 #include "platform/win.h"
 
 #include <windows.h>
@@ -46,9 +47,7 @@ bool name_matches(const std::string& name, const std::string& patterns) {
     while (start <= ps.size()) {
         size_t semi = ps.find(';', start);
         if (semi == std::string::npos) semi = ps.size();
-        std::string p = ps.substr(start, semi - start);
-        p.erase(0, p.find_first_not_of(' '));
-        p.erase(p.find_last_not_of(' ') + 1);
+        const std::string p = trim(std::string_view(ps).substr(start, semi - start), " ");
         if (!p.empty() && glob(n, 0, widen(p), 0)) return true;
         start = semi + 1;
     }

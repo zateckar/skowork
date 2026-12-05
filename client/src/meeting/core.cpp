@@ -359,8 +359,8 @@ Result<ParsedContainer> parse_container(const std::uint8_t* data, size_t n) {
 // ---- transcripts -----------------------------------------------------------------------------------------------------
 
 Result<std::vector<Segment>> parse_segments(const json& j) {
-    const json* segs = jobj(j, "segments");
-    if (!segs || !segs->is_array()) return make_error("invalid", "the transcription result has no segments");
+    const json* segs = jarr(j, "segments");
+    if (!segs) return make_error("invalid", "the transcription result has no segments");
     std::vector<Segment> out;
     for (const auto& s : *segs) {
         if (!s.is_object()) return make_error("invalid", "a segment is not an object");

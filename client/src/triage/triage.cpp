@@ -93,7 +93,7 @@ std::string prepare_preamble(const std::string& scope, const std::string& item_i
     return s;
 }
 
-TriageService::TriageService(TriageEnv env) : env_(std::move(env)) {}
+TriageService::TriageService(TriageEnv env) : env_(std::move(env)), state_(*env_.db, "triage_state") {}
 
 TriageService::~TriageService() { stop(); }
 
@@ -136,7 +136,7 @@ void TriageService::notify() {
 
 // ---- state ------------------------------------------------------------------------------------------------------------
 
-KvState TriageService::state() { return {*env_.db, "triage_state"}; }
+std::string TriageService::deferred_key(const std::string& scope, const std::string& item_id) { return "deferred." + scope + "|" + item_id; }
 
 std::string TriageService::get(const std::string& key, const std::string& fallback) { return state().get(key, fallback); }
 
@@ -388,11 +388,7 @@ std::string TriageService::revision(const std::string& scope, const std::string&
 // ---- withdrawal ---------------------------------------------------------------------------------------------------------
 
 Status TriageService::withdraw(const std::string& scope, const std::string& item_id) {
-    {
-        auto k = env_.db->prepare("DELETE FROM triage_state WHERE key=?1");  // a deferral (D9) ends with the item
-        k.bind(1, "deferred." + scope + "|" + item_id);
-        if (Status st = k.run(); !st) return st;
-    }
+    if (Status st = state().erase(deferred_key(scope, item_id)); !st) return st;  // a deferral (D9) ends with the item
     auto q = env_.db->prepare("SELECT thread_id, suggestion FROM triage_items WHERE scope=?1 AND item_id=?2");
     q.bind(1, scope).bind(2, item_id);
     if (!q.step()) return {};
@@ -514,7 +510,7 @@ std::optional<std::string> TriageService::defer(const std::string& scope, const 
     q.bind(1, scope).bind(2, item_id);
     if (!q.step()) return std::nullopt;
     const std::string thread = q.col_text(0), suggestion = q.col_text(1);
-    const std::string key = "deferred." + scope + "|" + item_id;  // the item's state stays; triage_state marks it
+    const std::string key = deferred_key(scope, item_id);  // the item's state stays; triage_state marks it
     if (!get(key).empty()) return std::nullopt;
     if (thread.empty()) {  // nothing shown yet: forget it, it is taken in again when it comes into view
         auto d = env_.db->prepare("DELETE FROM triage_items WHERE scope=?1 AND item_id=?2");
@@ -561,9 +557,7 @@ bool TriageService::take_in_calendar_view(const Settings& s) {
                                               "WHERE scope='calendar' AND item_id=?1");
                     u.bind(1, e.id).bind(2, revision("calendar", e.id)).bind(3, now);
                     if (Status st = u.run(); !st) return st;
-                    auto d = env_.db->prepare("DELETE FROM triage_state WHERE key=?1");
-                    d.bind(1, key);
-                    if (Status st = d.run(); !st) return st;
+                    if (Status st = state().erase(key); !st) return st;
                     auto t = env_.db->prepare("SELECT thread_id FROM triage_items WHERE scope='calendar' AND item_id=?1");
                     t.bind(1, e.id);
                     if (t.step() && !t.col_text(0).empty()) returning.push_back(t.col_text(0));
@@ -645,7 +639,7 @@ bool TriageService::archive_set_aside_once() {
         bool deferred = false;
         {
             const std::lock_guard lock(env_.db->mutex());
-            deferred = !get("deferred." + scope + "|" + item).empty();
+            deferred = !get(deferred_key(scope, item)).empty();
         }
         if (!deferred && !out_of_view(s, scope, item) && !(exists(scope, item) && lapsed(scope, source_time(scope, item), now))) continue;
         leave_inbox(thread);
@@ -788,9 +782,8 @@ Status TriageService::acknowledge_gap() {
     if (n.step() && n.col_int(0) >= kMaxPending) return make_error("full", "1,000 events are still waiting to be evaluated");
     const Status s = env_.db->transaction([&]() -> Status {
         for (const char* scope : {"mail", "calendar", "teams"}) {
-            auto d = env_.db->prepare("DELETE FROM triage_state WHERE key=?1 OR key=?2");
-            d.bind(1, std::string("gap.") + scope).bind(2, std::string("gap_missed.") + scope);
-            if (Status st = d.run(); !st) return st;
+            if (Status st = state().erase(std::string("gap.") + scope); !st) return st;
+            if (Status st = state().erase(std::string("gap_missed.") + scope); !st) return st;
         }
         return put("baseline", "pending");  // a fresh baseline before triage resumes
     });
@@ -808,9 +801,7 @@ Status TriageService::delete_data() {
             if (Status st = env_.db->exec("DELETE FROM triage_items;"); !st) return st;
             for (const char* key : {"expired_count", "uncertain_count", "gap.mail", "gap.calendar", "gap.teams", "gap_missed.mail",
                                     "gap_missed.calendar", "gap_missed.teams", "last_error", "failures"}) {
-                auto d = env_.db->prepare("DELETE FROM triage_state WHERE key=?1");
-                d.bind(1, key);
-                if (Status st = d.run(); !st) return st;
+                if (Status st = state().erase(key); !st) return st;
             }
             return bump("generation");
         });
@@ -1219,12 +1210,7 @@ Status TriageService::stop_series(const std::string& thread_id) {
 }
 
 Status TriageService::resume_series(const std::string& series_id) {
-    {
-        const std::lock_guard lock(env_.db->mutex());
-        auto d = env_.db->prepare("DELETE FROM triage_state WHERE key=?1");
-        d.bind(1, "series.stopped." + series_id);
-        if (Status st = d.run(); !st) return st;
-    }
+    if (Status st = state().erase("series.stopped." + series_id); !st) return st;
     notify();
     return {};
 }

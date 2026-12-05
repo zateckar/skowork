@@ -25,9 +25,7 @@ Item read(const Statement& s) {
     it.prep_run_id = s.col_text(10);
     it.prepared_at = s.col_int(11);
     it.refreshed = s.col_int(12) != 0;
-    if (const auto r = parse_json(s.col_text(13)); r && r->is_array())
-        for (const auto& x : *r)
-            if (x.is_string()) it.reminders.push_back(x.get<std::string>());
+    if (const auto r = parse_json(s.col_text(13))) it.reminders = json_strings(*r);
     it.notice = s.col_text(14);
     it.created_at = s.col_int(15);
     it.updated_at = s.col_int(16);

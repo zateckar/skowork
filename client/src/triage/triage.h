@@ -234,7 +234,9 @@ private:
     // Takes in calendar events that came into view; deferred items are queued again. True when any was queued.
     bool take_in_calendar_view(const Settings& s);
     Settings settings();
-    KvState state();  // triage_state
+    KvState& state() { return state_; }  // triage_state
+    // The triage_state key that marks a deferred item (D9).
+    static std::string deferred_key(const std::string& scope, const std::string& item_id);
     std::string get(const std::string& key, const std::string& fallback = {});
     long long get_int(const std::string& key, long long fallback = 0);
     Status put(const std::string& key, const std::string& value);
@@ -260,6 +262,7 @@ private:
     void run();
 
     TriageEnv env_;
+    KvState state_;
     std::mutex worker_mx_;
     std::condition_variable cv_;
     std::thread worker_;

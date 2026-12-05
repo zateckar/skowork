@@ -4,7 +4,7 @@
 #include "base/strings.h"
 #include "base/time.h"
 #include "platform/log.h"
-#include "storage/kv_state.h"
+
 #include "teams/indexeddb.h"
 #include "teams/leveldb.h"
 #include "teams/snapshot.h"
@@ -117,7 +117,7 @@ std::string conversation_label(const StoredConversation& c) {
     return "Group chat";
 }
 
-TeamsService::TeamsService(TeamsEnv env) : env_(std::move(env)) {
+TeamsService::TeamsService(TeamsEnv env) : env_(std::move(env)), kv_(*env_.db, "teams_state") {
     if (!env_.read) {
         const auto dir = env_.private_dir;
         env_.read = [dir](const std::filesystem::path& cache) { return default_read(cache, dir); };
@@ -171,11 +171,9 @@ void TeamsService::loop() {
 
 // ---- settings ----
 
-std::string TeamsService::state(const std::string& key, const std::string& fallback) {
-    return KvState(*env_.db, "teams_state").get(key, fallback);
-}
+std::string TeamsService::state(const std::string& key, const std::string& fallback) { return kv_.get(key, fallback); }
 
-Status TeamsService::put_state(const std::string& key, const std::string& value) { return KvState(*env_.db, "teams_state").put(key, value); }
+Status TeamsService::put_state(const std::string& key, const std::string& value) { return kv_.put(key, value); }
 
 long long TeamsService::policy_int(const std::string& key, long long fallback, long long min) {
     const auto v = env_.policy ? env_.policy(key) : std::nullopt;
@@ -517,14 +515,13 @@ Result<TeamsReport> TeamsService::sync_now() {
             !s)
             return s;
         if (Status s = env_.db->prepare("DELETE FROM teams_messages WHERE at_ms < ?1").bind(1, cutoff).run(); !s) return s;
-        if (Status s = env_.db->prepare("INSERT OR REPLACE INTO teams_state(key, value) VALUES('last_read', ?1)").bind(1, std::to_string(now)).run(); !s) return s;
+        if (Status s = put_state("last_read", std::to_string(now)); !s) return s;
         // The baseline is set by the first read that found messages: an empty or not yet filled cache is no baseline.
         if (backfill && !ex->messages.empty())
-            if (Status s = env_.db->prepare("INSERT OR REPLACE INTO teams_state(key, value) VALUES('baseline', ?1)").bind(1, std::to_string(now)).run(); !s)
-                return s;
-        if (Status s = env_.db->exec("DELETE FROM teams_state WHERE key='quiet'"); !s) return s;
+            if (Status s = put_state("baseline", std::to_string(now)); !s) return s;
+        if (Status s = kv_.erase("quiet"); !s) return s;
         if (!me.empty()) {
-            if (Status s = env_.db->prepare("INSERT OR REPLACE INTO teams_state(key, value) VALUES('me', ?1)").bind(1, me).run(); !s) return s;
+            if (Status s = put_state("me", me); !s) return s;
             // The user may have become known only now (the mail account connected later): stored messages follow.
             if (Status s = env_.db->prepare("UPDATE teams_messages SET mine = (lower(sender_mri) = ?1) WHERE mine <> (lower(sender_mri) = ?1)").bind(1, me).run(); !s)
                 return s;
@@ -716,7 +713,7 @@ std::optional<json> TeamsService::knowledge_item(const std::string& id) {
                 {"body", "Teams " + (c->type == "chat" ? std::string("chat") : c->type) + ": " + name + "\nDate: " + date + "\n\n" +
                              day_text(conv, start, end)},
                 {"at", list.front().at_ms},
-                {"ref", "teams:" + conv},
+                {"ref", teams_ref(conv)},
                 {"withheld", false},
                 {"people", people}};
 }

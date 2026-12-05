@@ -14,15 +14,12 @@ std::string parse_msip_labels(std::string_view value) {
     while (pos < value.size()) {
         size_t end = value.find(';', pos);
         if (end == std::string_view::npos) end = value.size();
-        std::string entry(value.substr(pos, end - pos));
+        const std::string entry = trim(value.substr(pos, end - pos), " \t");
         pos = end + 1;
-        const auto first = entry.find_first_not_of(" \t");
-        if (first == std::string::npos) continue;
-        entry = entry.substr(first);
+        if (entry.empty()) continue;
         // Compared case-insensitively: the GUID's case varies between clients.
         constexpr std::string_view prefix = "msip_label_";
         constexpr std::string_view suffix = "_enabled=true";
-        while (!entry.empty() && (entry.back() == ' ' || entry.back() == '\t')) entry.pop_back();
         const std::string lower = to_lower(entry);
         if (lower.size() <= prefix.size() + suffix.size() || lower.compare(0, prefix.size(), prefix) != 0) continue;
         if (lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) != 0) continue;

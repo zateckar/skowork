@@ -143,7 +143,7 @@ Result<std::vector<Classification>> classify(model::IChatModel& model, const std
     if (!parsed) return invalid_response("the answer is not one JSON object");
     // harden-triage-batches D4: the results array alone, without its wrapper, is the same answer (seen on real data).
     if (parsed->is_array()) parsed = json{{"results", std::move(*parsed)}};
-    if (!parsed->is_object() || parsed->size() != 1 || !parsed->contains("results") || !(*parsed)["results"].is_array())
+    if (!parsed->is_object() || parsed->size() != 1 || !jarr(*parsed, "results"))
         return invalid_response("the answer has no results array");
     if ((*parsed)["results"].size() != events.size()) return invalid_response("the number of results does not match the events");
     std::map<std::string, Classification> by_key;

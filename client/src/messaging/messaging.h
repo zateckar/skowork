@@ -8,6 +8,7 @@
 #include "base/result.h"
 #include "runtime/tools.h"
 #include "storage/database.h"
+#include "storage/kv_state.h"
 
 #include <atomic>
 #include <functional>
@@ -57,9 +58,9 @@ public:
     [[nodiscard]] json chat(const std::string& id);               // one Chat, or null
     [[nodiscard]] json messages(const std::string& chat, int limit = 200);  // oldest first, pending ones last
     [[nodiscard]] long long unread_total();
-    [[nodiscard]] json status();  // {enabled, connected, me, busy, unread}
-    // The last cache write that failed ("" when none has): the cache is a copy, so a failed write is logged and the
-    // service goes on; the next catch-up writes it again.
+    [[nodiscard]] json status();  // {enabled, connected, me, busy, unread, storage_error}
+    // The last cache write that failed, "" when none has or a later write succeeded: the cache is a copy, so a failed
+    // write is logged and the service goes on; the next catch-up writes it again. status() reports it as storage_error.
     [[nodiscard]] std::string last_storage_error();
 
     // ---- what the user and the agent do
@@ -99,6 +100,7 @@ private:
 
     Database& db_;
     MessagingEnv env_;
+    KvState state_;  // msg_state
     std::mutex sync_mx_;  // one catch-up or outbox flush at a time
     std::atomic<bool> synced_{false};  // a catch-up succeeded since the connection came up
     std::mutex presence_mx_;

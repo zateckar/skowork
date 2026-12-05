@@ -91,9 +91,9 @@ long long source_ms_of(const json& rec) {
 }
 
 int recipients_of(const json& it) {
-    const json* to = jobj(it, "to");
-    const json* cc = jobj(it, "cc");
-    return (to && to->is_array() ? static_cast<int>(to->size()) : 0) + (cc && cc->is_array() ? static_cast<int>(cc->size()) : 0);
+    const json* to = jarr(it, "to");
+    const json* cc = jarr(it, "cc");
+    return (to ? static_cast<int>(to->size()) : 0) + (cc ? static_cast<int>(cc->size()) : 0);
 }
 
 }  // namespace

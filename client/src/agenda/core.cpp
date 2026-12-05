@@ -308,7 +308,7 @@ Result<std::vector<Candidate>> parse_detection(const std::string& text, const st
     for (size_t i = 0; i < items.size(); ++i) {
         const json& entry = list[i];
         if (!entry.is_object() || entry.size() != 2 || !is_string(entry, "id", 512) || jstr(entry, "id") != items[i].id ||
-            !entry.contains("candidates") || !entry["candidates"].is_array() || entry["candidates"].size() > kMaxCandidatesPerItem)
+            !jarr(entry, "candidates") || entry["candidates"].size() > kMaxCandidatesPerItem)
             return invalid_response();
         for (const json& c : entry["candidates"]) {
             if (!c.is_object() || c.size() != fields.size()) return invalid_response();

@@ -5055,14 +5055,7 @@ void KgStore::set_meta(const std::string& key, const std::string& value) {
 // ---- Sharing ------------------------------------------------------------------------------------------------------------
 
 namespace {
-std::vector<std::string> groups_from(const std::string& text) {
-    std::vector<std::string> out;
-    const json j = json::parse(text, nullptr, false);
-    if (j.is_array())
-        for (const auto& g : j)
-            if (g.is_string()) out.push_back(g.get<std::string>());
-    return out;
-}
+std::vector<std::string> groups_from(const std::string& text) { return json_strings(json::parse(text, nullptr, false)); }
 constexpr const char* kShareColumns = "source, ext_id, remote_id, title, groups, item_hash, content_hash, size, state, error, rule, updated_at";
 ShareRow read_share(const Statement& s) {
     return {s.col_text(0), s.col_text(1), s.col_text(2), s.col_text(3), groups_from(s.col_text(4)), s.col_text(5),

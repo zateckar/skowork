@@ -21,9 +21,7 @@ MeetingRecord read(const Statement& s) {
     m.event_id = s.col_text(6);
     m.series_id = s.col_text(7);
     m.event_link = s.col_text(8);
-    if (const auto a = parse_json(s.col_text(9)); a && a->is_array())
-        for (const auto& x : *a)
-            if (x.is_string()) m.attendees.push_back(x.get<std::string>());
+    if (const auto a = parse_json(s.col_text(9))) m.attendees = json_strings(*a);
     m.detected_at = s.col_int(10);
     m.started_at = s.col_int(11);
     m.ended_at = s.col_int(12);
@@ -39,9 +37,7 @@ MeetingRecord read(const Statement& s) {
     if (const auto sp = parse_json(s.col_text(22)); sp && sp->is_object())
         for (const auto& [k, v] : sp->items())
             if (v.is_string()) m.speakers[k] = v.get<std::string>();
-    if (const auto v = parse_json(s.col_text(23)); v && v->is_array())
-        for (const auto& x : *v)
-            if (x.is_string()) m.vocabulary.push_back(x.get<std::string>());
+    if (const auto v = parse_json(s.col_text(23))) m.vocabulary = json_strings(*v);
     m.live_from_ms = s.col_int(24);
     if (const auto meta = parse_json(s.col_text(25)); meta && meta->is_object())
         for (const auto& [k, v] : meta->items())

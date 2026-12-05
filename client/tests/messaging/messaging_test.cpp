@@ -278,11 +278,15 @@ TEST(Messaging, FailedCacheWritesAreReportedAndRetried) {
     ASSERT_FALSE(failed);
     EXPECT_NE(failed.error().message.find("disk is full"), std::string::npos);
     EXPECT_NE(r.svc->last_storage_error().find("message"), std::string::npos);
+    EXPECT_EQ(jstr(r.svc->status(), "storage_error"), r.svc->last_storage_error());
     EXPECT_TRUE(r.svc->messages("chat-bob").empty());
 
+    // A write that succeeds again clears it.
     ASSERT_TRUE(r.db->exec("DROP TRIGGER no_messages;"));
     ASSERT_TRUE(r.svc->sync());
     EXPECT_EQ(r.svc->messages("chat-bob").size(), 2u);
+    EXPECT_EQ(r.svc->last_storage_error(), "");
+    EXPECT_EQ(jstr(r.svc->status(), "storage_error"), "");
 }
 
 // client/work-inbox Chat Entries and Chat Entry Triage (add-chats-in-inbox 1.1): the messaging service keeps chat_inbox

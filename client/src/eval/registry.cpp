@@ -150,15 +150,11 @@ json Variant::effective() const {
 }
 
 std::string Variant::text(std::string_view name) const {
-    const json all = effective();
-    const auto it = all.find(std::string(name));
-    return it != all.end() && it->is_string() ? it->get<std::string>() : std::string{};
+    return jstr(effective(), std::string(name).c_str());
 }
 
 double Variant::number(std::string_view name) const {
-    const json all = effective();
-    const auto it = all.find(std::string(name));
-    return it != all.end() && it->is_number() ? it->get<double>() : 0.0;
+    return jnum(effective(), std::string(name).c_str());
 }
 
 std::string Variant::choice(std::string_view name) const { return text(name); }

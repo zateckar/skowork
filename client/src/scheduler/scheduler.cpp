@@ -194,8 +194,8 @@ Result<json> Scheduler::validate(const json& def, const std::string& except_id) 
     out["prompt"] = prompt;
     out["skill"] = jstr(def, "skill");
     out["thread_mode"] = mode;
-    out["enabled"] = !def.contains("enabled") || !def["enabled"].is_boolean() || def["enabled"].get<bool>();
-    out["notify"] = !def.contains("notify") || !def["notify"].is_boolean() || def["notify"].get<bool>();
+    out["enabled"] = jbool(def, "enabled", true);
+    out["notify"] = jbool(def, "notify", true);
     return out;
 }
 

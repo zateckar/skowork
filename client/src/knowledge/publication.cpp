@@ -27,12 +27,6 @@ constexpr int kMaxCategoryFacts = 20'000;          // facts read per category
 
 std::string sha256_hex(std::string_view s) { return hex_encode(sha256(s)); }
 
-std::vector<std::string> strings_of(const json& j) {
-    std::vector<std::string> out;
-    for (const auto& v : json_strings(j))
-        if (auto t = trim(v); !t.empty()) out.push_back(std::move(t));
-    return out;
-}
 
 // A public label: one line, trimmed, at most kMaxPublicLabel bytes; empty when nothing is left.
 std::string public_label(std::string s) {
@@ -106,7 +100,7 @@ struct KnowledgeService::Eligibility {
 
 std::vector<std::string> KnowledgeService::derived_sources_policy() {
     if (env_.policy)
-        if (const auto v = env_.policy("knowledge.sharing.derived_sources"); v && v->is_array()) return strings_of(*v);
+        if (const auto v = env_.policy("knowledge.sharing.derived_sources"); v && v->is_array()) return json_strings_trimmed(*v);
     return {"files", "notes"};
 }
 
@@ -217,11 +211,11 @@ Result<json> KnowledgeService::publication_options() {
     const auto policy = sharing_policy();
     const bool any = std::find(policy.begin(), policy.end(), "*") != policy.end();
     json groups = json::array();
-    for (const auto& g : strings_of(mine->value("permitted_groups", json::array())))
+    for (const auto& g : json_strings_trimmed(mine->value("permitted_groups", json::array())))
         if (any || std::find(policy.begin(), policy.end(), g) != policy.end()) groups.push_back(g);
     const auto local = derived_sources_policy();
     json derived = json::array();
-    for (const auto& k : strings_of(mine->value("derived_sources", json::array())))
+    for (const auto& k : json_strings_trimmed(mine->value("derived_sources", json::array())))
         if (std::find(local.begin(), local.end(), k) != local.end()) derived.push_back(k);
     json categories = json::array();
     for (const auto& c : store_->categories()) categories.push_back({{"id", c.id}, {"name", c.name}});
@@ -252,10 +246,10 @@ Result<json> KnowledgeService::preview_publication(const json& request) {
                               "Earlier removals from this publication are not confirmed by the server yet. Review it again once they are.");
     }
     // The audience: Groups the server and policy permit now.
-    const auto offered = strings_of((*options)["groups"]);
+    const auto offered = json_strings_trimmed((*options)["groups"]);
     std::vector<std::string> groups;
     const json chosen_groups = request.contains("groups") || !current ? request.value("groups", json::array()) : json(current->groups);
-    for (const auto& g : strings_of(chosen_groups)) {
+    for (const auto& g : json_strings_trimmed(chosen_groups)) {
         if (std::find(offered.begin(), offered.end(), g) == offered.end())
             return make_error("GROUP_NOT_PERMITTED", "You cannot publish to " + g + ".");
         if (std::find(groups.begin(), groups.end(), g) == groups.end()) groups.push_back(g);
@@ -281,7 +275,7 @@ Result<json> KnowledgeService::preview_publication(const json& request) {
     std::set<long long> deselected;
     for (const auto& f : request.value("exclude", json::array()))
         if (f.is_number_integer()) deselected.insert(f.get<long long>());
-    const auto derived = strings_of((*options)["derived_sources"]);
+    const auto derived = json_strings_trimmed((*options)["derived_sources"]);
     const std::set<std::string> permitted(derived.begin(), derived.end());
     const auto generation = store_->knowledge_generation();
     if (!generation) return make_error("schema", "Knowledge is not ready for publishing yet.");
@@ -456,7 +450,7 @@ Result<json> KnowledgeService::confirm_publication(const std::string& token) {
     const json target = parse_json(p->target).value_or(json::object());
     const auto local = derived_sources_policy();
     std::vector<std::string> derived;
-    for (const auto& k : strings_of(json::parse(p->policy, nullptr, false).value("derived", json::array())))
+    for (const auto& k : json_strings_trimmed(json::parse(p->policy, nullptr, false).value("derived", json::array())))
         if (std::find(local.begin(), local.end(), k) != local.end()) derived.push_back(k);
     if (json{{"derived", derived}, {"groups", sharing_policy()}}.dump() != p->policy)
         return stale("Sharing policy changed since the preview; preview the publication again.");
@@ -479,7 +473,7 @@ Result<json> KnowledgeService::confirm_publication(const std::string& token) {
     PublicationRow row;
     row.id = id;
     row.title = jstr(summary, "title");
-    row.groups = strings_of(summary.value("groups", json::array()));
+    row.groups = json_strings_trimmed(summary.value("groups", json::array()));
     for (const auto& c : summary.value("categories", json::array()))
         if (c.is_number_integer()) row.categories.push_back(c.get<long long>());
     row.revision = jint(*r, "revision");
