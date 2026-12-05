@@ -281,23 +281,18 @@ void SkillEditor::save() {
 }
 
 void SkillEditor::ask_delete() {
-    auto d = std::make_unique<ui::Dialog>(shell_.ui(), "skill-delete-dialog", shell_.t("skill_editor.delete_title", {{"name", u16(original_)}}));
-    d->body().emplace<ui::Label>(shell_.ui(), shell_.t("skill_editor.delete_body"));
-    ui::Dialog* dp = d.get();
     std::weak_ptr<int> alive = alive_;
-    d->add_button("skill-delete-confirm", shell_.t("skill_editor.delete"), ui::Button::Kind::primary, [this, alive, dp] {
-        dp->close();
-        shell_.call("skills.delete", {{"name", original_}}, [this, alive](Result<json> r) {
-            if (!alive.lock()) return;
-            if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
-            shell_.announce(shell_.t("skill_editor.deleted", {{"name", u16(original_)}}));
-            shell_.navigate(settings_hash("skills"));
-        });
-    });
-    ui::Button* cancel = d->add_button("skill-delete-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
-    shell_.window().modal().show(std::move(d));
-    shell_.window().tree().set_focus(cancel);  // a destructive action is never the default
-    shell_.window().render();
+    shell_.confirm({.dialog_id = "skill-delete-dialog", .confirm_id = "skill-delete-confirm", .cancel_id = "skill-delete-cancel", .body_id = {},
+                    .title = shell_.t("skill_editor.delete_title", {{"name", u16(original_)}}), .body = shell_.t("skill_editor.delete_body"),
+                    .confirm = shell_.t("skill_editor.delete"), .cancel = shell_.t("settings.cancel")},
+                   [this, alive] {
+                       shell_.call("skills.delete", {{"name", original_}}, [this, alive](Result<json> r) {
+                           if (!alive.lock()) return;
+                           if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
+                           shell_.announce(shell_.t("skill_editor.deleted", {{"name", u16(original_)}}));
+                           shell_.navigate(settings_hash("skills"));
+                       });
+                   });
 }
 
 void SkillEditor::restore() {

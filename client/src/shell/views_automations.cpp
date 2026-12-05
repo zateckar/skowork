@@ -385,15 +385,10 @@ AutomationEditor::AutomationEditor(Shell& shell, const Route& route)
     auto* actions = emplace<Node>("automation-editor-actions");
     actions->axis = ui::Axis::row;
     actions->gap = 8;
-    save_ = actions->emplace<ui::Button>(shell_.ui(), "automation-save", shell_.t("automation_editor.save"), ui::Button::Kind::primary);
-    save_->width = Sizing::fit;
-    save_->on_click = [this] { save(); };
-    auto* back = actions->emplace<ui::Button>(shell_.ui(), "automation-back", shell_.t("automation.back"));
-    back->width = Sizing::fit;
-    back->on_click = [this] { shell_.navigate(settings_hash("automations")); };
-    delete_ = actions->emplace<ui::Button>(shell_.ui(), "automation-delete", shell_.t("automation_editor.delete"), ui::Button::Kind::subtle);
-    delete_->width = Sizing::fit;
-    delete_->on_click = [this] { ask_delete(); };
+    save_ = add_button(*actions, shell_.ui(), "automation-save", shell_.t("automation_editor.save"), [this] { save(); }, ui::Button::Kind::primary);
+    add_button(*actions, shell_.ui(), "automation-back", shell_.t("automation.back"), [this] { shell_.navigate(settings_hash("automations")); });
+    delete_ = add_button(*actions, shell_.ui(), "automation-delete", shell_.t("automation_editor.delete"), [this] { ask_delete(); },
+                         ui::Button::Kind::subtle);
     delete_->visible = !id_.empty();
     show_kind();
     load();
@@ -515,23 +510,19 @@ void AutomationEditor::save() {
 
 void AutomationEditor::ask_delete() {
     const std::u16string title = name_->text();
-    auto d = std::make_unique<ui::Dialog>(shell_.ui(), "automation-delete-dialog", shell_.t("automation_editor.delete_title", {{"name", title}}));
-    d->body().emplace<ui::Label>(shell_.ui(), shell_.t("automation_editor.delete_body"));
-    ui::Dialog* dp = d.get();
     std::weak_ptr<int> alive = alive_;
-    d->add_button("automation-delete-confirm", shell_.t("automation_editor.delete"), ui::Button::Kind::primary, [this, alive, dp, title] {
-        dp->close();
-        shell_.call("automations.delete", {{"id", id_}}, [this, alive, title](Result<json> r) {
-            if (!alive.lock()) return;
-            if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
-            shell_.announce(shell_.t("automation_editor.deleted", {{"name", title}}));
-            shell_.navigate(settings_hash("automations"));
-        });
-    });
-    ui::Button* cancel = d->add_button("automation-delete-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
-    shell_.window().modal().show(std::move(d));
-    shell_.window().tree().set_focus(cancel);  // a destructive action is never the default
-    shell_.window().render();
+    shell_.confirm({.dialog_id = "automation-delete-dialog", .confirm_id = "automation-delete-confirm", .cancel_id = "automation-delete-cancel",
+                    .body_id = {}, .title = shell_.t("automation_editor.delete_title", {{"name", title}}),
+                    .body = shell_.t("automation_editor.delete_body"), .confirm = shell_.t("automation_editor.delete"),
+                    .cancel = shell_.t("settings.cancel")},
+                   [this, alive, title] {
+                       shell_.call("automations.delete", {{"id", id_}}, [this, alive, title](Result<json> r) {
+                           if (!alive.lock()) return;
+                           if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
+                           shell_.announce(shell_.t("automation_editor.deleted", {{"name", title}}));
+                           shell_.navigate(settings_hash("automations"));
+                       });
+                   });
 }
 
 }  // namespace wb::shell
