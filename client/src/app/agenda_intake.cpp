@@ -27,7 +27,7 @@ agenda::SourceItem agenda_teams_item(const teams::StoredTeamsMessage& m, const t
     s.user_addressed = addressed;
     s.recipients = c.type == "chat" ? 1 : c.type == "channel" ? agenda::kBroadcastRecipients : 8;
     s.at_ms = m.at_ms;
-    s.link = "teams:" + m.conversation_id;
+    s.link = teams_ref(m.conversation_id);
     return s;
 }
 

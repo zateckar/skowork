@@ -719,7 +719,7 @@ std::optional<json> TeamsService::knowledge_item(const std::string& id) {
                 {"body", "Teams " + (c->type == "chat" ? std::string("chat") : c->type) + ": " + name + "\nDate: " + date + "\n\n" +
                              day_text(conv, start, end)},
                 {"at", list.front().at_ms},
-                {"ref", "teams:" + conv},
+                {"ref", teams_ref(conv)},
                 {"withheld", false},
                 {"people", people}};
 }

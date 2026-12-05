@@ -1,5 +1,6 @@
 #include "app/knowledge_rpc.h"
 
+#include "base/source_ref.h"
 #include "base/strings.h"
 #include "base/time.h"
 #include "runtime/run_context.h"
@@ -245,7 +246,7 @@ std::optional<json> knowledge_mail_item(mail::MailStore& store, const std::strin
         return json{{"title", m->subject.empty() ? "(no subject)" : m->subject},
                     {"body", "From: " + from + "\nSubject: " + m->subject + "\n\n" + body},
                     {"at", m->received_at},
-                    {"ref", m->web_link.empty() ? "mail:" + m->id : m->web_link},
+                    {"ref", m->web_link.empty() ? mail_ref(m->id) : m->web_link},
                     {"withheld", false},
                     {"people", people_json(people)}};
     }
@@ -258,7 +259,7 @@ std::optional<json> knowledge_mail_item(mail::MailStore& store, const std::strin
                 {"body", e->body},
                 {"at", e->start_at},
                 {"location", e->location},
-                {"ref", e->web_link.empty() ? "calendar:" + e->id : e->web_link},
+                {"ref", e->web_link.empty() ? calendar_ref(e->id) : e->web_link},
                 {"withheld", false},
                 {"people", people_json(people)}};
 }
