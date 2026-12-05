@@ -88,6 +88,20 @@ Alternatives considered: a typed per-method wrapper layer. That is deferred to M
 - Visible: `format_bytes` uses the language's units and decimal separator, so Czech shows "kB" and Knowledge sizes show one decimal place.
 - Not done: converting `KnowledgeView::ask_confirm` and `ChatsView::ask_leave` to `Shell::confirm`, because it would change their button order.
 
+**D10. Second review pass (review2/infra, review2/domain, review2/shell).**
+- Fixed defects:
+  - The loopback app server and the egress proxy notified their idle condition after unlocking, so `stop()` could free it first; they now notify under the lock.
+  - `WorkerHost::shutdown()` (at quit) refuses later calls with `stopping`, so queued work cannot start worker processes during quit. `stop_all()` stays restartable.
+  - Graph event creates without a call id used a millisecond timestamp as `transactionId`; it is random now.
+  - UTC formatting was wrong before 1970.
+  - A Remote task's creation time was shown as ISO text; the window now formats it like every other time (d.m.yyyy, 24-hour).
+  - The local API pipe had a moment with no listening instance, so a concurrent client failed with "not found". The server now listens on the next instance before serving a connection, and a client retries "not found" for 250 ms.
+  - Event bus: a handler no longer runs after its subscription is reset (restructure-client-composition D2).
+  - Messaging status reports the last cache write error, cleared by the next successful write.
+  - Activating or removing a speech package failed when a scanner or the search indexer briefly held a new file; both now retry the folder move for up to 2 seconds.
+- Shared helpers now used throughout: `KvState` (one per service, strict `get_int`), the `source_ref` formatters, `jarr`/`jnum`/`jstrings`/`jstrings_trimmed`, `wb::trim`, `ui::trim16`/`ui::blank16`, local date helpers in `base/time.h`, `hex_digit`, `as_socket`/`unique_socket`, `make_job`, `com_init`, `Database::read_transaction`, `App::push_status`, `ui::Lifetime`, `ui::ScopedTimer`, `Shell::confirm` for the automation and skill deletes.
+- Not done: converting the agenda, apps, knowledge-forget and triage delete dialogs to `Shell::confirm` would change their button order; merging the app server's and the proxy's accept loops is a larger design change.
+
 ## Proposed Major Changes (not part of this change; each needs the user's approval)
 
 - **M1. Composition root split into capability modules.** Give each capability (mail, Teams, knowledge, meetings, agenda, triage, report, scheduler, tools, MCP, browser and so on) a module with `start(Deps&)`, `register_rpc`, `tick` and `stop`, in its own file. `App` keeps the modules in dependency order and stops them in reverse. This also gives one `ServiceSlot<T>` for every service read from other threads, replacing the mixed `std::atomic<T*>` "live" pointers and plain `unique_ptr`s read from pool and pipe threads (a formal data race today). The pipe starts only after wiring. Features that do not need the agent stop depending on `AgentService` creation.
