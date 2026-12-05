@@ -1,22 +1,13 @@
 #include "shell/inbox_model.h"
 
+#include "base/time.h"
+
 #include <ctime>
 #include <map>
 
 namespace wb::shell {
 
 namespace {
-
-std::tm local_tm(long long ms) {
-    const auto t = static_cast<std::time_t>(ms / 1000 - (ms % 1000 < 0 ? 1 : 0));
-    std::tm tm{};
-#ifdef _WIN32
-    localtime_s(&tm, &t);
-#else
-    localtime_r(&t, &tm);
-#endif
-    return tm;
-}
 
 long long make_local(std::tm tm) {
     tm.tm_isdst = -1;

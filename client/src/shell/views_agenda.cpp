@@ -4,6 +4,7 @@
 // (Agenda View Layout). The host does the work
 // (agenda.list, .done, .dismiss, .edit, .prepare, .status, .set, .delete_all).
 #include "shell/feed.h"
+#include "base/time.h"
 #include "shell/format.h"
 #include "shell/shell.h"
 #include "ui/text16.h"
@@ -16,22 +17,13 @@ using ui::TextStyle;
 
 namespace {
 
-constexpr long long kDayMs = 86'400'000;
-
-long long local_day(long long ms, long long tz_min) {
-    const long long local = ms + tz_min * 60'000;
-    return local >= 0 ? local / kDayMs : (local - kDayMs + 1) / kDayMs;
-}
-
-int weekday(long long day) { return static_cast<int>(((day + 3) % 7 + 7) % 7); }  // 0 = Monday
-
 // The group of an open item: overdue, today, tomorrow, week (the rest of this week) or later.
 const char* group_of(long long due, bool has_time, long long now, long long tz) {
-    const long long d = local_day(due, tz), today = local_day(now, tz);
+    const long long d = day_index(due, tz), today = day_index(now, tz);
     if (d < today || (has_time && due < now)) return "overdue";
     if (d == today) return "today";
     if (d == today + 1) return "tomorrow";
-    if (d - today <= 6 - weekday(today)) return "week";
+    if (d - today <= 6 - weekday_mon0(today)) return "week";
     return "later";
 }
 
@@ -140,14 +132,14 @@ void PagePane::build_agenda() {
             const std::string id = jstr(it, "id");
             const std::u16string title = u16(jstr(it, "title"));
             const bool timed = jbool(it, "has_time");
-            const std::string local = iso_from_millis(jint(it, "due_at") + tz * 60'000);
+            const std::string local = iso8601_utc_ms(jint(it, "due_at") + tz * 60'000);
             // A readable date (Agenda View Layout): the weekday and day, the year only when it is not this year.
-            const long long day = local_day(jint(it, "due_at"), tz);
+            const long long day = day_index(jint(it, "due_at"), tz);
             const int y = std::stoi(local.substr(0, 4)), mo = std::stoi(local.substr(5, 2)), dd = std::stoi(local.substr(8, 2));
             // Day.month, as everywhere in the window ("27.11." or "27.11.2027").
             std::string date = std::to_string(dd) + "." + std::to_string(mo) + ".";
-            if (local.substr(0, 4) != iso_from_millis(now + tz * 60'000).substr(0, 4)) date += std::to_string(y);
-            const std::u16string due = shell_.t("calendar.weekday." + std::to_string((weekday(day) + 1) % 7)) + u" " + u16(date) +
+            if (local.substr(0, 4) != iso8601_utc_ms(now + tz * 60'000).substr(0, 4)) date += std::to_string(y);
+            const std::u16string due = shell_.t("calendar.weekday." + std::to_string((weekday_mon0(day) + 1) % 7)) + u" " + u16(date) +
                                        (timed ? u" " + u16(local.substr(11, 5)) : std::u16string());
             auto* item = list->emplace<ui::Box>("agenda-item-" + id, Paint::surface, 8, overdue ? Paint::warning : Paint::border);
             item->role = ui::Role::list_item;

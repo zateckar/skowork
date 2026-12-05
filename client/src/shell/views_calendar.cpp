@@ -3,6 +3,7 @@
 // Sending A Prepared Draft). The host does the work (calendar.view, .ask, .open_in_outlook; teams.*; daily_report.*;
 // agenda.draft, .send_draft, .open_draft_in_outlook).
 #include "shell/calendar_layout.h"
+#include "base/time.h"
 #include "shell/format.h"
 #include "shell/shell.h"
 #include "ui/canvas.h"
@@ -20,13 +21,6 @@ using ui::TextStyle;
 namespace {
 
 constexpr long long kDayMs = 86'400'000;
-
-std::tm local_tm(long long ms) {
-    const std::time_t t = static_cast<std::time_t>(ms / 1000);
-    std::tm lt{};
-    localtime_s(&lt, &t);
-    return lt;
-}
 
 // Local midnight of the day `days` after the day of `ms`.
 long long local_midnight(long long ms, int days = 0) {

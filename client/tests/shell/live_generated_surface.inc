@@ -64,7 +64,7 @@ TEST(ShellLiveGeneratedSurface, RealGatewayInteraction) {
         return json{{"auth", {{"state", "signed_in"}}}, {"control_plane", {{"configured", true}, {"connected", true}}},
                     {"background", {{"paused_until", 0}}}, {"storage", {{"read_only", false}, {"degraded", false}}}};
     });
-    ShellThread w(rpc, 1300, [] { return shell::now_millis(); });
+    ShellThread w(rpc, 1300, [] { return unix_millis_now(); });
     window = &w;
     agent->set_event_sink([&](const json& event) {
         inbox.on_event(event);

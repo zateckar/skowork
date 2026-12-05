@@ -2,6 +2,7 @@
 // D4): a line under a meeting-origin Thread's origin with the meeting's stage, polled every 5 seconds while the meeting
 // is not done, with Transcribe now while it waits or failed and Transcribe again while its audio is kept.
 #include "shell/format.h"
+#include "base/time.h"
 #include "shell/shell.h"
 #include "ui/text16.h"
 
@@ -27,13 +28,6 @@ std::u16string clock(long long ms) {
 
 bool running_stage(const std::string& stage) {
     return stage == "asking" || stage == "recording" || stage == "waiting" || stage == "transcribing" || stage == "summarizing";
-}
-
-std::tm local_tm(long long ms) {
-    const std::time_t t = static_cast<std::time_t>(ms / 1000);
-    std::tm lt{};
-    localtime_s(&lt, &t);
-    return lt;
 }
 
 std::u16string hhmm(const std::tm& t) {

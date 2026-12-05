@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "base/time.h"
 #include "shell/model.h"
 #include "ui/generated_surface.h"
 
@@ -112,8 +113,6 @@ struct FeedItem {
     bool by_user = false;
 };
 
-long long now_millis();  // declared again with the Activity Rail below
-
 // The steps of the latest successful update_plan call among items [from, to) of one Run; empty when there is none.
 std::vector<PlanStep> plan_of(const std::vector<FeedItem>& items, size_t from, size_t to);
 
@@ -163,7 +162,7 @@ class FeedFold {
 public:
     FeedFold();
     ~FeedFold();
-    std::vector<FeedItem> build(const FeedSnapshot& snap, const LiveText& live, long long now_ms = now_millis());
+    std::vector<FeedItem> build(const FeedSnapshot& snap, const LiveText& live, long long now_ms = unix_millis_now());
     // Stored events folded so far, over all builds (tests check that a stream does not refold them).
     [[nodiscard]] size_t folded_events() const { return folded_; }
 
@@ -174,7 +173,7 @@ private:
 };
 
 // One fold of the snapshot; the Thread feed keeps a FeedFold instead.
-std::vector<FeedItem> build_feed(const FeedSnapshot& snap, const LiveText& live = {}, long long now_ms = now_millis());
+std::vector<FeedItem> build_feed(const FeedSnapshot& snap, const LiveText& live = {}, long long now_ms = unix_millis_now());
 
 // Limits repaints of the feed while text streams to one per interval (Live Feed Updates: at most 30 a second).
 // request() returns true when a repaint may run now; otherwise the repaint is pending until take_due() reports it due.
@@ -250,9 +249,5 @@ struct RailGroup {
 };
 // Subagent Runs grouped by the assistant message whose tool calls started them, in start order.
 std::vector<RailGroup> build_rail(const FeedSnapshot& snap, long long now_ms);
-
-// The current time as milliseconds since the epoch and as ISO-8601 UTC.
-long long now_millis();
-std::string iso_from_millis(long long ms);
 
 }  // namespace wb::shell

@@ -1921,9 +1921,7 @@ void App::start_report() {
     };
     re.now = [] { return system_clock().unix_millis(); };
     re.local = [](long long ms) {
-        const std::time_t tt = static_cast<std::time_t>(ms / 1000);
-        std::tm lt{};
-        localtime_s(&lt, &tt);
+        const std::tm lt = local_tm(ms);
         return report::LocalTime{lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, lt.tm_wday, lt.tm_hour, lt.tm_min};
     };
     re.paused = [this] { return gate.paused(); };

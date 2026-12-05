@@ -56,7 +56,7 @@ Shell::Shell(HostLink& host, const MainWindow::Options& options, std::function<v
                 if (alive.lock()) fn();
             });
         },
-        [this](uintptr_t id) { window_->cancel_timer(id); }, [] { return now_millis(); },
+        [this](uintptr_t id) { window_->cancel_timer(id); }, [] { return unix_millis_now(); },
         [this] { thread_->update_feed(); });
     window_->on_key = [this](const ui::KeyEvent& e) { return on_key(e); };
     window_->on_close_request = [this] {
@@ -130,7 +130,7 @@ Shell::~Shell() {
     }
 }
 
-long long Shell::now() const { return options_.now ? options_.now() : now_millis(); }
+long long Shell::now() const { return options_.now ? options_.now() : unix_millis_now(); }
 
 const ThreadEntry* Shell::entry(const std::string& id) const {
     for (const auto& e : entries_)

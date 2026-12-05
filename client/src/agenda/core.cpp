@@ -68,11 +68,6 @@ const char* weekday_name(long long local_day) {
     return names[((local_day % 7) + 7) % 7];
 }
 
-long long local_day_of(long long ms, int tz_offset_min) {
-    const long long local = ms + tz_offset_min * 60'000LL;
-    return local >= 0 ? local / kDayMs : (local - kDayMs + 1) / kDayMs;
-}
-
 // Weekday 0 = Monday ... 6 = Sunday named in a folded phrase, or -1. English, Czech (any case ending) and German.
 int weekday_in(const std::string& folded) {
     static const std::vector<std::pair<int, std::vector<std::string>>> names = {
@@ -295,7 +290,7 @@ json detection_data(const std::vector<SourceItem>& items, const Identity& me, lo
                   {"addressed_to_me", it.user_addressed},
                   {"recipients", it.recipients},
                   {"local_date", local_date_time(it.at_ms, tz_offset_min)},
-                  {"weekday", weekday_name(local_day_of(it.at_ms, tz_offset_min))},
+                  {"weekday", weekday_name(day_index(it.at_ms, tz_offset_min))},
                   {"text", utf8_truncate(it.text, kMaxItemText)}};
         data["items"].push_back(std::move(j));
     }
@@ -382,8 +377,8 @@ std::optional<Due> resolve_due(const Candidate& c, long long source_ms, int tz_o
     }
     // A stated weekday, "today", "tomorrow" or "next week" must agree with the date (Agenda Due Dates).
     const std::string phrase = fold_latin(c.due_phrase);
-    const long long src_day = local_day_of(source_ms, tz_offset_min);
-    const long long due_day = local_day_of(due.at_ms, tz_offset_min);
+    const long long src_day = day_index(source_ms, tz_offset_min);
+    const long long due_day = day_index(due.at_ms, tz_offset_min);
     const long long ahead = due_day - src_day;
     const bool has_digits = std::any_of(phrase.begin(), phrase.end(), [](char ch) { return ch >= '0' && ch <= '9'; });
     if (!has_digits) {

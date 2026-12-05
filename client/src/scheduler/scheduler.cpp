@@ -1,5 +1,6 @@
 #include "scheduler/scheduler.h"
 
+#include "base/time.h"
 #include "platform/crypto.h"
 
 #include <algorithm>
@@ -65,9 +66,7 @@ Result<std::shared_ptr<TimeZone>> Scheduler::zone_of(const json& conditions) {
 std::string Scheduler::local_text(const TriggerRow& t, long long at) {
     auto z = zone_of(t.kind == "schedule" ? t.conditions : json::object());
     const LocalTime l = z ? (*z)->local(at) : FixedZone().local(at);
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%04d-%02d-%02d %02d:%02d", l.year, l.month, l.day, l.hour, l.minute);
-    return buf;
+    return minute_text(l.year, l.month, l.day, l.hour, l.minute);
 }
 
 std::optional<long long> Scheduler::next_after(const TriggerRow& t, long long after) {

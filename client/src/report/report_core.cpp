@@ -1,6 +1,7 @@
 #include "report/report_core.h"
 
 #include "base/strings.h"
+#include "base/time.h"
 #include "ui/generated_surface.h"
 
 #include <algorithm>
@@ -68,11 +69,7 @@ bool apply_patch(Settings& s, const json& patch, std::string* error) {
     return true;
 }
 
-std::string day_key(const LocalTime& t) {
-    char buf[16];
-    std::snprintf(buf, sizeof buf, "%04d-%02d-%02d", t.year, t.month, t.day);
-    return buf;
-}
+std::string day_key(const LocalTime& t) { return date_key(t.year, t.month, t.day); }
 
 bool report_due(const Settings& s, const LocalTime& now, const std::string& last_day) {
     if (!s.enabled || now.wday < 0 || now.wday > 6 || !s.days[static_cast<size_t>(now.wday)]) return false;
