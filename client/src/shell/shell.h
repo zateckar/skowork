@@ -406,7 +406,7 @@ private:
     ui::Node* results_ = nullptr;
     UINT_PTR timer_ = 0;
     uint64_t generation_ = 0;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
 };
 
 // The Thread feed (Streaming Thread Feed, Markdown Rendering): messages, reasoning blocks, tool-call cards, Action
@@ -455,7 +455,7 @@ private:
     std::string highlighted_;
     ui::ScopedTimer jump_timer_{shell_.window()}, highlight_timer_{shell_.window()};
     ui::ScopedTimer speed_timer_{shell_.window()};  // counts the waiting time and the speed estimate on (Generation Speed Under Answers)
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
 };
 
 // The composer (Composer, Queue Or Steer While Running) of a Thread, or of a new Thread (key "new"): the message
@@ -502,7 +502,7 @@ private:
 
     Shell& shell_;
     std::string key_;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
     ui::Node* queued_ = nullptr;
     ui::Label* blocked_ = nullptr;
     ui::Node* attachments_ = nullptr;
@@ -551,7 +551,7 @@ private:
     void load_recovery(const std::string& run_id);
     void build_recovery(ui::Node& banner);
     Shell& shell_;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
     ui::Node* banner_ = nullptr;
     ui::Node* suggestion_ = nullptr;
     std::string suggestion_thread_;  // the Thread suggestion_data_ belongs to
@@ -591,7 +591,7 @@ private:
     void fill(const std::string& run_id);
     Shell& shell_;
     bool drawer_;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
     std::set<std::string> expanded_;                   // run ids, kept across rebuilds
     std::map<std::string, Transcript> transcripts_;    // run id → loaded (or loading) transcript
     std::map<std::string, ui::Node*> bodies_;          // run id → entry body of the current build
@@ -656,7 +656,7 @@ private:
     std::string folder_choice_ = "scripts", scope_choice_ = "shared";
     bool loaded_ = false, valid_ = false, busy_ = false;
     uint64_t generation_ = 0;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
 };
 
 // The Automations editor (client/scheduler Automations Section): one form for every Trigger kind, with the fields of the
@@ -703,7 +703,7 @@ private:
     ui::Button* save_ = nullptr;
     ui::Button* delete_ = nullptr;
     bool busy_ = false;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
 };
 
 // The Knowledge view (client/knowledge-graph Knowledge View, Knowledge Curation, Sharing Knowledge Items; add-knowledge-
@@ -910,7 +910,7 @@ private:
     size_t item_request_ = 0;
     size_t list_request_ = 0;
     size_t search_request_ = 0;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
 };
 
 // The Chats in the reading pane (client/user-messaging Chats View, Own Presence; add-user-messaging design D4,
@@ -969,7 +969,7 @@ private:
     bool save_as_note_ = false;                     // knowledge.save_as_note
     ActionRunner actions_{shell_, [this] { rebuild(); },
                           [this](const std::string&, std::optional<std::u16string> e) { error_ = e.value_or(u""); }};
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
 };
 
 // Status, Settings and About. Each page loads its own data (storage usage, settings, version) when it is entered.
