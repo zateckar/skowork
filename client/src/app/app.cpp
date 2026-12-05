@@ -3715,7 +3715,7 @@ void App::shutdown() {
     if (auto m = mcp()) m->shutdown();
     if (channel) channel->stop();
     if (ui) ui->close_for_shutdown();
-    if (workers) workers->stop_all();
+    if (workers) workers->shutdown();
     if (pipe) pipe->stop();
     took("connections and workers");
     ui_pool.shutdown();
