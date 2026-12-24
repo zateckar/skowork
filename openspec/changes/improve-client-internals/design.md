@@ -102,6 +102,15 @@ Alternatives considered: a typed per-method wrapper layer. That is deferred to M
 - Shared helpers now used throughout: `KvState` (one per service, strict `get_int`), the `source_ref` formatters, `jarr`/`jnum`/`jstrings`/`jstrings_trimmed`, `wb::trim`, `ui::trim16`/`ui::blank16`, local date helpers in `base/time.h`, `hex_digit`, `as_socket`/`unique_socket`, `make_job`, `com_init`, `Database::read_transaction`, `App::push_status`, `ui::Lifetime`, `ui::ScopedTimer`, `Shell::confirm` for the automation and skill deletes.
 - Not done: converting the agenda, apps, knowledge-forget and triage delete dialogs to `Shell::confirm` would change their button order; merging the app server's and the proxy's accept loops is a larger design change.
 
+**D11. Third review pass.** It found no design issues and ten minor ones, all fixed on main:
+- The pipe server closed the instance it had made for the next client only when a client came; a stop during a hand-off leaked it and kept the name alive.
+- `random_bytes` returned empty bytes when the system generator failed, and callers used them as secrets; it now aborts like `random_u64`.
+- Remaining copies replaced: agenda weekdays use `weekday_mon0`; the last hand-written trims (feed, skills, Teams extraction) use `wb::trim`; the remaining string-array reads use `jarr`/`json_strings`/`jstrings` (a knowledge publication request whose `groups` is a single string is no longer read as a list); the chat and feed views own a `ui::Lifetime`.
+- Pipe tests cover a missing server failing fast, back-to-back clients, and `stop()` releasing the name.
+- A file replacement failed with "access denied" while Defender or the indexer held the new file for a moment, so a pending remote removal could not be saved (`WithdrawalOutbox.SeparateProcessesPreserveEveryRemoval` failed for this reason, not because of load). `wb::move_file` (`client/src/platform/move_file.h`) tries again for up to 2 seconds. The outbox, the key store, the migration backup, the data-root records and moves, and the speech package all use it.
+- Four Run tests looped over a member of a temporary copy (`requests().back().tools`) and read freed memory; they copy the list first. A telemetry time limit of 5 seconds failed on a throttled CPU; it is 30 seconds.
+- Kept: the Shell's own lifetime token stays a `shared_ptr`, because it is reset early when the window closes; one-line blank checks such as `find_first_not_of(" \t") == npos` are an idiom, not a copy of a helper.
+
 ## Proposed Major Changes (not part of this change; each needs the user's approval)
 
 - **M1. Composition root split into capability modules.** Give each capability (mail, Teams, knowledge, meetings, agenda, triage, report, scheduler, tools, MCP, browser and so on) a module with `start(Deps&)`, `register_rpc`, `tick` and `stop`, in its own file. `App` keeps the modules in dependency order and stops them in reverse. This also gives one `ServiceSlot<T>` for every service read from other threads, replacing the mixed `std::atomic<T*>` "live" pointers and plain `unique_ptr`s read from pool and pipe threads (a formal data race today). The pipe starts only after wiring. Features that do not need the agent stop depending on `AgentService` creation.
@@ -147,3 +156,4 @@ On 2026-12-03 the user approved M3, and M1 with M2. They are carried out in rest
 - 6.1, 6.2 (3.12.2026): the four area branches merged; the debug build is green. `ctest -E e2e -LE desktop` passes all 1737 tests. Fixed on the way: the citation test stubbed the wrong method; the run-limit test now allows 60 s on a loaded machine; the shell harness stopped the inbox service before the runtime, a teardown race that the UB sanitizer trapped.
 - Desktop tests (`computer_win_tests`) are not part of this run: they drive the real desktop and fail when the user works on the machine.
 - 6.4: `openspec validate --all --strict` passes.
+- 6.5 (5.12.2026): three review passes. The third found no design issues and ten minor ones (D11), all fixed; nothing of substance remains.
