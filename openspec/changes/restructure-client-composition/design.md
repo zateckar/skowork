@@ -129,4 +129,11 @@ The modules were first planned as one commit each. While implementing, this turn
 
 ## Acceptance
 
-(Filled in as the tasks complete.)
+Results of 24.12.2026, on the developer's laptop:
+
+- 1.1–3.3: done. The host's method, window event and push type names are typed constants, so a string literal does not compile. `app.cpp` went from about 4,000 lines to 325, with the capabilities in `client/src/app/modules/`. Two reviews compared the modules with the old `app.cpp` statement by statement; every confirmed finding is fixed.
+- 4.1, unit suites (`ctest -E e2e -LE desktop`): 1,781 tests run, 2 failed. 66 of them skipped themselves, among them the tests that drive a real Chrome.
+  - `McpManager.CachedToolListRegistersWithoutStartingTheServer` failed now and then because of a fault older than this change: a local MCP server's run folder was cleared in one attempt, which fails with "access denied" while a scanner or the program that has just ended still holds a file. The server then showed as unavailable. The folder is now removed with `remove_folder` (`client/src/platform/move_file.h`), which tries again for up to about 2 seconds. After the fix this test passed 20 times out of 20, and all `McpManager` and `FileMove` tests passed. The whole suite was not run again after it.
+  - `LiveFeedLoad.TwoThousandDeltasMeetTheD6LimitsAfterTheChange` measured a p95 of 18.2 ms against its limit of 16 ms while other tests ran beside it. Alone it passed 6 times out of 6, so the limit stays.
+- 4.1, app e2e: the five cases that need neither the organization stack nor the desktop passed: `TheClientServesExactlyTheContract`, `SecondLaunchHandsOverAndExits`, `NoListeningSocketsAndNoProcessForTheWindow`, `QuitWithOpenWindowAndNoPendingDrafts` and `GeneratedSurfacePreferenceSurvivesClientRestart`. The cases that need the stack, and those that drive the desktop, were not run.
+- 4.2: open, with the user.
