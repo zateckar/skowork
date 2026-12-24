@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "version": "1",
-  "url": "https://github.com/zateckar/skowork/releases/download/speech-package-v1/Skowork-speech-v1-win-x64.zip",
-  "bytes": 1096195476,
-  "sha256": "502a6fd986c5131742662119b377230cec4fd1b7155375855e7033e4200533c2"
+  "version": "2",
+  "url": "https://github.com/zateckar/skowork/releases/download/speech-package-v2/Skowork-speech-v2-win-x64.zip",
+  "bytes": 1097324469,
+  "sha256": "651339e5a2b85b1c61e11cd6e4aad4ba7fb54ac6b011400f0a25b7a0d6b1c82f"
 }
