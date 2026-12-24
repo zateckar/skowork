@@ -90,6 +90,8 @@ void PipeServer::accept_loop() {
         });
         pipe = next;
     }
+    // Stopped while a connection was being handed off: the instance made for the next client is not served.
+    if (pipe && pipe != INVALID_HANDLE_VALUE) ::CloseHandle(pipe);
 }
 
 void PipeServer::stop() {

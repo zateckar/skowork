@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+
 using namespace wb;
 
 namespace {
@@ -83,4 +85,30 @@ TEST(Pipe, RefusesOversizedFrames) {
     EXPECT_FALSE(pipe_read_frame(h.get(), resp));  // the server drops the connection
     h.reset();
     (*server)->stop();
+}
+
+// A server that does not exist is reported after the short "between instances" grace, not after the whole timeout.
+TEST(Pipe, AMissingServerFailsWithoutWaitingOutTheTimeout) {
+    const auto begin = std::chrono::steady_clock::now();
+    auto r = pipe_call(unique_pipe(), "hello", 5000);
+    const auto took = std::chrono::steady_clock::now() - begin;
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().code, "connect");
+    EXPECT_LT(took, std::chrono::seconds(2));
+}
+
+// Clients one after another always find a listening instance, and stop() releases the name.
+TEST(Pipe, BackToBackClientsAreServedAndStopReleasesTheName) {
+    const auto name = unique_pipe();
+    auto server = PipeServer::create(name);
+    ASSERT_TRUE(server);
+    (*server)->start([](const std::string& req) { return req; });
+    for (int i = 0; i < 200; ++i) {
+        auto r = pipe_call(name, std::to_string(i), 2000);
+        ASSERT_TRUE(r) << i << ": " << r.error().message;
+        EXPECT_EQ(*r, std::to_string(i));
+    }
+    (*server)->stop();
+    auto again = PipeServer::create(name);  // no instance of the stopped server is left behind
+    EXPECT_TRUE(again) << (again ? std::string() : again.error().message);
 }
