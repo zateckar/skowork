@@ -147,8 +147,10 @@ bytes random_bytes(size_t n) {
     bytes out(n);
     if (const NTSTATUS st = ::BCryptGenRandom(nullptr, out.data(), static_cast<ULONG>(n), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
         !BCRYPT_SUCCESS(st)) {
+        // Callers use the bytes as secrets (tokens, PKCE verifiers, keys): an empty or predictable value must not pass
+        // for random, so stop the process as random_u64 does.
         log::error("crypto", "BCryptGenRandom failed: " + hex_u64(static_cast<std::uint32_t>(st)));
-        out.clear();
+        std::abort();
     }
     return out;
 }
