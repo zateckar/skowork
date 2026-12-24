@@ -49,6 +49,7 @@ Shell::Shell(HostLink& host, const MainWindow::Options& options, std::function<v
     auto w = ui::Window::create(wo);
     if (!w) return;
     window_ = std::move(w).value();
+    subscribe_events();
     language_ = window_->ui().strings.lang();
     repaint_timer_ = std::make_unique<RepaintTimer>(
         repaint_,
@@ -71,7 +72,7 @@ Shell::Shell(HostLink& host, const MainWindow::Options& options, std::function<v
         if (on_closed_) on_closed_();
     };
     window_->on_activate = [this](bool active) {
-        if (!open_id().empty()) call("inbox.focus", {{"thread_id", open_id()}, {"focused", active}});
+        if (!open_id().empty()) call(methods::inbox_focus, {{"thread_id", open_id()}, {"focused", active}});
     };
     window_->tree().on_layout = [this](ui::Size viewport) { apply_layout(viewport); };
     // In-window links in model output (client/work-inbox In-Window Links): a later frame, so the click that opened it
@@ -82,7 +83,7 @@ Shell::Shell(HostLink& host, const MainWindow::Options& options, std::function<v
     };
     build();
     load_status();
-    call("settings.get", json::object(), [this](Result<json> r) {
+    call(methods::settings_get, json::object(), [this](Result<json> r) {
         if (!r) return;
         if (const json* l = jobj(*r, "ui.language")) set_language(jstr(*l, "value", "system"));
         if (const json* d = jobj(*r, "ui.show_work_details")) set_show_work_details(jbool(*d, "value"));
@@ -124,7 +125,7 @@ Shell::~Shell() {
     alive_.reset();  // replies still on their way are dropped
     // A recording does not outlive its window (Dictation Privacy).
     if (dictation_.phase == DictationPhase::recording || dictation_.phase == DictationPhase::starting)
-        host_.call("dictation.cancel", json::object(), [](Result<json>) {});
+        host_.call(methods::dictation_cancel, json::object(), [](Result<json>) {});
     if (window_) {
         window_->on_closed = nullptr;
         window_->on_close_request = nullptr;
@@ -141,7 +142,7 @@ const ThreadEntry* Shell::entry(const std::string& id) const {
     return nullptr;
 }
 
-void Shell::call(const std::string& method, const json& params, Done done) {
+void Shell::call(contract::Method method, const json& params, Done done) {
     std::weak_ptr<int> alive = alive_;
     host_.call(method, params, [this, alive, done = std::move(done)](Result<json> r) {
         if (!alive.lock() || !done) return;
@@ -157,8 +158,8 @@ void Shell::call(const std::string& method, const json& params, Done done) {
     });
 }
 
-std::shared_ptr<ui::GeneratedSaveQueue> Shell::generated_writer(const std::string& method, const json& identity) {
-    const auto key = method + ":" + identity.dump();
+std::shared_ptr<ui::GeneratedSaveQueue> Shell::generated_writer(contract::Method method, const json& identity) {
+    const auto key = method.string() + ":" + identity.dump();
     auto found = generated_writers_.find(key);
     if (found != generated_writers_.end()) {
         found->second->retry();
@@ -324,7 +325,7 @@ void Shell::navigate(const std::string& hash) {
     }
     const std::string thread = r.name == RouteName::thread ? r.thread_id : std::string();
     if (thread != open_id_) {
-        if (!open_id_.empty()) call("inbox.focus", {{"thread_id", open_id_}, {"focused", false}});
+        if (!open_id_.empty()) call(methods::inbox_focus, {{"thread_id", open_id_}, {"focused", false}});
         open_id_ = thread;
         feed_.reset();
         feed_error_.clear();
@@ -334,8 +335,8 @@ void Shell::navigate(const std::string& hash) {
         context_ = nullptr;
         drawer_open_ = false;
         if (!thread.empty()) {
-            call("threads.open", {{"thread_id", thread}});
-            call("inbox.focus", {{"thread_id", thread}, {"focused", true}});
+            call(methods::threads_open, {{"thread_id", thread}});
+            call(methods::inbox_focus, {{"thread_id", thread}, {"focused", true}});
             load_feed();
             load_context();
         }
@@ -383,7 +384,7 @@ void Shell::bring_to_front() {
 // ---- data ------------------------------------------------------------------------------------------------------
 
 void Shell::load_status() {
-    call("app.status", json::object(), [this](Result<json> r) {
+    call(methods::app_status, json::object(), [this](Result<json> r) {
         if (r && is_app_status(*r)) apply_status(*r);
     });
 }
@@ -403,7 +404,7 @@ void Shell::apply_status(const json& next) {
 }
 
 void Shell::load_folders(std::function<void()> then) {
-    call("folders.list", json::object(), [this, then](Result<json> r) {
+    call(methods::folders_list, json::object(), [this, then](Result<json> r) {
         if (!r) return;
         folders_.clear();
         if (const json* a = jarr(*r, "folders"))
@@ -417,7 +418,7 @@ void Shell::reload_list() {
     const uint64_t gen = ++list_generation_;
     list_loading_ = true;
     next_cursor_.clear();
-    call("inbox.list", {{"view", view_}}, [this, gen](Result<json> r) {
+    call(methods::inbox_list, {{"view", view_}}, [this, gen](Result<json> r) {
         if (gen != list_generation_) return;
         list_loading_ = false;
         std::vector<ThreadEntry> list;
@@ -436,7 +437,7 @@ void Shell::load_more() {
     if (list_loading_ || next_cursor_.empty()) return;
     const uint64_t gen = list_generation_;
     list_loading_ = true;
-    call("inbox.list", {{"view", view_}, {"cursor", next_cursor_}}, [this, gen](Result<json> r) {
+    call(methods::inbox_list, {{"view", view_}, {"cursor", next_cursor_}}, [this, gen](Result<json> r) {
         if (gen != list_generation_) return;
         list_loading_ = false;
         if (!r) return;
@@ -475,7 +476,7 @@ void Shell::load_feed() {
     const bool had_error = !feed_error_.empty();
     feed_error_.clear();
     if (had_error) thread_->rebuild();
-    call("threads.feed", {{"thread_id", id}}, [this, id, gen](Result<json> r) {
+    call(methods::threads_feed, {{"thread_id", id}}, [this, id, gen](Result<json> r) {
         if (gen != feed_generation_ || id != open_id_) return;
         feed_in_flight_.clear();
         if (!r) {
@@ -498,7 +499,7 @@ void Shell::load_feed() {
 }
 
 void Shell::fork(const std::string& thread_id, const std::string& run_id, long long seq) {
-    call("threads.fork", {{"thread_id", thread_id}, {"run_id", run_id}, {"seq", seq}}, [this](Result<json> r) {
+    call(methods::threads_fork, {{"thread_id", thread_id}, {"run_id", run_id}, {"seq", seq}}, [this](Result<json> r) {
         if (!r) return alert(r.error());
         announce(t("thread.forked"));
         navigate(thread_hash(jstr(*r, "thread_id")));
@@ -506,14 +507,14 @@ void Shell::fork(const std::string& thread_id, const std::string& run_id, long l
 }
 
 void Shell::retry(const std::string& thread_id) {
-    call("threads.retry", {{"thread_id", thread_id}}, [this](Result<json> r) {
+    call(methods::threads_retry, {{"thread_id", thread_id}}, [this](Result<json> r) {
         if (!r) return alert(r.error());
         announce(t("errors.retried"));
     });
 }
 
 void Shell::compact(const std::string& thread_id) {
-    call("threads.compact", {{"thread_id", thread_id}}, [this](Result<json> r) {
+    call(methods::threads_compact, {{"thread_id", thread_id}}, [this](Result<json> r) {
         if (!r) return alert(r.error());
         announce(count("status_bar.compacted", jint(*r, "messages_compacted")));
         load_feed();
@@ -524,7 +525,7 @@ void Shell::compact(const std::string& thread_id) {
 void Shell::load_context() {
     const std::string id = open_id_;
     if (id.empty()) return;
-    call("threads.context", {{"thread_id", id}}, [this, id](Result<json> r) {
+    call(methods::threads_context, {{"thread_id", id}}, [this, id](Result<json> r) {
         if (id != open_id_) return;
         context_ = r ? *r : json(nullptr);
         status_bar_->rebuild();
@@ -672,7 +673,7 @@ void Shell::show_shortcuts() {
 }
 
 void Shell::sign_in() {
-    call("identity.sign_in", json::object(), [this](Result<json> r) {
+    call(methods::identity_sign_in, json::object(), [this](Result<json> r) {
         if (!r) alert(r.error());
     });
 }
@@ -758,7 +759,7 @@ void Shell::load_image(const std::string& thread_id, const FileRef& file, std::f
         img->waiting.clear();
         for (auto& w : waiting) w();
     };
-    call("threads.attachment", {{"thread_id", thread_id}, {"id", file.id}}, [this, alive, img, finish](Result<json> r) {
+    call(methods::threads_attachment, {{"thread_id", thread_id}, {"id", file.id}}, [this, alive, img, finish](Result<json> r) {
         if (!alive.lock()) return;
         if (!r) {
             img->error = r.error().message;
@@ -855,50 +856,32 @@ void Shell::open_thread(const std::string& id) {
 
 // ---- host events ---------------------------------------------------------------------------------------------------
 
-void Shell::emit(const std::string& event, const json& data) {
-    if (event == "status") {
+void Shell::emit(contract::WindowEvent event, const json& data) { events_.emit(event, data); }
+
+// The events the shell itself shows; its views subscribe to theirs in their constructors.
+void Shell::subscribe_events() {
+    namespace ev = contract::events;
+    const auto on = [this](contract::WindowEvent event, WindowEvents::Handler handler) {
+        subscriptions_.push_back(events_.on(event, std::move(handler)));
+    };
+    on(ev::status, [this](const json& data) {
         if (is_app_status(data)) apply_status(data);
-    } else if (event == "inbox.changed") {
-        on_inbox_changed(data);
-    } else if (event == "run.event") {
-        on_run_event(data);
-    } else if (event == "automations.changed") {
-        if (is_page(route_.name)) page_->automations_changed();
-    } else if (event == "mail.changed") {
-        if (is_page(route_.name)) page_->mail_changed();
-    } else if (event == "knowledge.changed") {
-        if (is_page(route_.name)) page_->knowledge_changed();
-    } else if (event == "meetings.changed") {
-        if (is_page(route_.name)) page_->meetings_changed();
-        if (thread_) thread_->meetings_changed();
-    } else if (event == "agenda.changed") {
-        if (is_page(route_.name)) page_->agenda_changed();
-    } else if (event == "teams.changed") {
-        if (is_page(route_.name)) page_->teams_changed();
-    } else if (event == "daily_report.changed") {
-        if (is_page(route_.name)) page_->daily_report_changed();
-    } else if (event == "triage.changed") {
-        if (is_page(route_.name)) page_->triage_changed();
-        if (thread_) thread_->triage_changed();
-    } else if (event == "apps.changed") {
-        if (is_page(route_.name)) page_->apps_changed();
-    } else if (event == "messaging.changed") {
-        // client/user-messaging: the unread count of the navigation entry, and the Chats view.
-        if (status_.is_object() && status_.contains("messaging") && status_["messaging"].is_object() && data.contains("unread")) {
-            if (status_["messaging"].value("unread", json()) != data["unread"]) {
-                status_["messaging"]["unread"] = data["unread"];
-                refresh_nav();
-            }
-        }
-        if (chats_) chats_->changed(data);
-    } else if (event == "speech.changed") {
-        if (route_.name == RouteName::settings && page_) page_->speech_changed(data);
-    } else if (event == "dictation.changed") {
+    });
+    on(ev::inbox_changed, [this](const json& data) { on_inbox_changed(data); });
+    on(ev::run_event, [this](const json& data) { on_run_event(data); });
+    // client/user-messaging: the unread count of the navigation entry; the Chats view follows its own subscription.
+    on(ev::messaging_changed, [this](const json& data) {
+        if (!status_.is_object() || !status_.contains("messaging") || !status_["messaging"].is_object() || !data.contains("unread")) return;
+        if (status_["messaging"].value("unread", json()) == data["unread"]) return;
+        status_["messaging"]["unread"] = data["unread"];
+        refresh_nav();
+    });
+    on(ev::dictation_changed, [this](const json& data) {
         // The 5-minute limit stopped the recording: transcribe it as Stop would (add-dictation D1).
         if (jstr(data, "state") == "limit") stop_dictation();
         // Policy turned dictation off: the host discarded the recording.
         if (jstr(data, "state") == "discarded") discard_dictation();
-    }
+    });
 }
 
 void Shell::on_inbox_changed(const json& data) {
@@ -1014,7 +997,7 @@ void Shell::open_source(const std::string& ref) {
         return;
     }
     if (ref.starts_with("#/")) return navigate(ref);
-    call("sources.open", {{"ref", ref}}, [this](Result<json> result) {
+    call(methods::sources_open, {{"ref", ref}}, [this](Result<json> result) {
         if (result) return;
         // Visible, not only announced: a click that does nothing reads as broken.
         const std::u16string text = t("feed.citation_unavailable", {{"reason", ui::to_utf16(result.error().message)}});
@@ -1037,20 +1020,20 @@ void Shell::toggle_rail() {
 }
 
 void Shell::archive(const std::string& id, bool archived) {
-    call("threads.archive", {{"thread_id", id}, {"archived", archived}}, [this, archived](Result<json> r) {
+    call(methods::threads_archive, {{"thread_id", id}, {"archived", archived}}, [this, archived](Result<json> r) {
         if (r) announce(t(archived ? "thread.archived" : "thread.restored"));
     });
 }
 
 void Shell::mark_unread(const std::string& id) {
-    call("threads.mark_unread", {{"thread_id", id}, {"unread", true}}, [this](Result<json> r) {
+    call(methods::threads_mark_unread, {{"thread_id", id}, {"unread", true}}, [this](Result<json> r) {
         if (r) announce(t("thread.marked_unread"));
     });
     if (id == open_id_) navigate(view_hash(view_));  // reading it again would mark it read
 }
 
 void Shell::pin(const std::string& id, bool pinned) {
-    call("threads.pin", {{"thread_id", id}, {"pinned", pinned}}, [this, pinned](Result<json> r) {
+    call(methods::threads_pin, {{"thread_id", id}, {"pinned", pinned}}, [this, pinned](Result<json> r) {
         if (r) announce(t(pinned ? "thread.pinned" : "thread.unpinned"));
     });
 }
@@ -1059,7 +1042,7 @@ void Shell::move_to(const std::string& id, const std::string& folder_id) {
     std::u16string name = t("views.inbox");
     for (const auto& f : folders_)
         if (f.id == folder_id) name = ui::to_utf16(f.name);
-    call("threads.move", {{"thread_id", id}, {"folder_id", folder_id}}, [this, name](Result<json> r) {
+    call(methods::threads_move, {{"thread_id", id}, {"folder_id", folder_id}}, [this, name](Result<json> r) {
         if (r) announce(t("thread.moved", {{"folder", name}}));
     });
 }
@@ -1083,7 +1066,7 @@ void Shell::ask_delete(const std::string& id) {
              .title = t("thread.delete_title"), .body = t("thread.delete_body"), .confirm = t("thread.delete_confirm"),
              .cancel = t("thread.cancel")},
             [this, id] {
-                call("threads.delete", {{"thread_id", id}, {"confirm", true}}, [this](Result<json> r) {
+                call(methods::threads_delete, {{"thread_id", id}, {"confirm", true}}, [this](Result<json> r) {
                     if (r) announce(t("thread.deleted"));
                 });
             });
@@ -1128,7 +1111,7 @@ void Shell::ask_rename(const std::string& id) {
     const ThreadEntry* e = entry(id);
     ask_text(*this, "rename-dialog", t("thread.rename"), t("thread.title_label"), e ? ui::to_utf16(e->title) : u"",
              [this, id](const std::string& title) {
-                 call("threads.rename", {{"thread_id", id}, {"title", title}}, [this](Result<json> r) {
+                 call(methods::threads_rename, {{"thread_id", id}, {"title", title}}, [this](Result<json> r) {
                      if (r) announce(t("thread.renamed"));
                  });
              });
@@ -1136,7 +1119,7 @@ void Shell::ask_rename(const std::string& id) {
 
 void Shell::ask_new_folder() {
     ask_text(*this, "folder-dialog", t("nav.new_folder"), t("nav.new_folder"), u"", [this](const std::string& name) {
-        call("folders.create", {{"name", name}}, [this](Result<json> r) {
+        call(methods::folders_create, {{"name", name}}, [this](Result<json> r) {
             if (r) load_folders();
         });
     });
@@ -1156,7 +1139,7 @@ void Shell::ask_rename_folder(const std::string& folder_id) {
     for (const auto& f : folders_)
         if (f.id == folder_id) name = ui::to_utf16(f.name);
     ask_text(*this, "folder-rename-dialog", t("folder.rename"), t("folder.name_label"), name, [this, folder_id](const std::string& n) {
-        call("folders.rename", {{"id", folder_id}, {"name", n}}, [this](Result<json> r) {
+        call(methods::folders_rename, {{"id", folder_id}, {"name", n}}, [this](Result<json> r) {
             if (!r) return alert(r.error());
             announce(t("folder.renamed"));
             load_folders([this] { refresh_list(); });  // the list's title is the folder's name
@@ -1173,7 +1156,7 @@ void Shell::ask_delete_folder(const std::string& folder_id) {
              .body_id = {}, .title = t("folder.delete_title", {{"folder", name}}), .body = t("folder.delete_body"),
              .confirm = t("folder.delete"), .cancel = t("thread.cancel")},
             [this, folder_id] {
-                call("folders.delete", {{"id", folder_id}}, [this, folder_id](Result<json> r) {
+                call(methods::folders_delete, {{"id", folder_id}}, [this, folder_id](Result<json> r) {
                     if (!r) return alert(r.error());
                     announce(t("folder.deleted"));
                     if (view_ == "folder:" + folder_id) navigate(view_hash("inbox"));
@@ -1234,7 +1217,7 @@ void Shell::ask_leave_chat(const std::string& entry_id) {
              .body_id = "chat-leave-dialog-body", .title = t("chats.leave_title"), .body = t("chats.leave_body", {{"name", title}}),
              .confirm = t("chats.leave"), .cancel = t("chats.cancel")},
             [this, chat, title] {
-                call("messaging.leave", {{"chat", chat}}, [this, title](Result<json> r) {
+                call(methods::messaging_leave, {{"chat", chat}}, [this, title](Result<json> r) {
                     if (!r) return alert(r.error());
                     announce(t("chats.left", {{"name", title}}));
                 });

@@ -1440,7 +1440,7 @@ TEST(KnowledgeIndexer, DeferralStopsNewWorkAndBackfillStaysLight) {
     EXPECT_EQ(kg.svc->store().counts("threads").items, 0);  // deferred: no new work taken
     EXPECT_TRUE(kg.svc->status()["deferred"].get<bool>());
     kg.deferred = false;
-    kg.svc->wake();  // the host lifts the deferral: its gate change wakes the indexer (app.cpp gate.on_change)
+    kg.svc->wake();  // the host lifts the deferral: its gate change wakes the indexer (knowledge_module.cpp gate.on_change)
     const auto until = std::chrono::steady_clock::now() + 10s;
     while (kg.svc->store().counts("threads").items == 0 && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(20ms);
     EXPECT_EQ(kg.svc->store().counts("threads").items, 1);

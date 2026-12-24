@@ -53,14 +53,14 @@ TEST(ShellLiveGeneratedSurface, RealGatewayInteraction) {
     InboxEnv ie;
     ie.runtime = &agent->runtime();
     ie.clock = &env.clock;
-    ie.emit = [&](const std::string& name, const json& data) {
+    ie.emit = [&](contract::WindowEvent name, const json& data) {
         if (auto* w = window.load()) w->post([w, name, data] { w->main().emit(name, data); });
     };
     InboxService inbox(*env.db, std::move(ie));
     RpcRegistry rpc;
     agent->register_rpc(rpc, RpcExposure::ui);
     inbox.register_rpc(rpc, RpcExposure::ui);
-    rpc.add("app.status", RpcExposure::ui, [](const json&) -> Result<json> {
+    rpc.add(contract::methods::app_status, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"auth", {{"state", "signed_in"}}}, {"control_plane", {{"configured", true}, {"connected", true}}},
                     {"background", {{"paused_until", 0}}}, {"storage", {{"read_only", false}, {"degraded", false}}}};
     });
@@ -68,7 +68,7 @@ TEST(ShellLiveGeneratedSurface, RealGatewayInteraction) {
     window = &w;
     agent->set_event_sink([&](const json& event) {
         inbox.on_event(event);
-        if (auto* target = window.load()) target->post([target, event] { target->main().emit("run.event", event); });
+        if (auto* target = window.load()) target->post([target, event] { target->main().emit(contract::events::run_event, event); });
     });
     struct Stop {
         AgentService& agent;

@@ -30,9 +30,9 @@ void Shell::start_dictation(const std::string& owner, std::weak_ptr<int> alive, 
     if (dictation_.phase != DictationPhase::idle) return;
     dictation_ = {owner, DictationPhase::starting, 0, std::move(alive), std::move(field), 0, std::move(deliver)};
     dictation_changed();
-    call("dictation.start", json::object(), [this, owner](Result<json> r) {
+    call(methods::dictation_start, json::object(), [this, owner](Result<json> r) {
         if (dictation_.phase != DictationPhase::starting || dictation_.owner != owner) {
-            if (r) call("dictation.cancel", json::object());  // cancelled while it was starting
+            if (r) call(methods::dictation_cancel, json::object());  // cancelled while it was starting
             return;
         }
         if (!r) {
@@ -72,7 +72,7 @@ void Shell::stop_dictation() {
     dictation_.phase = DictationPhase::transcribing;
     announce(t("composer.transcribing"));
     dictation_changed();
-    call("dictation.stop", json::object(), [this](Result<json> r) {
+    call(methods::dictation_stop, json::object(), [this](Result<json> r) {
         DictationRun run = std::move(dictation_);
         dictation_ = {};
         if (run.deliver) {  // the microphone check: shown where it was started, never inserted
@@ -109,7 +109,7 @@ void Shell::cancel_dictation() {
     if (phase != DictationPhase::recording && phase != DictationPhase::starting) return;
     if (dictation_.timer) window().cancel_timer(dictation_.timer);
     dictation_ = {};
-    if (phase == DictationPhase::recording) call("dictation.cancel", json::object());
+    if (phase == DictationPhase::recording) call(methods::dictation_cancel, json::object());
     announce(t("composer.dictation_discarded"));
     dictation_changed();
 }

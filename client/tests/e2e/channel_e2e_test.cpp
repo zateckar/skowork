@@ -135,7 +135,7 @@ TEST_F(ChannelE2E, PolicyChangedPushIsHandledAndAckedWithinFiveSeconds) {
     std::mutex mx;
     std::condition_variable cv;
     long long got = 0;
-    c.channel->on_push("policy-changed", [&](const PushEnvelope& e) {
+    c.channel->on_push(contract::push::policy_changed, [&](const PushEnvelope& e) {
         const std::lock_guard l(mx);
         got = e.id;
         cv.notify_all();
@@ -159,7 +159,7 @@ TEST_F(ChannelE2E, PolicyChangedPushIsHandledAndAckedWithinFiveSeconds) {
 TEST_F(ChannelE2E, PushToAnOfflineInstallationIsDeliveredOnReconnect) {
     auto c = std::make_unique<Client>();
     std::atomic<int> received{0};
-    c->channel->on_push("policy-changed", [&](const PushEnvelope&) { ++received; });
+    c->channel->on_push(contract::push::policy_changed, [&](const PushEnvelope&) { ++received; });
     c->channel->start();
     ASSERT_TRUE(wait_for([&] { return c->channel->connected(); }, 10s));
     c->channel->stop();
@@ -175,7 +175,7 @@ TEST_F(ChannelE2E, PushToAnOfflineInstallationIsDeliveredOnReconnect) {
     info.channel = "e2e";
     info.machine_name = "E2E-restart";
     ControlChannel again(c->cp, c->tm, c->ts.store(), system_clock(), info, {});
-    again.on_push("policy-changed", [&](const PushEnvelope&) { ++received; });
+    again.on_push(contract::push::policy_changed, [&](const PushEnvelope&) { ++received; });
     again.start();
     EXPECT_TRUE(wait_for([&] { return received.load() == 1; }, 10s));
     std::this_thread::sleep_for(1s);

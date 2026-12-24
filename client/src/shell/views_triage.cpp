@@ -15,7 +15,7 @@ using ui::TextStyle;
 // ---- Settings > Triage --------------------------------------------------------------------------------------------------
 
 void PagePane::load_triage() {
-    shell_.call("triage.status", json::object(), guard([this](Result<json> res) {
+    shell_.call(methods::triage_status, json::object(), guard([this](Result<json> res) {
         if (res) {
             triage_ = *res;
             errors_.erase("triage");
@@ -38,7 +38,7 @@ void PagePane::build_triage(Node& c) {
     }
     const json& s = triage_;
     const auto configure = [this](json patch, const char* said) {
-        act("triage", "triage.configure", std::move(patch), [this, said](const json&) {
+        act("triage", methods::triage_configure, std::move(patch), [this, said](const json&) {
             shell_.announce(shell_.t(said));
             load_triage();
         });
@@ -127,7 +127,7 @@ void PagePane::build_triage(Node& c) {
                 const std::string id = jstr(series, "id");
                 text(c, u16(jstr(series, "subject")), Paint::text, "triage-stopped-" + id);
                 button(c, "triage-resume-" + id, shell_.t("settings.triage.resume"), [this, id] {
-                    act("triage", "triage.resume_series", {{"series", id}}, [this](const json&) {
+                    act("triage", methods::triage_resume_series, {{"series", id}}, [this](const json&) {
                         shell_.announce(shell_.t("settings.triage.series_resumed"));
                         load_triage();
                     });
@@ -158,7 +158,7 @@ void PagePane::build_triage(Node& c) {
                                                           {"limit", shell_.number(jint(s, "limit", 1000))}}),
                      Paint::warning, "triage-gap-" + scope);
             button(c, "triage-gap-ack", shell_.t("settings.triage.resume"), [this] {
-                act("triage", "triage.ack_gap", json::object(), [this](const json&) {
+                act("triage", methods::triage_ack_gap, json::object(), [this](const json&) {
                     shell_.announce(shell_.t("settings.triage.resumed"));
                     load_triage();
                 });
@@ -172,7 +172,7 @@ void PagePane::build_triage(Node& c) {
         d->add_button("triage-delete-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
         d->add_button("triage-delete-confirm", shell_.t("settings.triage.delete"), ui::Button::Kind::primary, [this, dp] {
             dp->close();
-            act("triage", "triage.delete", json::object(), [this](const json&) {
+            act("triage", methods::triage_delete, json::object(), [this](const json&) {
                 shell_.announce(shell_.t("settings.triage.deleted"));
                 load_triage();
             });
@@ -193,7 +193,7 @@ void ThreadPane::triage_changed() {
 void ThreadPane::load_suggestion() {
     std::weak_ptr<int> alive = alive_;
     const std::string id = suggestion_thread_;
-    shell_.call("triage.suggestion", {{"thread_id", id}}, [this, alive, id](Result<json> res) {
+    shell_.call(methods::triage_suggestion, {{"thread_id", id}}, [this, alive, id](Result<json> res) {
         if (!alive.lock() || id != suggestion_thread_) return;
         suggestion_data_ = res ? *res : json(nullptr);
         rebuild_suggestion();
@@ -248,7 +248,7 @@ void ThreadPane::rebuild_suggestion() {
     actions->gap = 8;
     actions->wraps = true;  // four controls do not fit a narrow card: they flow onto a second line, never off the edge
     const std::string thread = suggestion_thread_;
-    const auto run = [this, thread](const char* method, const char* said) {
+    const auto run = [this, thread](contract::Method method, const char* said) {
         suggestion_busy_ = true;
         rebuild_suggestion();
         std::weak_ptr<int> alive = alive_;
@@ -267,8 +267,8 @@ void ThreadPane::rebuild_suggestion() {
         auto* dismiss = actions->emplace<ui::Button>(shell_.ui(), "thread-suggestion-dismiss", shell_.t("thread.suggestion.dismiss"));
         dismiss->width = ui::Sizing::fit;
         dismiss->enabled = !suggestion_busy_;
-        start->on_click = [run] { run("triage.start", "thread.suggestion.started"); };
-        dismiss->on_click = [run] { run("triage.dismiss", "thread.suggestion.dismissed"); };
+        start->on_click = [run] { run(methods::triage_start, "thread.suggestion.started"); };
+        dismiss->on_click = [run] { run(methods::triage_dismiss, "thread.suggestion.dismissed"); };
     } else {
         if (aside.empty())  // a set-aside item already says why above
             actions->emplace<ui::Label>(shell_.ui(), shell_.t("thread.suggestion.status_" + status), TextStyle::caption, Paint::text_secondary, false,
@@ -279,7 +279,7 @@ void ThreadPane::rebuild_suggestion() {
         auto* none = actions->emplace<ui::Button>(shell_.ui(), "thread-suggestion-no-action", shell_.t("thread.suggestion.no_action"));
         none->width = ui::Sizing::fit;
         none->enabled = !suggestion_busy_;
-        none->on_click = [run] { run("triage.no_action", "thread.suggestion.no_action_done"); };
+        none->on_click = [run] { run(methods::triage_no_action, "thread.suggestion.no_action_done"); };
     }
     // improve-item-preparation D5: a recurring series can stop being prepared; on its own line, so the row never overflows.
     if (const json* series = jobj(s, "series"); series && (status == "open" || status == "started")) {
@@ -290,7 +290,7 @@ void ThreadPane::rebuild_suggestion() {
             auto* stop = suggestion_->emplace<ui::Button>(shell_.ui(), "thread-suggestion-stop-series", shell_.t("thread.suggestion.stop_series"));
             stop->width = ui::Sizing::fit;
             stop->enabled = !suggestion_busy_;
-            stop->on_click = [run] { run("triage.stop_series", "thread.suggestion.series_stopped"); };
+            stop->on_click = [run] { run(methods::triage_stop_series, "thread.suggestion.series_stopped"); };
         }
     }
     if (const std::string link = jstr(*src, "link"); !link.empty()) {

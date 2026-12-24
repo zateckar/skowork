@@ -200,30 +200,30 @@ Result<json> SkillAuthoring::withdraw(const std::string& name, const std::string
 }
 
 void SkillAuthoring::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
-    rpc.add("skills.source", ex, [this](const json& p) { return source(jstr(p, "name")); });
-    rpc.add("skills.validate", ex, [](const json& p) -> Result<json> { return validate(source_of(p)); });
-    rpc.add("skills.save", ex, [this](const json& p) { return save(jstr(p, "original"), source_of(p)); });
-    rpc.add("skills.delete", ex, [this](const json& p) { return remove(jstr(p, "name")); });
-    rpc.add("skills.restore", ex, [this](const json& p) { return restore(jstr(p, "name")); });
-    rpc.add("skills.files.add", ex, [this](const json& p) { return add_files(jstr(p, "name"), jstr(p, "folder"), jstrings_trimmed(p, "paths")); });
-    rpc.add("skills.files.remove", ex, [this](const json& p) { return remove_file(jstr(p, "name"), jstr(p, "path")); });
-    rpc.add("skills.draft", ex, [this](const json& p) { return draft(jstr(p, "thread_id")); });
-    rpc.add("skills.keep", ex, [](const json& p) -> Result<json> {
+    rpc.add(methods::skills_source, ex, [this](const json& p) { return source(jstr(p, "name")); });
+    rpc.add(methods::skills_validate, ex, [](const json& p) -> Result<json> { return validate(source_of(p)); });
+    rpc.add(methods::skills_save, ex, [this](const json& p) { return save(jstr(p, "original"), source_of(p)); });
+    rpc.add(methods::skills_delete, ex, [this](const json& p) { return remove(jstr(p, "name")); });
+    rpc.add(methods::skills_restore, ex, [this](const json& p) { return restore(jstr(p, "name")); });
+    rpc.add(methods::skills_files_add, ex, [this](const json& p) { return add_files(jstr(p, "name"), jstr(p, "folder"), jstrings_trimmed(p, "paths")); });
+    rpc.add(methods::skills_files_remove, ex, [this](const json& p) { return remove_file(jstr(p, "name"), jstr(p, "path")); });
+    rpc.add(methods::skills_draft, ex, [this](const json& p) { return draft(jstr(p, "thread_id")); });
+    rpc.add(methods::skills_keep, ex, [](const json& p) -> Result<json> {
         const json* r = jobj(p, "replacement");
         if (!r) return make_error("invalid_params", "replacement is required");
         const auto s = skills::keep_original(source_of(p), {jstr(*r, "kind"), jstr(*r, "original"), jstr(*r, "parameter")});
         return json{{"frontmatter", s.frontmatter}, {"body", s.body}};
     });
-    rpc.add("skills.test", ex, [this](const json& p) { return test(source_of(p), jstr(p, "input")); });
-    rpc.add("skills.publish_options", ex, [this](const json&) -> Result<json> {
+    rpc.add(methods::skills_test, ex, [this](const json& p) { return test(source_of(p), jstr(p, "input")); });
+    rpc.add(methods::skills_publish_options, ex, [this](const json&) -> Result<json> {
         return json{{"scopes", env_.publish_scopes ? env_.publish_scopes() : std::vector<std::string>{"shared"}},
                     {"groups", env_.groups ? env_.groups() : std::vector<std::string>{}}};
     });
-    rpc.add("skills.publish", ex, [this](const json& p) {
+    rpc.add(methods::skills_publish, ex, [this](const json& p) {
         return publish(jstr(p, "name"), jstr(p, "scope"), jstrings_trimmed(p, "users"), jstrings_trimmed(p, "groups"));
     });
-    rpc.add("skills.published", ex, [this](const json&) { return published(); });
-    rpc.add("skills.withdraw", ex, [this](const json& p) { return withdraw(jstr(p, "name"), jstr(p, "version")); });
+    rpc.add(methods::skills_published, ex, [this](const json&) { return published(); });
+    rpc.add(methods::skills_withdraw, ex, [this](const json& p) { return withdraw(jstr(p, "name"), jstr(p, "version")); });
 }
 
 }  // namespace wb

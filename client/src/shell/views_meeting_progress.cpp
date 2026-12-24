@@ -96,7 +96,7 @@ void ThreadPane::load_progress() {
     progress_timer_.cancel();
     std::weak_ptr<int> alive = alive_;
     const std::string id = progress_meeting_;
-    shell_.call("meetings.progress", {{"id", id}}, [this, alive, id](Result<json> r) {
+    shell_.call(methods::meetings_progress, {{"id", id}}, [this, alive, id](Result<json> r) {
         if (!alive.lock() || id != progress_meeting_) return;
         progress_data_ = r ? *r : json(nullptr);
         rebuild_progress();
@@ -172,7 +172,7 @@ void ThreadPane::rebuild_progress() {
         b->on_click = [this, alive, id] {
             progress_busy_ = true;
             rebuild_progress();
-            shell_.call("meetings.transcribe_now", {{"id", id}}, [this, alive](Result<json> r) {
+            shell_.call(methods::meetings_transcribe_now, {{"id", id}}, [this, alive](Result<json> r) {
                 if (!alive.lock()) return;
                 progress_busy_ = false;
                 if (!r) shell_.alert(r.error());
@@ -194,7 +194,7 @@ void ThreadPane::rebuild_progress() {
                                    if (!alive.lock()) return;
                                    progress_busy_ = true;
                                    rebuild_progress();
-                                   shell_.call("meetings.transcribe_again", {{"id", id}, {"language", code}}, [this, alive](Result<json> r) {
+                                   shell_.call(methods::meetings_transcribe_again, {{"id", id}, {"language", code}}, [this, alive](Result<json> r) {
                                        if (!alive.lock()) return;
                                        progress_busy_ = false;
                                        if (!r) shell_.alert(r.error());

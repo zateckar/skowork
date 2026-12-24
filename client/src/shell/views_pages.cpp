@@ -131,6 +131,25 @@ PagePane::PagePane(Shell& shell) : ScrollView("page"), shell_(shell) {
     height = Sizing::fill;
     padding = {24, 4, 24, 24};  // under the caption band (improve-window-frame D3)
     gap = 12;
+    // Each host event reloads its own sections, while a page is shown.
+    namespace ev = contract::events;
+    const auto on = [this](contract::WindowEvent event, void (PagePane::*changed)()) {
+        subscriptions_.push_back(shell_.events().on(event, [this, changed](const json&) {
+            if (is_page(shell_.route().name)) (this->*changed)();
+        }));
+    };
+    on(ev::agenda_changed, &PagePane::agenda_changed);
+    on(ev::apps_changed, &PagePane::apps_changed);
+    on(ev::automations_changed, &PagePane::automations_changed);
+    on(ev::daily_report_changed, &PagePane::daily_report_changed);
+    on(ev::knowledge_changed, &PagePane::knowledge_changed);
+    on(ev::mail_changed, &PagePane::mail_changed);
+    on(ev::meetings_changed, &PagePane::meetings_changed);
+    on(ev::teams_changed, &PagePane::teams_changed);
+    on(ev::triage_changed, &PagePane::triage_changed);
+    subscriptions_.push_back(shell_.events().on(ev::speech_changed, [this](const json& data) {
+        if (shell_.route().name == RouteName::settings) speech_changed(data);
+    }));
 }
 
 // ---- building blocks ---------------------------------------------------------------------------------------------
@@ -212,7 +231,7 @@ void PagePane::setting_switch(Node& parent, const std::string& id, const std::u1
 }
 
 // Runs a host call as the page's one action in progress; errors show under the page's sections.
-void PagePane::act(const std::string& id, const std::string& method, const json& params, std::function<void(const json&)> done) {
+void PagePane::act(const std::string& id, contract::Method method, const json& params, std::function<void(const json&)> done) {
     actions_.run(id, method, params, std::move(done));
 }
 
@@ -232,14 +251,14 @@ void PagePane::load() {
     std::weak_ptr<int> alive = alive_;
     const RouteName r = shell_.route().name;
     if (r == RouteName::status) {
-        shell_.call("storage.usage", json::object(), [this, alive](Result<json> res) {
+        shell_.call(methods::storage_usage, json::object(), [this, alive](Result<json> res) {
             if (!alive.lock()) return;
             usage_ = res ? *res : json(nullptr);
             usage_error_ = res ? u"" : shell_.t("status.storage.load_failed") + u" " + ui::to_utf16(res.error().message);
             rebuild();
         });
     } else if (r == RouteName::settings) {
-        shell_.call("settings.get", json::object(), [this, alive](Result<json> res) {
+        shell_.call(methods::settings_get, json::object(), [this, alive](Result<json> res) {
             if (!alive.lock()) return;
             if (res) settings_ = *res;
             else errors_["settings"] = ui::to_utf16(res.error().message);
@@ -265,7 +284,7 @@ void PagePane::load() {
         load_calendar();
     } else if (r == RouteName::automation) {
         const std::string id = shell_.route().trigger;
-        shell_.call("automations.get", {{"id", id}}, [this, alive, id](Result<json> res) {
+        shell_.call(methods::automations_get, {{"id", id}}, [this, alive, id](Result<json> res) {
             if (!alive.lock() || shell_.route().trigger != id) return;
             automation_ = res ? *res : json(nullptr);
             if (res) errors_.erase("automation");
@@ -273,14 +292,14 @@ void PagePane::load() {
             rebuild();
         });
     } else if (r == RouteName::telemetry) {
-        shell_.call("telemetry.view", json::object(), [this, alive](Result<json> res) {
+        shell_.call(methods::telemetry_view, json::object(), [this, alive](Result<json> res) {
             if (!alive.lock()) return;
             telemetry_ = res ? *res : json(nullptr);
             telemetry_error_ = res ? u"" : shell_.t("telemetry.load_failed") + u" " + ui::to_utf16(res.error().message);
             rebuild();
         });
     } else if (r == RouteName::about) {
-        shell_.call("app.version", json::object(), [this, alive](Result<json> res) {
+        shell_.call(methods::app_version, json::object(), [this, alive](Result<json> res) {
             if (!alive.lock()) return;
             version_ = res ? *res : json(nullptr);
             version_error_ = res ? u"" : shell_.t("about.load_failed") + u" " + ui::to_utf16(res.error().message);
@@ -469,7 +488,7 @@ void PagePane::build_status() {
     if (const std::string e = jstr(auth, "last_error"); !e.empty())
         row(*id, "status-identity-error", shell_.t("status.identity.last_error"), u16(e));
     if (as == "sign_in_required") {
-        button(*id, "status-sign-in", shell_.t("status.identity.sign_in"), [this] { act("sign-in", "identity.sign_in", json::object()); },
+        button(*id, "status-sign-in", shell_.t("status.identity.sign_in"), [this] { act("sign-in", methods::identity_sign_in, json::object()); },
                ui::Button::Kind::primary)
             ->enabled = !actions_.busy();
         error_line(*id, "sign-in");
@@ -502,7 +521,7 @@ void PagePane::build_status() {
                 const std::u16string label = minutes_label(shell_, m);
                 menu->add_item(shell_.ui(), "status-pause-" + std::to_string(m), shell_.t("status.background.pause_for", {{"label", label}}),
                                [this, m, label] {
-                                   act("pause", "background.pause", {{"minutes", m}}, [this, label](const json&) {
+                                   act("pause", methods::background_pause, {{"minutes", m}}, [this, label](const json&) {
                                        shell_.announce(shell_.t("status.background.paused_for", {{"label", label}}));
                                        shell_.refresh_app_status();
                                    });
@@ -514,7 +533,7 @@ void PagePane::build_status() {
     }
     if (paused)
         button(*pause, "status-resume", shell_.t("status.background.resume"), [this] {
-            act("pause", "background.pause", {{"minutes", 0}}, [this](const json&) {
+            act("pause", methods::background_pause, {{"minutes", 0}}, [this](const json&) {
                 shell_.announce(shell_.t("status.background.resumed"));
                 shell_.refresh_app_status();
             });
@@ -640,7 +659,7 @@ void PagePane::build_settings() {
             }
             choice(*c, "settings-language", shell_.t("settings.general.language"), current_text, options,
                    [this](const std::string& v) {
-                       act("settings", "settings.set", {{"key", "ui.language"}, {"value", v}}, [this, v](const json& r) {
+                       act("settings", methods::settings_set, {{"key", "ui.language"}, {"value", v}}, [this, v](const json& r) {
                            settings_ = r;
                            shell_.apply_language(v);
                        });
@@ -655,7 +674,7 @@ void PagePane::build_settings() {
                 const json& wd = setting("ui.show_work_details");
                 setting_switch(*c, "settings-show-work-details", shell_.t("settings.general.show_work_details"), jbool(wd, "value"),
                                jbool(wd, "managed"), [this](bool on) {
-                                   act("settings", "settings.set", {{"key", "ui.show_work_details"}, {"value", on}}, [this, on](const json& r) {
+                                   act("settings", methods::settings_set, {{"key", "ui.show_work_details"}, {"value", on}}, [this, on](const json& r) {
                                        settings_ = r;
                                        shell_.set_show_work_details(on);
                                        shell_.announce(shell_.t("settings.general.saved"));
@@ -666,7 +685,7 @@ void PagePane::build_settings() {
                 const json& visuals = setting("ui.generated_surfaces");
                 setting_switch(*c, "settings-generated-surfaces", shell_.t("settings.general.generated_surfaces"), jbool(visuals, "value"),
                                jbool(visuals, "managed"), [this](bool on) {
-                                   act("settings", "settings.set", {{"key", "ui.generated_surfaces"}, {"value", on}}, [this](const json& r) {
+                                   act("settings", methods::settings_set, {{"key", "ui.generated_surfaces"}, {"value", on}}, [this](const json& r) {
                                        settings_ = r;
                                        shell_.announce(shell_.t("settings.general.generated_surfaces_hint"));
                                    });
@@ -684,7 +703,7 @@ void PagePane::build_settings() {
                     if (k == dl) shown = v;
                 choice(*c, "settings-dictation-language", shell_.t("settings.general.dictation_language"), shown, langs,
                        [this](const std::string& v) {
-                           act("settings", "settings.set", {{"key", "dictation.language"}, {"value", v}}, [this](const json& r) {
+                           act("settings", methods::settings_set, {{"key", "dictation.language"}, {"value", v}}, [this](const json& r) {
                                settings_ = r;
                                shell_.announce(shell_.t("settings.general.saved"));
                            });
@@ -710,7 +729,7 @@ void PagePane::build_settings() {
                     const json& v = setting(k.c_str());
                     setting_switch(*c, std::string("notify-") + kind, shell_.t(std::string("settings.notifications.") + kind),
                                    jbool(v, "value", true), jbool(v, "managed"), [this, k](bool on) {
-                                       act("settings", "settings.set", {{"key", k}, {"value", on}}, [this](const json& r) {
+                                       act("settings", methods::settings_set, {{"key", k}, {"value", on}}, [this](const json& r) {
                                            settings_ = r;
                                            shell_.announce(shell_.t("settings.notifications.saved"));
                                        });
@@ -834,7 +853,7 @@ void PagePane::build_connections(Node& c) {
 }
 
 void PagePane::load_skills(bool reload) {
-    shell_.call("skills.catalog", json{{"reload", reload}}, guard([this](Result<json> res) {
+    shell_.call(methods::skills_catalog, json{{"reload", reload}}, guard([this](Result<json> res) {
         if (res) {
             skills_ = *res;
             errors_.erase("skills");
@@ -930,11 +949,11 @@ void PagePane::build_skills(Node& c) {
             acts->wraps = true;
             if (const std::string offer = jstr(s, "offer"); !offer.empty())
                 button(*acts, "skill-update-" + skill, shell_.t("settings.skills.update", {{"version", u16(offer)}}), [this, skill, tier_id] {
-                    act("skills", "skills.update", {{"tier", tier_id}, {"name", skill}}, [this](const json&) { load_skills(true); });
+                    act("skills", methods::skills_update, {{"tier", tier_id}, {"name", skill}}, [this](const json&) { load_skills(true); });
                 });
             if (const std::string prev = jstr(s, "previous"); !prev.empty())
                 button(*acts, "skill-rollback-" + skill, shell_.t("settings.skills.rollback", {{"version", u16(prev)}}), [this, skill, tier_id] {
-                    act("skills", "skills.rollback", {{"tier", tier_id}, {"name", skill}}, [this](const json&) { load_skills(true); });
+                    act("skills", methods::skills_rollback, {{"tier", tier_id}, {"name", skill}}, [this](const json&) { load_skills(true); });
                 }, ui::Button::Kind::subtle);
             // Skill Authoring: the user's own Skills open in the editor.
             if (tier_id == "private")
@@ -976,7 +995,7 @@ void PagePane::build_skills(Node& c) {
 }
 
 void PagePane::load_policy() {
-    shell_.call("policy.summary", json::object(), guard([this](Result<json> res) {
+    shell_.call(methods::policy_summary, json::object(), guard([this](Result<json> res) {
         if (res) {
             policy_ = *res;
             errors_.erase("policy");
@@ -1146,7 +1165,7 @@ void PagePane::build_policy(Node& c) {
         setting("un-rules", "settings.policy.un.rules", un->value("rules", json()), "unattended.rules");
     }
     button(c, "policy-refresh", shell_.t("settings.policy.refresh"), [this] {
-        act("policy", "policy.refresh", json::object(), [this](const json&) {
+        act("policy", methods::policy_refresh, json::object(), [this](const json&) {
             shell_.announce(shell_.t("settings.policy.refreshed"));
             load_policy();
         });
@@ -1188,7 +1207,7 @@ void PagePane::build_files(Node& c) {
             item->emplace<ui::Label>(shell_.ui(), u16(folder), TextStyle::body, Paint::text, true)->role = ui::Role::none;
             item->emplace<ui::Badge>(shell_.ui(), access, Paint::info_background, Paint::text)->role = ui::Role::none;
             button(*item, "files-revoke-" + std::to_string(i++), shell_.t("settings.files.revoke"), [this, folder] {
-                act("files", "policy.grants.remove", {{"folder", folder}}, [this](const json&) {
+                act("files", methods::policy_grants_remove, {{"folder", folder}}, [this](const json&) {
                     shell_.announce(shell_.t("settings.files.revoked"));
                     load_policy();
                 });
@@ -1202,7 +1221,7 @@ void PagePane::build_files(Node& c) {
         button(*actions, write ? "files-add-write" : "files-add-read", shell_.t(write ? "settings.files.add_write" : "settings.files.add_read"), [this, write] {
             const std::wstring w = shell_.pick_folder();
             if (w.empty()) return;
-            act("files", "policy.grants.add", {{"folder", ui::to_utf8(std::u16string(w.begin(), w.end()))}, {"write", write}}, [this](const json&) {
+            act("files", methods::policy_grants_add, {{"folder", ui::to_utf8(std::u16string(w.begin(), w.end()))}, {"write", write}}, [this](const json&) {
                 shell_.announce(shell_.t("settings.files.granted"));
                 load_policy();
             });
@@ -1237,7 +1256,7 @@ void PagePane::build_privacy(Node& c) {
     const bool on = until > now_s;
     setting_switch(c, "settings-verbose", shell_.t("settings.diagnostics.toggle"), on, false, [this, on](bool) {
         const long long next = on ? 0 : verbose_minutes_;
-        act("verbose", "diagnostics.verbose", {{"minutes", next}}, [this, next](const json&) {
+        act("verbose", methods::diagnostics_verbose, {{"minutes", next}}, [this, next](const json&) {
             verbose_until_ = next > 0 ? shell_.now() / 1000 + next * 60 : 0;
             shell_.announce(shell_.t(next > 0 ? "settings.diagnostics.enabled_announce" : "settings.diagnostics.disabled_announce"));
             shell_.refresh_app_status();
@@ -1271,7 +1290,7 @@ void PagePane::ask_sign_out() {
     ui::Button* cancel = d->add_button("sign-out-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
     std::weak_ptr<int> alive = alive_;
     d->add_button("sign-out-confirm", shell_.t("settings.account.confirm"), ui::Button::Kind::primary, [this, alive, dp, err] {
-        shell_.call("identity.sign_out", json::object(), [this, alive, dp, err](Result<json> r) {
+        shell_.call(methods::identity_sign_out, json::object(), [this, alive, dp, err](Result<json> r) {
             if (!alive.lock() || shell_.window().modal().top() != dp) return;
             if (!r) {
                 err->set_text(ui::to_utf16(r.error().message));
@@ -1303,7 +1322,7 @@ void PagePane::ask_wipe() {
     ui::Button* confirm = nullptr;
     auto run = [this, alive, dp, err, typed_ok] {
         if (!typed_ok()) return;
-        shell_.call("storage.delete_everything", {{"confirm", true}}, [this, alive, dp, err](Result<json> r) {
+        shell_.call(methods::storage_delete_everything, {{"confirm", true}}, [this, alive, dp, err](Result<json> r) {
             if (!alive.lock() || shell_.window().modal().top() != dp) return;
             if (!r) {
                 err->set_text(ui::to_utf16(r.error().message));
@@ -1407,7 +1426,7 @@ void PagePane::build_telemetry() {
                     ->role = ui::Role::none;
             if (state != "sent")
                 button(*item, "telemetry-crash-delete-" + id, shell_.t("telemetry.crashes.delete"), [this, id] {
-                    act("crash", "telemetry.crash.delete", {{"id", id}}, [this](const json& r) {
+                    act("crash", methods::telemetry_crash_delete, {{"id", id}}, [this](const json& r) {
                         telemetry_ = r;
                         shell_.announce(shell_.t("telemetry.crashes.deleted"));
                     });

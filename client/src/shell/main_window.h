@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "contract/events.h"
 #include "shell/host_link.h"
 #include "shell/routes.h"
 #include "ui/theme.h"
@@ -60,7 +61,7 @@ public:
     void confirm_shutdown(std::function<void(bool)> done);
     bool is_open() const { return shell_ != nullptr; }
     // A host event: status, navigate, run.event, inbox.changed.
-    void emit(const std::string& event, const json& data);
+    void emit(contract::WindowEvent event, const json& data);
 
     // While open: the window (tests drive it through UI Automation and the element tree) and the current route.
     ui::Window* window() const;

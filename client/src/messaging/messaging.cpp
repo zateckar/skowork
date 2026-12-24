@@ -421,9 +421,9 @@ void MessagingService::tick(long long idle_ms) {
 
 // ---- pushes ----------------------------------------------------------------------------------------------------------
 
-void MessagingService::on_push(const std::string& type, const json& payload) {
+void MessagingService::on_push(contract::PushType type, const json& payload) {
     if (!enabled()) return;
-    if (type == "chat-message") {
+    if (type == contract::push::chat_message) {
         const json* m = jobj(payload, "message");
         const std::string chat = jstr(payload, "chat", m ? jstr(*m, "chat") : std::string{});
         if (!m || chat.empty()) return;
@@ -451,10 +451,10 @@ void MessagingService::on_push(const std::string& type, const json& payload) {
         }
         trim_cache(chat);
         notify(chat);
-    } else if (type == "chat-changed") {
+    } else if (type == contract::push::chat_changed) {
         (void)sync();
         notify(jstr(payload, "chat"));
-    } else if (type == "presence-changed") {
+    } else if (type == contract::push::presence_changed) {
         const std::string user = to_lower(jstr(payload, "user_name"));
         const std::string presence = jstr(payload, "presence");
         if (user.empty() || presence.empty()) return;

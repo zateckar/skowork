@@ -7,7 +7,7 @@ namespace wb {
 void register_automations_rpc(RpcRegistry& rpc, AutomationsRpcEnv env) {
     auto e = std::make_shared<AutomationsRpcEnv>(std::move(env));
     const auto unavailable = [] { return make_error("unavailable", "the scheduler is not running"); };
-    rpc.add("automations.list", RpcExposure::ui, [e, unavailable](const json&) -> Result<json> {
+    rpc.add(methods::automations_list, RpcExposure::ui, [e, unavailable](const json&) -> Result<json> {
         scheduler::Scheduler* s = e->scheduler();
         if (!s) return unavailable();
         const std::string zone_id = e->local_zone ? e->local_zone() : std::string("UTC");
@@ -20,7 +20,7 @@ void register_automations_rpc(RpcRegistry& rpc, AutomationsRpcEnv env) {
         }
         return json{{"triggers", s->list()}, {"kinds", s->available_kinds()}, {"local_zone", zone_id}, {"remote", remote}};
     });
-    rpc.add("automations.get", RpcExposure::ui, [e, unavailable](const json& p) -> Result<json> {
+    rpc.add(methods::automations_get, RpcExposure::ui, [e, unavailable](const json& p) -> Result<json> {
         scheduler::Scheduler* s = e->scheduler();
         if (!s) return unavailable();
         auto t = s->get(jstr(p, "id"));
@@ -31,20 +31,20 @@ void register_automations_rpc(RpcRegistry& rpc, AutomationsRpcEnv env) {
                     if (const auto seq = e->first_message_seq(run)) o["msg_seq"] = *seq;
         return t;
     });
-    rpc.add("automations.save", RpcExposure::ui, [e, unavailable](const json& p) -> Result<json> {
+    rpc.add(methods::automations_save, RpcExposure::ui, [e, unavailable](const json& p) -> Result<json> {
         scheduler::Scheduler* s = e->scheduler();
         if (!s) return unavailable();
         const json def = p.contains("definition") ? p["definition"] : json::object();
         const std::string id = jstr(p, "id");
         return id.empty() ? s->create(def, "user") : s->update(id, def);
     });
-    rpc.add("automations.delete", RpcExposure::ui, [e, unavailable](const json& p) -> Result<json> {
+    rpc.add(methods::automations_delete, RpcExposure::ui, [e, unavailable](const json& p) -> Result<json> {
         scheduler::Scheduler* s = e->scheduler();
         if (!s) return unavailable();
         if (Status st = s->remove(jstr(p, "id")); !st) return st.error();
         return json::object();
     });
-    rpc.add("automations.run_now", RpcExposure::ui, [e, unavailable](const json& p) -> Result<json> {
+    rpc.add(methods::automations_run_now, RpcExposure::ui, [e, unavailable](const json& p) -> Result<json> {
         scheduler::Scheduler* s = e->scheduler();
         if (!s) return unavailable();
         return s->run_now(jstr(p, "id"));

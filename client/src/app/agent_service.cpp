@@ -124,7 +124,7 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
     runtime::AgentRuntime& rt = *rt_;
 
     // Surface state is a native-UI capability, never part of the developer pipe API.
-    rpc.add("surfaces.capabilities", RpcExposure::ui, [this](const json&) -> Result<json> {
+    rpc.add(methods::surfaces_capabilities, RpcExposure::ui, [this](const json&) -> Result<json> {
         return json{{"enabled", surfaces_enabled_}};
     });
     // Display-only surfaces keep their local exploration state whatever the setting (add-content-templates D4);
@@ -137,7 +137,7 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         if (ui::generated_surface_has_controls(*surface)) return make_error("disabled", "generated surfaces are disabled");
         return {};
     };
-    rpc.add("surfaces.open", RpcExposure::ui, [this, display_only](const json& p) -> Result<json> {
+    rpc.add(methods::surfaces_open, RpcExposure::ui, [this, display_only](const json& p) -> Result<json> {
         const auto index = jint(p, "block_index", -1);
         if (index < 0 || index >= 16) return make_error("invalid_surface", "invalid surface block");
         GeneratedSurfaceStateStore state(surface_db_);
@@ -151,7 +151,7 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         if (!accepted) return accepted.error();
         return json{{"revision", binding->revision}, {"state", saved->has_value() ? **saved : json(nullptr)}, {"accepted", *accepted}};
     });
-    rpc.add("surfaces.save", RpcExposure::ui, [this, display_only](const json& p) -> Result<json> {
+    rpc.add(methods::surfaces_save, RpcExposure::ui, [this, display_only](const json& p) -> Result<json> {
         const auto index = jint(p, "block_index", -1);
         if (index < 0 || index >= 16 || !p.contains("state")) return make_error("invalid_surface", "invalid surface state");
         GeneratedSurfaceBinding binding{jstr(p, "thread_id"), jstr(p, "run_id"), jstr(p, "revision"),
@@ -161,7 +161,7 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         if (auto result = state.save(binding, p["state"]); !result) return result.error();
         return json{{"ok", true}};
     });
-    rpc.add("surfaces.answer_question", RpcExposure::ui, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::surfaces_answer_question, RpcExposure::ui, [&rt](const json& p) -> Result<json> {
         const auto* draft = jobj(p, "draft");
         if (!draft) return make_error("invalid_surface_values", "Question values are required");
         const auto* sections = jobj(p, "sections");
@@ -172,7 +172,7 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         if (!result) return result.error();
         return json{{"ok", true}};
     });
-    rpc.add("surfaces.question_open", RpcExposure::ui, [this](const json& p) -> Result<json> {
+    rpc.add(methods::surfaces_question_open, RpcExposure::ui, [this](const json& p) -> Result<json> {
         if (!surfaces_enabled_) return make_error("disabled", "generated surfaces are disabled");
         GeneratedSurfaceStateStore states(surface_db_);
         auto binding = states.bind_question(jstr(p, "thread_id"), jstr(p, "run_id"), jstr(p, "action_id"),
@@ -182,7 +182,7 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         if (!saved) return saved.error();
         return json{{"state", saved->has_value() ? **saved : json(nullptr)}};
     });
-    rpc.add("surfaces.question_save", RpcExposure::ui, [this](const json& p) -> Result<json> {
+    rpc.add(methods::surfaces_question_save, RpcExposure::ui, [this](const json& p) -> Result<json> {
         if (!surfaces_enabled_) return make_error("disabled", "generated surfaces are disabled");
         if (!p.contains("state")) return make_error("invalid_surface_state", "Question state is required");
         GeneratedSurfaceStateStore states(surface_db_);
@@ -192,7 +192,7 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         if (auto saved = states.save_question(*binding, p["state"]); !saved) return saved.error();
         return json{{"ok", true}};
     });
-    rpc.add("surfaces.submit", RpcExposure::ui, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::surfaces_submit, RpcExposure::ui, [&rt](const json& p) -> Result<json> {
         const auto index = jint(p, "block_index", -1);
         const auto* draft = jobj(p, "draft");
         if (index < 0 || index >= 16 || !draft) return make_error("invalid_surface", "invalid surface submission");
@@ -211,12 +211,12 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         return json{{"queued_id", *accepted}};
     });
 
-    rpc.add("threads.create", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::threads_create, ex, [&rt](const json& p) -> Result<json> {
         auto id = rt.create_thread(jstr(p, "title"));
         if (!id) return id.error();
         return json{{"thread_id", *id}};
     });
-    rpc.add("threads.list", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::threads_list, ex, [&rt](const json& p) -> Result<json> {
         const long long limit = std::clamp<long long>(jint(p, "limit", 200), 1, 1000);
         json out = json::array();
         for (const auto& t : rt.store().list_threads(static_cast<int>(limit)))
@@ -224,7 +224,7 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
                            {"last_run_state", t.last_run_state}, {"open_actions", t.open_actions}});
         return json{{"threads", out}};
     });
-    rpc.add("threads.get", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::threads_get, ex, [&rt](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         if (!rt.store().thread_exists(*id)) return make_error("not_found", "no such Thread");
@@ -237,7 +237,7 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
                               {"created_at", q.created_at}});
         return json{{"thread_id", *id}, {"messages", messages}, {"runs", runs}, {"actions", actions}, {"queued", queued}};
     });
-    rpc.add("threads.send", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::threads_send, ex, [&rt](const json& p) -> Result<json> {
         const std::string text = jstr(p, "text");
         if (trim(text).empty()) return make_error("invalid_params", "text is required");
         std::string thread = jstr(p, "thread_id");
@@ -258,29 +258,29 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         if (r->queued_message) out["queued_message"] = r->queued_message;
         return out;
     });
-    rpc.add("threads.compact", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::threads_compact, ex, [&rt](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         auto r = rt.compact_thread(*id);
         if (!r) return r.error();
         return json{{"messages_compacted", r->messages_compacted}, {"tokens_before", r->tokens_before}, {"tokens_after", r->tokens_after}};
     });
-    rpc.add("queue.edit", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::queue_edit, ex, [&rt](const json& p) -> Result<json> {
         if (Status s = rt.edit_queued_message(jint(p, "id"), jstr(p, "text")); !s) return s.error();
         return json{{"ok", true}};
     });
-    rpc.add("queue.remove", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::queue_remove, ex, [&rt](const json& p) -> Result<json> {
         if (Status s = rt.remove_queued_message(jint(p, "id")); !s) return s.error();
         return json{{"ok", true}};
     });
-    rpc.add("runs.get", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::runs_get, ex, [&rt](const json& p) -> Result<json> {
         auto id = required(p, "run_id");
         if (!id) return id.error();
         const auto r = rt.run(*id);
         if (!r) return make_error("not_found", "no such Run");
         return to_json(*r);
     });
-    rpc.add("runs.events", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::runs_events, ex, [&rt](const json& p) -> Result<json> {
         auto id = required(p, "run_id");
         if (!id) return id.error();
         json out = json::array();
@@ -288,25 +288,26 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
             out.push_back({{"seq", e.seq}, {"at", e.at}, {"kind", e.kind}, {"payload", e.payload}});
         return json{{"events", out}};
     });
-    rpc.add("runs.cancel", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::runs_cancel, ex, [&rt](const json& p) -> Result<json> {
         auto id = required(p, "run_id");
         if (!id) return id.error();
         if (Status s = rt.cancel(*id); !s) return s.error();
         return json{{"ok", true}};
     });
     // Recovery Choice Presentation: what a shutdown-failed Run can do now, and its continuation.
-    rpc.add("runs.recovery", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::runs_recovery, ex, [&rt](const json& p) -> Result<json> {
         auto id = required(p, "run_id");
         if (!id) return id.error();
         return rt.recovery_status(*id);
     });
-    rpc.add("runs.continue", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::runs_continue, ex, [&rt](const json& p) -> Result<json> {
         auto id = required(p, "run_id");
         if (!id) return id.error();
         auto r = rt.continue_run(*id);
         if (!r) return r.error();
         return json{{"run_id", *r}};
-    });    rpc.add("actions.resolve", ex, [this, &rt](const json& p) -> Result<json> {
+    });
+    rpc.add(methods::actions_resolve, ex, [this, &rt](const json& p) -> Result<json> {
         auto id = required(p, "action_id");
         if (!id) return id.error();
         const std::string d = jstr(p, "decision");
@@ -323,7 +324,7 @@ void AgentService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         if (item && on_resolution_) on_resolution_(*item, d);
         return json{{"ok", true}};
     });
-    rpc.add("actions.answer", ex, [&rt](const json& p) -> Result<json> {
+    rpc.add(methods::actions_answer, ex, [&rt](const json& p) -> Result<json> {
         auto id = required(p, "action_id");
         if (!id) return id.error();
         if (Status s = rt.answer_question(*id, jstr(p, "answer")); !s) return s.error();

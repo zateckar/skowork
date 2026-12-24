@@ -6,6 +6,7 @@
 
 #include "base/json.h"
 #include "base/result.h"
+#include "contract/push_types.h"
 #include "runtime/tools.h"
 #include "storage/database.h"
 #include "storage/kv_state.h"
@@ -45,7 +46,7 @@ public:
     // The control channel came up or went down: catch-up, the outbox and Presence after it came up.
     void connection_changed(bool up);
     // A push message (chat-message, chat-changed, presence-changed). Call off the channel thread.
-    void on_push(const std::string& type, const json& payload);
+    void on_push(contract::PushType type, const json& payload);
     // Every 30 seconds with the time since the last keyboard or mouse input: reports active or idle on a change and
     // retries what failed (catch-up, the outbox, read positions).
     void tick(long long idle_ms);

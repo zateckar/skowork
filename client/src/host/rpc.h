@@ -5,13 +5,16 @@
 
 #include "base/json.h"
 #include "base/result.h"
+#include "contract/methods.h"
 
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace wb {
 
@@ -31,10 +34,14 @@ public:
     using Handler = std::function<Result<json>(const json& params)>;
 
     // A second registration of the same method replaces the first and is logged as a warning.
-    void add(const std::string& method, RpcExposure exposure, Handler handler);
+    void add(contract::Method method, RpcExposure exposure, Handler handler);
     // Returns nullptr when unknown, not exposed on the pipe (from_pipe) or pipe-only (from the window). The handler
     // stays valid while the caller holds it, even if the method is registered again meanwhile.
-    [[nodiscard]] std::shared_ptr<const Handler> find(const std::string& method, bool from_pipe) const;
+    [[nodiscard]] std::shared_ptr<const Handler> find(contract::Method method, bool from_pipe) const { return find(method.str(), from_pipe); }
+    // By the name a request carries (the local API).
+    [[nodiscard]] std::shared_ptr<const Handler> find(std::string_view method, bool from_pipe) const;
+    // The registered method names, sorted.
+    [[nodiscard]] std::vector<std::string> names() const;
 
     // JSON-RPC 2.0 over the pipe: {"jsonrpc":"2.0","id":..,"method":..,"params":..}.
     std::string handle_pipe_request(const std::string& request) const;
@@ -45,7 +52,7 @@ private:
         std::shared_ptr<const Handler> handler;
     };
     mutable std::mutex mx_;
-    std::map<std::string, Entry> methods_;
+    std::map<std::string, Entry, std::less<>> methods_;
 };
 
 // The reply of a method whose work returns only a Status: an empty object on success.
@@ -64,7 +71,7 @@ public:
     ServiceMethods(RpcRegistry& rpc, RpcExposure exposure, std::function<Svc*()> service, std::string unavailable_message)
         : rpc_(rpc), exposure_(exposure), service_(std::move(service)), unavailable_(std::move(unavailable_message)) {}
 
-    void add(const std::string& method, Method fn) const {
+    void add(contract::Method method, Method fn) const {
         rpc_.add(method, exposure_, [service = service_, message = unavailable_, fn = std::move(fn)](const json& p) -> Result<json> {
             Svc* s = service ? service() : nullptr;
             if (!s) return make_error("unavailable", message);
@@ -72,7 +79,7 @@ public:
         });
     }
     // A method whose work returns only a Status.
-    void add_status(const std::string& method, std::function<Status(Svc&, const json& params)> fn) const {
+    void add_status(contract::Method method, std::function<Status(Svc&, const json& params)> fn) const {
         add(method, [fn = std::move(fn)](Svc& s, const json& p) { return rpc_reply(fn(s, p)); });
     }
 

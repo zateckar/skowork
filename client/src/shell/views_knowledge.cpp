@@ -42,7 +42,7 @@ Node* row_box(Node& parent, const std::string& id = {}) {
 }  // namespace
 
 void PagePane::load_knowledge() {
-    shell_.call("knowledge.status", json::object(), guard([this](Result<json> res) {
+    shell_.call(methods::knowledge_status, json::object(), guard([this](Result<json> res) {
         if (res) {
             knowledge_ = *res;
             errors_.erase("knowledge");
@@ -65,7 +65,7 @@ void PagePane::exclude_knowledge_files(std::vector<std::string> paths) {
     if (paths.empty()) return;
     const std::string path = paths.front();
     paths.erase(paths.begin());
-    act("knowledge", "knowledge.exclusion.add", {{"kind", "item"}, {"value", "files:" + path}}, [this, rest = std::move(paths)](const json&) {
+    act("knowledge", methods::knowledge_exclusion_add, {{"kind", "item"}, {"value", "files:" + path}}, [this, rest = std::move(paths)](const json&) {
         if (rest.empty()) load_knowledge();
         else exclude_knowledge_files(rest);
     });
@@ -74,7 +74,7 @@ void PagePane::exclude_knowledge_files(std::vector<std::string> paths) {
 void PagePane::find_knowledge(bool entities) {
     std::weak_ptr<int> alive = alive_;
     const std::string query = ui::to_utf8(entities ? knowledge_entity_query_ : knowledge_item_query_);
-    shell_.call(entities ? "knowledge.entities" : "knowledge.items", {{"query", query}, {"limit", 20}},
+    shell_.call(entities ? methods::knowledge_entities : methods::knowledge_items, {{"query", query}, {"limit", 20}},
                 [this, alive, entities](Result<json> res) {
                     if (!alive.lock()) return;
                     json& out = entities ? knowledge_entities_ : knowledge_items_;
@@ -89,14 +89,14 @@ void PagePane::find_knowledge(bool entities) {
 }
 
 void PagePane::open_entity(long long id) {
-    shell_.call("knowledge.entity", {{"id", id}}, guard([this](Result<json> res) {
+    shell_.call(methods::knowledge_entity, {{"id", id}}, guard([this](Result<json> res) {
         knowledge_entity_ = res ? *res : json(nullptr);
         rebuild();
     }));
 }
 
 // Forgetting cannot be undone: ask first.
-void PagePane::ask_forget(const std::string& id, const std::u16string& what, const std::string& method, const json& params,
+void PagePane::ask_forget(const std::string& id, const std::u16string& what, contract::Method method, const json& params,
                           std::function<void()> done) {
     auto d = std::make_unique<ui::Dialog>(shell_.ui(), "knowledge-forget-dialog", shell_.t("settings.knowledge.forget_title"));
     d->body().emplace<ui::Label>(shell_.ui(), shell_.t("settings.knowledge.forget_body", {{"name", what}}));
@@ -186,7 +186,7 @@ void PagePane::build_knowledge(Node& c) {
                 // On/off is a switch like every other setting; the rest is in the More menu (Plain Settings Details).
                 setting_switch(*actions, "knowledge-source-enabled-" + kind, shell_.t("settings.knowledge.use_source", {{"name", label}}), user_on,
                                false, [this, kind](bool on) {
-                                   act("knowledge", "knowledge.source.set", {{"kind", kind}, {"enabled", on}}, [this](const json&) { load_knowledge(); });
+                                   act("knowledge", methods::knowledge_source_set, {{"kind", kind}, {"enabled", on}}, [this](const json&) { load_knowledge(); });
                                });
             }
             const bool can_forget = jint(s, "items") > 0;
@@ -200,19 +200,19 @@ void PagePane::build_knowledge(Node& c) {
                     if (policy_on && user_on)
                         menu->add_item(shell_.ui(), "knowledge-source-pause-" + kind, shell_.t(paused ? "settings.knowledge.resume" : "settings.knowledge.pause"),
                                        [this, kind, paused] {
-                                           act("knowledge", "knowledge.source.pause", {{"kind", kind}, {"paused", !paused}},
+                                           act("knowledge", methods::knowledge_source_pause, {{"kind", kind}, {"paused", !paused}},
                                                [this](const json&) { load_knowledge(); });
                                        });
                     if (policy_on)
                         menu->add_item(shell_.ui(), "knowledge-source-reindex-" + kind, shell_.t("settings.knowledge.reindex"), [this, kind] {
-                            act("knowledge", "knowledge.source.reindex", {{"kind", kind}}, [this](const json&) {
+                            act("knowledge", methods::knowledge_source_reindex, {{"kind", kind}}, [this](const json&) {
                                 shell_.announce(shell_.t("settings.knowledge.reindex_started"));
                                 load_knowledge();
                             });
                         });
                     if (can_forget)
                         menu->add_item(shell_.ui(), "knowledge-source-forget-" + kind, shell_.t("settings.knowledge.forget"),
-                                       [this, kind, label] { ask_forget("knowledge", label, "knowledge.source.forget", {{"kind", kind}}); });
+                                       [this, kind, label] { ask_forget("knowledge", label, methods::knowledge_source_forget, {{"kind", kind}}); });
                     shell_.window().overlay().show(std::move(menu), mp->frame(), true);
                     shell_.window().render();
                 };
@@ -240,7 +240,7 @@ void PagePane::build_knowledge(Node& c) {
                 l->padding.top = 6;  // fills the row, so the action sits at its end (Settings Row Layout); in line with the button's text
             }
             auto* rm = button(*item, "knowledge-folder-remove-" + path, shell_.t("settings.mail.remove"), [this, path] {
-                act("knowledge", "knowledge.folder.remove", {{"path", path}}, [this](const json&) { load_knowledge(); });
+                act("knowledge", methods::knowledge_folder_remove, {{"path", path}}, [this](const json&) { load_knowledge(); });
             }, ui::Button::Kind::subtle);
             rm->name = shell_.t("settings.mail.remove_named", {{"name", u16(path)}});
             rm->enabled = !actions_.busy();
@@ -249,7 +249,7 @@ void PagePane::build_knowledge(Node& c) {
     kept_field(shell_, c, "settings-knowledge-folder", shell_.t("settings.knowledge.folder_path"), knowledge_folder_);
     button(c, "settings-knowledge-add-folder", shell_.t("settings.knowledge.add_folder"), [this] {
         if (ui::blank16(knowledge_folder_)) return;
-        act("knowledge", "knowledge.folder.add", {{"path", ui::to_utf8(knowledge_folder_)}}, [this](const json&) {
+        act("knowledge", methods::knowledge_folder_add, {{"path", ui::to_utf8(knowledge_folder_)}}, [this](const json&) {
             knowledge_folder_.clear();
             load_knowledge();
         });
@@ -293,7 +293,7 @@ void PagePane::build_knowledge(Node& c) {
                 l->padding.top = 6;  // fills the row, so the action sits at its end (Settings Row Layout); in line with the button's text
             }
             auto* rm = button(*item, "knowledge-exclusion-remove-" + key, shell_.t("settings.mail.remove"), [this, kind, value] {
-                act("knowledge", "knowledge.exclusion.remove", {{"kind", kind}, {"value", value}}, [this](const json&) { load_knowledge(); });
+                act("knowledge", methods::knowledge_exclusion_remove, {{"kind", kind}, {"value", value}}, [this](const json&) { load_knowledge(); });
             }, ui::Button::Kind::subtle);
             rm->name = shell_.t("settings.mail.remove_named", {{"name", what}});
             rm->enabled = !actions_.busy();
@@ -305,7 +305,7 @@ void PagePane::build_knowledge(Node& c) {
         button(*adds, std::string("settings-knowledge-exclude-") + kind, shell_.t(std::string("settings.knowledge.exclude_") + kind),
                [this, kind = std::string(kind)] {
                    if (ui::blank16(knowledge_exclusion_)) return;
-                   act("knowledge", "knowledge.exclusion.add", {{"kind", kind}, {"value", ui::to_utf8(knowledge_exclusion_)}}, [this](const json&) {
+                   act("knowledge", methods::knowledge_exclusion_add, {{"kind", kind}, {"value", ui::to_utf8(knowledge_exclusion_)}}, [this](const json&) {
                        knowledge_exclusion_.clear();
                        load_knowledge();
                    });
@@ -367,7 +367,7 @@ void PagePane::build_knowledge(Node& c) {
                 l->padding.top = 6;  // fills the row, so the action sits at its end (Settings Row Layout); in line with the button's text
             }
             auto* f = button(*item, "knowledge-item-forget-" + std::to_string(id), shell_.t("settings.knowledge.forget"), [this, id, what] {
-                ask_forget("knowledge", what, "knowledge.item.forget", {{"item_id", id}}, [this] { find_knowledge(false); });
+                ask_forget("knowledge", what, methods::knowledge_item_forget, {{"item_id", id}}, [this] { find_knowledge(false); });
             }, ui::Button::Kind::subtle);
             f->name = shell_.t("settings.knowledge.forget_named", {{"name", what}});
             f->enabled = !actions_.busy();
@@ -412,7 +412,7 @@ void PagePane::build_knowledge(Node& c) {
                 auto* into = button(*item, "knowledge-entity-merge-into-" + sid, shell_.t("settings.knowledge.merge_here"), [this, id] {
                     const long long from = knowledge_merge_from_;
                     knowledge_merge_from_ = 0;
-                    act("knowledge", "knowledge.entity.merge", {{"from", from}, {"into", id}}, [this, id](const json&) {
+                    act("knowledge", methods::knowledge_entity_merge, {{"from", from}, {"into", id}}, [this, id](const json&) {
                         shell_.announce(shell_.t("settings.knowledge.merged"));
                         find_knowledge(true);
                         open_entity(id);
@@ -427,7 +427,7 @@ void PagePane::build_knowledge(Node& c) {
                 }, ui::Button::Kind::subtle);
             }
             auto* f = button(*item, "knowledge-entity-forget-" + sid, shell_.t("settings.knowledge.forget"), [this, id, what] {
-                ask_forget("knowledge", what, "knowledge.entity.forget", {{"id", id}}, [this, id] {
+                ask_forget("knowledge", what, methods::knowledge_entity_forget, {{"id", id}}, [this, id] {
                     if (knowledge_entity_.is_object() && jint(knowledge_entity_, "id") == id) knowledge_entity_ = nullptr;
                     find_knowledge(true);
                 });
@@ -460,7 +460,7 @@ void PagePane::build_knowledge(Node& c) {
                 line->name = u16(alias);
                 line->emplace<ui::Label>(shell_.ui(), u16(alias), TextStyle::body, Paint::text, false)->role = ui::Role::none;
                 auto* sp = button(*line, "knowledge-alias-split-" + alias, shell_.t("settings.knowledge.split"), [this, id, alias] {
-                    act("knowledge", "knowledge.entity.split", {{"id", id}, {"alias", alias}}, [this, id](const json&) {
+                    act("knowledge", methods::knowledge_entity_split, {{"id", id}, {"alias", alias}}, [this, id](const json&) {
                         shell_.announce(shell_.t("settings.knowledge.split_done"));
                         find_knowledge(true);
                         open_entity(id);

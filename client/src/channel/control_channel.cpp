@@ -27,14 +27,6 @@ bool locks_installation(const std::string& error_code) {
     return iequals(error_code, "revoked") || iequals(error_code, "denied");
 }
 
-const std::set<std::string>& registered_push_types() {
-    static const std::set<std::string> types = {"revocation",    "minimum-version", "policy-changed",
-                                                "skills-changed", "skill-revoked",   "remote-task",
-                                                "remote-task-claimed", "remote-task-cancelled",
-                                                "chat-message", "chat-changed", "presence-changed"};
-    return types;
-}
-
 std::optional<PushEnvelope> parse_envelope(const std::string& text) {
     auto j = parse_json(text);
     if (!j || !j->is_object()) return std::nullopt;
@@ -92,7 +84,7 @@ void ControlChannel::stop() {
     if (tick_thread_.joinable()) tick_thread_.join();
 }
 
-void ControlChannel::on_push(const std::string& type, std::function<void(const PushEnvelope&)> handler) {
+void ControlChannel::on_push(contract::PushType type, std::function<void(const PushEnvelope&)> handler) {
     const std::lock_guard lock(mx_);
     handlers_[type] = std::move(handler);
 }
@@ -350,7 +342,8 @@ void ControlChannel::handle_text(const std::string& text) {
         ack();
         return;
     }
-    if (!registered_push_types().count(env->type)) {
+    const auto type = contract::find(contract::push::all, env->type);
+    if (!type) {
         log::warn(kLog, "ignored push of unregistered type '" + utf8_truncate(env->type, 64) + "'");
         ack();
         return;
@@ -358,13 +351,13 @@ void ControlChannel::handle_text(const std::string& text) {
     std::function<void(const PushEnvelope&)> handler;
     {
         const std::lock_guard lock(mx_);
-        const auto it = handlers_.find(env->type);
+        const auto it = handlers_.find(*type);
         if (it != handlers_.end()) handler = it->second;
     }
     // Built-in handling of this capability's own types.
-    if (env->type == "minimum-version") {
+    if (*type == contract::push::minimum_version) {
         apply_min_version(jstr(env->payload, "min_version", jstr(env->payload, "version")));
-    } else if (env->type == "revocation") {
+    } else if (*type == contract::push::revocation) {
         log::warn(kLog, "revocation received");
         if (hooks_.revoked) hooks_.revoked();
         tokens_.drop_access_token();
@@ -384,7 +377,7 @@ void ControlChannel::handle_text(const std::string& text) {
     }
     if (handler) {
         handler(*env);
-    } else if (env->type != "minimum-version") {
+    } else if (*type != contract::push::minimum_version) {
         log::info(kLog, "no handler yet for push type " + env->type);
     }
     ack();

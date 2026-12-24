@@ -23,7 +23,7 @@ std::u16string set_time(Shell& shell, const std::string& iso) {
 }  // namespace
 
 void PagePane::load_connectors() {
-    shell_.call("connectors.list", json::object(), guard([this](Result<json> res) {
+    shell_.call(methods::connectors_list, json::object(), guard([this](Result<json> res) {
         if (res) {
             connectors_ = *res;
             errors_.erase("connectors");
@@ -140,7 +140,7 @@ void PagePane::build_api_connectors(Node& c) {
             if (has)
                 button(*actions, "settings-connector-token-remove-" + id, shell_.t("settings.connectors.api.remove_token"),
                        [this, id] {
-                           act("connectors", "connectors.token.remove", {{"id", id}}, [this](const json&) {
+                           act("connectors", methods::connectors_token_remove, {{"id", id}}, [this](const json&) {
                                shell_.announce(shell_.t("settings.connectors.api.token_removed"));
                                load_connectors();
                            });
@@ -166,7 +166,7 @@ void PagePane::build_api_connectors(Node& c) {
                 rebuild();
                 return;
             }
-            act("connectors", "connectors.token.set", {{"id", id}, {"token", token}}, [this](const json&) {
+            act("connectors", methods::connectors_token_set, {{"id", id}, {"token", token}}, [this](const json&) {
                 connector_editing_.clear();
                 shell_.announce(shell_.t("settings.connectors.api.token_saved"));
                 load_connectors();

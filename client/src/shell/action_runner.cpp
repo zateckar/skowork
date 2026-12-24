@@ -4,7 +4,7 @@
 
 namespace wb::shell {
 
-void ActionRunner::run(const std::string& id, const std::string& method, const json& params,
+void ActionRunner::run(const std::string& id, contract::Method method, const json& params,
                        std::function<void(const json&)> done, std::function<bool()> current) {
     if (running_) return;
     running_ = id;

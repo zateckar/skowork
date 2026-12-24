@@ -51,7 +51,7 @@ void MainWindow::confirm_shutdown(std::function<void(bool)> done) {
     shell_->confirm_shutdown(std::move(done));
 }
 
-void MainWindow::emit(const std::string& event, const json& data) {
+void MainWindow::emit(contract::WindowEvent event, const json& data) {
     if (shell_) {
         shell_->emit(event, data);
         shell_->window().render();

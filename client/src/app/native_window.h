@@ -14,7 +14,7 @@ public:
     // ui_pool runs the window's requests; background_pool runs the window's own background work (desktop-host design D5).
     NativeAppWindow(RpcRegistry& rpc, ThreadPool& ui_pool, ThreadPool& background_pool)
         : link_(
-              [&rpc](const std::string& method) -> shell::AsyncLink::Handler {
+              [&rpc](contract::Method method) -> shell::AsyncLink::Handler {
                   const auto h = rpc.find(method, false);
                   return h ? *h : shell::AsyncLink::Handler{};
               },
@@ -28,7 +28,7 @@ public:
     [[nodiscard]] bool is_open() const override { return main_.is_open(); }
     [[nodiscard]] bool has_unsaved_generated_state() const override { return main_.has_unsaved_generated_state(); }
     void confirm_shutdown(std::function<void(bool)> done) override { main_.confirm_shutdown(std::move(done)); }
-    void emit(const std::string& event, const json& data) override { main_.emit(event, data); }
+    void emit(contract::WindowEvent event, const json& data) override { main_.emit(event, data); }
 
 private:
     static shell::MainWindow::Options options(ThreadPool& pool) {

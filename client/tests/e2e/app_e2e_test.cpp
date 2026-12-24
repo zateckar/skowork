@@ -3,6 +3,7 @@
 // in the logs.
 #include "e2e_support.h"
 
+#include "contract/methods.h"
 #include "platform/crypto.h"
 #include "platform/pipe.h"
 #include "policy/core.h"
@@ -336,6 +337,34 @@ TEST(AppE2E, GeneratedSurfacePreferenceSurvivesClientRestart) {
     ASSERT_TRUE(restored);
     EXPECT_TRUE(jbool((*restored)["ui.generated_surfaces"], "value"));
 }
+
+// The machine configuration of a client that starts everything but reaches no service: unlike an empty one, it starts
+// the agent and every capability that depends on it.
+static json unreachable_config() {
+    return {{"control_plane_url", "https://127.0.0.1:1"}, {"idp_issuer", "https://127.0.0.1:1/realm"},
+            {"idp_client_id", "skowork-test"}, {"dev_browser", "record"}};
+}
+
+// restructure-client-composition D1: the running client registers every method of the contract, so the window cannot
+// call one that is missing, and nothing outside the contract.
+TEST(AppE2E, TheClientServesExactlyTheContract) {
+    WB_REQUIRES_DEV_ENDPOINTS();
+    Instance a;
+    a.write_config(unreachable_config());
+    ASSERT_TRUE(a.start());
+    std::set<std::string> expected;
+    for (const contract::Method m : contract::methods::all) expected.insert(m.string());
+    std::set<std::string> served;
+    for (int i = 0; i < 100 && served != expected; ++i) {  // the agent's methods follow its start
+        served.clear();
+        if (const auto r = a.call("dev.methods"))
+            for (const std::string& m : jstrings(*r, "methods")) served.insert(m);
+        if (served != expected) std::this_thread::sleep_for(100ms);
+    }
+    for (const auto& m : expected) EXPECT_TRUE(served.contains(m)) << m << " is in the contract but not registered";
+    for (const auto& m : served) EXPECT_TRUE(expected.contains(m)) << m << " is registered but not in the contract";
+}
+
 // add-agent-runtime 6.1-6.3: the agent runtime in Skowork.exe. A message sent over the (development) pipe API starts
 // a Run against the real gateway and model; the Run context gives the model today's date; while the control plane is
 // unreachable a new Run is refused with the reason (needs SKOWORK_E2E_CP_UPSTREAM for the outage part).

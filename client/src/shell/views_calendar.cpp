@@ -258,7 +258,7 @@ void PagePane::load_calendar() {
         to = local_midnight(now, to_monday + static_cast<int>(calendar_offset_) * 7 + 5);
     }
     std::weak_ptr<int> alive = alive_;
-    shell_.call("calendar.view", {{"from", from}, {"to", to}}, [this, alive, from, to](Result<json> res) {
+    shell_.call(methods::calendar_view, {{"from", from}, {"to", to}}, [this, alive, from, to](Result<json> res) {
         if (!alive.lock()) return;
         if (res) {
             calendar_ = *res;
@@ -416,13 +416,13 @@ void PagePane::build_calendar_details(const json& events) {
                 if (shell_.ui().open_link) shell_.ui().open_link(u16(url));
             }, ui::Button::Kind::primary);
         button(*actions, "calendar-ask", shell_.t("calendar.ask"), [this, id] {
-            act("calendar", "calendar.ask", {{"id", id}}, [this](const json& r) {
+            act("calendar", methods::calendar_ask, {{"id", id}}, [this](const json& r) {
                 if (const std::string t = jstr(r, "thread_id"); !t.empty()) shell_.navigate(thread_hash(t));
             });
         })->enabled = !actions_.busy() && shell_.runs_blocked().empty();
         if (jstr(calendar_, "backend") == "outlook")
             button(*actions, "calendar-open-outlook", shell_.t("calendar.open_in_outlook"), [this, id] {
-                act("calendar", "calendar.open_in_outlook", {{"id", id}});
+                act("calendar", methods::calendar_open_in_outlook, {{"id", id}});
             }, ui::Button::Kind::subtle)->enabled = !actions_.busy();
     }
 }
@@ -512,7 +512,7 @@ void PagePane::build_calendar_grid(const json& events, long long from, long long
 
 void PagePane::load_teams() {
     std::weak_ptr<int> alive = alive_;
-    shell_.call("teams.status", json::object(), [this, alive](Result<json> res) {
+    shell_.call(methods::teams_status, json::object(), [this, alive](Result<json> res) {
         if (!alive.lock()) return;
         if (res) {
             teams_ = *res;
@@ -522,7 +522,7 @@ void PagePane::load_teams() {
         }
         rebuild();
     });
-    shell_.call("teams.conversations", json::object(), [this, alive](Result<json> res) {
+    shell_.call(methods::teams_conversations, json::object(), [this, alive](Result<json> res) {
         if (!alive.lock()) return;
         teams_conversations_ = res ? *res : json(nullptr);
         rebuild();
@@ -545,7 +545,7 @@ void PagePane::build_teams(Node& c) {
     }
     const bool on = jbool(teams_, "enabled");
     setting_switch(c, "settings-teams-enabled", shell_.t("settings.teams.enabled"), on, false, [this](bool v) {
-        act("teams", "teams.configure", {{"enabled", v}}, [this](const json&) {
+        act("teams", methods::teams_configure, {{"enabled", v}}, [this](const json&) {
             shell_.announce(shell_.t("settings.teams.saved"));
             load_teams();
         });
@@ -563,7 +563,7 @@ void PagePane::build_teams(Node& c) {
         for (const auto& [k, v] : opts)
             if (k == jstr(teams_, "profile")) current = v;
         choice(c, "settings-teams-profile", shell_.t("settings.teams.profile"), current, opts, [this](const std::string& v) {
-            act("teams", "teams.configure", {{"profile", v}}, [this](const json&) { load_teams(); });
+            act("teams", methods::teams_configure, {{"profile", v}}, [this](const json&) { load_teams(); });
         }, !actions_.busy());
     }
     if (!on) {
@@ -583,10 +583,10 @@ void PagePane::build_teams(Node& c) {
     actions->axis = ui::Axis::row;
     actions->gap = 8;
     button(*actions, "settings-teams-sync", shell_.t("settings.teams.read_now"), [this] {
-        act("teams", "teams.sync", json::object(), [this](const json&) { shell_.announce(shell_.t("settings.teams.read_started")); });
+        act("teams", methods::teams_sync, json::object(), [this](const json&) { shell_.announce(shell_.t("settings.teams.read_started")); });
     })->enabled = !actions_.busy();
     button(*actions, "settings-teams-forget", shell_.t("settings.teams.forget"), [this] {
-        ask_forget("teams", shell_.t("settings.teams.forget_what"), "teams.forget", json::object(), [this] { load_teams(); });
+        ask_forget("teams", shell_.t("settings.teams.forget_what"), methods::teams_forget, json::object(), [this] { load_teams(); });
     }, ui::Button::Kind::subtle)->enabled = !actions_.busy();
 
     // Teams Exclusions: the user's excluded conversations.
@@ -604,14 +604,14 @@ void PagePane::build_teams(Node& c) {
             setting_switch(*list, "settings-teams-conv-" + std::to_string(shown),
                            u16(jstr(conv, "name")) + u" (" + shell_.t("settings.teams.type." + jstr(conv, "type", "group")) + u")", !ex, false,
                            [this, id](bool include) {
-                               act("teams", "teams.exclude", {{"conversation_id", id}, {"excluded", !include}}, [this](const json&) { load_teams(); });
+                               act("teams", methods::teams_exclude, {{"conversation_id", id}, {"excluded", !include}}, [this](const json&) { load_teams(); });
                            });
         }
     for (const auto& id : excluded)
         if (id.is_string())
             button(*list, "settings-teams-include-" + id.get<std::string>().substr(0, 24), shell_.t("settings.teams.include_again"),
                    [this, cid = id.get<std::string>()] {
-                       act("teams", "teams.exclude", {{"conversation_id", cid}, {"excluded", false}}, [this](const json&) { load_teams(); });
+                       act("teams", methods::teams_exclude, {{"conversation_id", cid}, {"excluded", false}}, [this](const json&) { load_teams(); });
                    }, ui::Button::Kind::subtle);
     error_line(c, "teams");
 }
@@ -619,7 +619,7 @@ void PagePane::build_teams(Node& c) {
 // ---- Daily report section -------------------------------------------------------------------------------------------
 
 void PagePane::load_daily_report() {
-    shell_.call("daily_report.status", json::object(), guard([this](Result<json> res) {
+    shell_.call(methods::daily_report_status, json::object(), guard([this](Result<json> res) {
         if (res) {
             report_ = *res;
             errors_.erase("daily_report");
@@ -645,7 +645,7 @@ void PagePane::build_daily_report(Node& c) {
         return;
     }
     const auto configure = [this](const json& patch) {
-        act("daily_report", "daily_report.configure", patch, [this](const json&) {
+        act("daily_report", methods::daily_report_configure, patch, [this](const json&) {
             shell_.announce(shell_.t("settings.daily_report.saved"));
             load_daily_report();
         });
@@ -698,7 +698,7 @@ void PagePane::build_daily_report(Node& c) {
     actions->axis = ui::Axis::row;
     actions->gap = 8;
     button(*actions, "settings-report-now", shell_.t("settings.daily_report.write_now"), [this] {
-        act("daily_report", "daily_report.write_now", json::object(), [this](const json& r) {
+        act("daily_report", methods::daily_report_write_now, json::object(), [this](const json& r) {
             if (const std::string t = jstr(r, "thread_id"); !t.empty()) shell_.navigate(thread_hash(t));
         });
     })->enabled = !actions_.busy() && shell_.runs_blocked().empty();
@@ -718,7 +718,7 @@ void PagePane::open_draft(const std::string& item_id) {
         return;
     }
     std::weak_ptr<int> alive = alive_;
-    act("agenda", "agenda.draft", {{"id", item_id}}, [this, alive, item_id](const json& r) {
+    act("agenda", methods::agenda_draft, {{"id", item_id}}, [this, alive, item_id](const json& r) {
         if (!alive.lock()) return;
         draft_item_ = item_id;
         draft_ = r;
@@ -763,7 +763,7 @@ void PagePane::build_draft(Node& parent) {
     actions->gap = 8;
     // Send: the whole message is on screen, so this press is the user's approval of exactly this message.
     auto* send = button(*actions, "agenda-draft-send", shell_.t("agenda.draft.send"), [this, params] {
-        act("agenda", "agenda.send_draft", params(), [this](const json& r) {
+        act("agenda", methods::agenda_send_draft, params(), [this](const json& r) {
             // An unconfirmed send closes the form too, with the host's note, so it is not pressed again.
             shell_.announce(jbool(r, "unknown") ? ui::to_utf16(jstr(r, "message")) : shell_.t("agenda.draft.sent"));
             draft_ = nullptr;
@@ -776,7 +776,7 @@ void PagePane::build_draft(Node& parent) {
     send->enabled = !actions_.busy() && jbool(draft_, "can_send");
     if (jbool(draft_, "outlook"))
         button(*actions, "agenda-draft-outlook", shell_.t("agenda.draft.open_in_outlook"), [this, params] {
-            act("agenda", "agenda.open_draft_in_outlook", params(), [this](const json&) { shell_.announce(shell_.t("agenda.draft.opened")); });
+            act("agenda", methods::agenda_open_draft_in_outlook, params(), [this](const json&) { shell_.announce(shell_.t("agenda.draft.opened")); });
         })->enabled = !actions_.busy();
     button(*actions, "agenda-draft-cancel", shell_.t("agenda.draft.cancel"), [this] {
         draft_ = nullptr;

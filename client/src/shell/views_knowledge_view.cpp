@@ -240,7 +240,7 @@ void KnowledgeView::changed() {
     load_list();
     load_sharing();
     std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.save_as_note", json::object(), [this, alive](Result<json> r) {
+    shell_.call(methods::knowledge_save_as_note, json::object(), [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         const bool on = r && jbool(*r, "enabled");
         if (on == save_as_note_) return;
@@ -274,7 +274,7 @@ std::u16string KnowledgeView::size_text(long long n) {
 
 // ---- data ----------------------------------------------------------------------------------------------------------
 
-void KnowledgeView::act(const std::string& method, const json& params, std::function<void(const json&)> done,
+void KnowledgeView::act(contract::Method method, const json& params, std::function<void(const json&)> done,
                         std::function<bool()> current) {
     actions_.run({}, method, params, std::move(done), std::move(current));
 }
@@ -283,7 +283,7 @@ void KnowledgeView::load_list() {
     std::weak_ptr<int> alive = alive_;
     const std::string tab = tab_;
     const size_t list_request = ++list_request_;
-    shell_.call("knowledge.browse", {{"source", tab}, {"limit", 200}}, [this, alive, tab, list_request](Result<json> r) {
+    shell_.call(methods::knowledge_browse, {{"source", tab}, {"limit", 200}}, [this, alive, tab, list_request](Result<json> r) {
         if (!alive.lock() || tab != tab_ || list_request != list_request_) return;
         items_ = r ? (*r)["items"] : json::array();
         if (r && r->contains("counts")) counts_ = (*r)["counts"];
@@ -292,7 +292,7 @@ void KnowledgeView::load_list() {
     });
     {
         const size_t request = ++file_status_request_;
-        shell_.call("knowledge.status", json::object(), [this, alive, request](Result<json> r) {
+        shell_.call(methods::knowledge_status, json::object(), [this, alive, request](Result<json> r) {
             if (!alive.lock() || request != file_status_request_) return;
             folders_ = r ? json{{"folders", (*r)["folders"]}, {"documents", (*r)["documents"]}} : json(nullptr);
             file_source_error_ = r ? u"" : u16(r.error().message);
@@ -309,12 +309,12 @@ void KnowledgeView::load_list() {
 void KnowledgeView::load_sharing() {
     std::weak_ptr<int> alive = alive_;
     const size_t request = ++sharing_request_;
-    shell_.call("knowledge.sharing", json::object(), [this, alive, request](Result<json> r) {
+    shell_.call(methods::knowledge_sharing, json::object(), [this, alive, request](Result<json> r) {
         if (!alive.lock() || request != sharing_request_) return;
         if (r) sharing_ = *r;
         rebuild();
     });
-    shell_.call("knowledge.publications", json::object(), [this, alive, request](Result<json> r) {
+    shell_.call(methods::knowledge_publications, json::object(), [this, alive, request](Result<json> r) {
         if (!alive.lock() || request != sharing_request_) return;
         if (r) publications_ = *r;
         rebuild();
@@ -322,7 +322,7 @@ void KnowledgeView::load_sharing() {
 }
 
 void KnowledgeView::withdraw_publication(const std::string& id, const std::u16string& title) {
-    act("knowledge.publication.withdraw", {{"publication_id", id}}, [this, title](const json& r) {
+    act(methods::knowledge_publication_withdraw, {{"publication_id", id}}, [this, title](const json& r) {
         notice_ = shell_.t(jbool(r, "pending") ? "knowledge.publication.withdraw_pending" : "knowledge.publication.withdraw_done", {{"title", title}});
         shell_.announce(notice_);
         load_sharing();
@@ -340,7 +340,7 @@ void KnowledgeView::open_item(long long id, const std::string& key) {
     load_item_changes(id);
     const size_t request = ++item_request_;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.item", {{"id", id}}, [this, alive, id, request](Result<json> r) {
+    shell_.call(methods::knowledge_item, {{"id", id}}, [this, alive, id, request](Result<json> r) {
         if (!alive.lock() || reader_mode_ != Reader::item || request != item_request_) return;
         if (r) {
             item_ = *r;
@@ -372,7 +372,7 @@ void KnowledgeView::open_note(long long note_id) {
         return;
     }
     std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.note.get", {{"id", note_id}}, [this, alive, note_id](Result<json> r) {
+    shell_.call(methods::knowledge_note_get, {{"id", note_id}}, [this, alive, note_id](Result<json> r) {
         if (!alive.lock() || note_id_ != note_id || reader_mode_ != Reader::editor) return;
         if (r) {
             note_title_ = u16(jstr(*r, "title"));
@@ -407,7 +407,7 @@ void KnowledgeView::open_draft(const json& draft) {
 }
 
 void KnowledgeView::save_mail_as_note(long long item_id) {
-    act("knowledge.note.draft_from_mail", {{"item_id", item_id}}, [this](const json& d) { open_draft(d); });
+    act(methods::knowledge_note_draft_from_mail, {{"item_id", item_id}}, [this](const json& d) { open_draft(d); });
 }
 
 void KnowledgeView::open_origin(const json& origin) {
@@ -473,7 +473,7 @@ void KnowledgeView::search() {
     if (actions_.busy()) return;
     const std::u16string q = query_;
     const size_t request = ++search_request_;
-    act("knowledge.search", {{"query", ui::to_utf8(q)}, {"limit", 20}}, [this, q](const json& r) {
+    act(methods::knowledge_search, {{"query", ui::to_utf8(q)}, {"limit", 20}}, [this, q](const json& r) {
         results_ = r;
         shown_query_ = q;
     }, [this, request] { return request == search_request_; });
@@ -510,7 +510,7 @@ void KnowledgeView::show_more_menu() {
     m->add_item(shell_.ui(), "knowledge-item-exclude", shell_.t("knowledge.exclude") + u"…", [this, source, ext, title] {
         Preview p;
         p.id = "knowledge-exclude";
-        p.method = "knowledge.preview.exclusion";
+        p.method = methods::knowledge_preview_exclusion;
         p.params = {{"kind", "item"}, {"value", source + ":" + ext}};
         p.name = title;
         start_preview(std::move(p));
@@ -519,7 +519,7 @@ void KnowledgeView::show_more_menu() {
         if (source != "notes") {
             Preview p;
             p.id = "knowledge-forget";
-            p.method = "knowledge.preview.forget";
+            p.method = methods::knowledge_preview_forget;
             p.params = {{"id", id}};
             p.name = title;
             start_preview(std::move(p));
@@ -528,7 +528,7 @@ void KnowledgeView::show_more_menu() {
         const auto body = shell_.t("knowledge.delete_note_body", {{"name", title}}) + u"\n\n" + impact;
         ask_confirm("knowledge-forget", shell_.t("knowledge.forget_title"), body,
                     shell_.t("knowledge.forget"), [this, id] {
-                        act("knowledge.item.forget", {{"item_id", id}}, [this](const json&) {
+                        act(methods::knowledge_item_forget, {{"item_id", id}}, [this](const json&) {
                             reader_mode_ = Reader::empty;
                             item_ = nullptr;
                             selected_.clear();
@@ -546,7 +546,7 @@ void KnowledgeView::import_files() {
     // Each document is previewed and confirmed on its own, in the order picked.
     Preview p;
     p.id = "knowledge-import";
-    p.method = "knowledge.preview.import";
+    p.method = methods::knowledge_preview_import;
     p.params = {{"path", paths.front()}};
     p.name = leaf(paths.front());
     p.count = paths.size();
@@ -557,7 +557,7 @@ void KnowledgeView::import_files() {
 void KnowledgeView::import_folder() {
     const std::wstring folder = shell_.pick_folder();
     if (folder.empty()) return;
-    act("knowledge.folder.add", {{"path", narrow(folder)}}, [this](const json&) {
+    act(methods::knowledge_folder_add, {{"path", narrow(folder)}}, [this](const json&) {
         notice_ = shell_.t("knowledge.folder_added");
         shell_.announce(notice_);
         tab_ = "files";
@@ -569,7 +569,7 @@ void KnowledgeView::save_note() {
     if (ui::blank16(note_title_) && ui::blank16(note_text_)) return;
     json params = {{"id", note_id_}, {"title", ui::to_utf8(note_title_)}, {"text", ui::to_utf8(note_text_)}};
     if (!note_id_ && note_origin_.is_object()) params["origin"] = note_origin_;
-    act("knowledge.note.save", params, [this](const json& r) {
+    act(methods::knowledge_note_save, params, [this](const json& r) {
         note_id_ = jint(r, "id");
         note_origin_ = nullptr;
         reader_mode_ = Reader::empty;
@@ -792,7 +792,7 @@ void KnowledgeView::load_preview_page(const std::string& kind) {
     const size_t have = (fact ? preview_->facts : preview_->passages).size();
     const size_t request = preview_request_;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.preview.page",
+    shell_.call(methods::knowledge_preview_page,
                 {{"token", jstr(preview_->summary, "token")}, {"kind", kind}, {"offset", have}, {"limit", have ? kPreviewNextPage : kPreviewFirstPage}},
                 [this, alive, request, fact, have](Result<json> r) {
                     if (!alive.lock() || request != preview_request_ || !preview_ || !r) return;
@@ -809,7 +809,7 @@ void KnowledgeView::load_preview_analysis(bool more) {
     const size_t have = more ? preview_->findings.size() : 0;
     const size_t request = preview_request_;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.preview.analysis", {{"token", jstr(preview_->summary, "token")}, {"offset", have}, {"limit", have ? kPreviewNextPage : kPreviewFirstPage}},
+    shell_.call(methods::knowledge_preview_analysis, {{"token", jstr(preview_->summary, "token")}, {"offset", have}, {"limit", have ? kPreviewNextPage : kPreviewFirstPage}},
                 [this, alive, request, have](Result<json> r) {
                     if (!alive.lock() || request != preview_request_ || !preview_ || !r) return;
                     if (have && preview_->findings.size() != have) return;
@@ -833,7 +833,7 @@ void KnowledgeView::confirm_preview() {
     preview_->confirming = true;
     const size_t request = preview_request_;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.preview.confirm", {{"token", jstr(preview_->summary, "token")}, {"accept_incomplete", true}},
+    shell_.call(methods::knowledge_preview_confirm, {{"token", jstr(preview_->summary, "token")}, {"accept_incomplete", true}},
                 [this, alive, request](Result<json> r) {
                     if (!alive.lock() || request != preview_request_ || !preview_) return;
                     Preview done = *preview_;
@@ -892,7 +892,7 @@ void KnowledgeView::confirm_preview() {
 void KnowledgeView::end_preview(bool cancel) {
     ++preview_request_;
     if (ui::Dialog* d = std::exchange(preview_dialog_, nullptr)) d->close();
-    if (cancel && preview_) shell_.call("knowledge.preview.cancel", {{"token", jstr(preview_->summary, "token")}});
+    if (cancel && preview_) shell_.call(methods::knowledge_preview_cancel, {{"token", jstr(preview_->summary, "token")}});
     preview_.reset();
     shell_.window().render();
 }
@@ -901,7 +901,7 @@ void KnowledgeView::end_preview(bool cancel) {
 
 void KnowledgeView::start_publish(long long category, const json& publication) {
     if (publish_dialog_) return;
-    act("knowledge.publication.options", json::object(), [this, category, publication](const json& options) {
+    act(methods::knowledge_publication_options, json::object(), [this, category, publication](const json& options) {
         ++publish_request_;
         publish_ = Publish{};
         publish_->options = options;
@@ -1060,7 +1060,7 @@ void KnowledgeView::fill_publish() {
         if (!p.problem.empty()) label(p.problem, "knowledge-publish-problem", Paint::error, TextStyle::caption);
         d.add_button("knowledge-publish-back", shell_.t("knowledge.publish.back"), ui::Button::Kind::standard, [this] {
             if (!publish_) return;
-            if (publish_->preview.contains("token")) shell_.call("knowledge.publication.cancel", {{"token", jstr(publish_->preview, "token")}});
+            if (publish_->preview.contains("token")) shell_.call(methods::knowledge_publication_cancel, {{"token", jstr(publish_->preview, "token")}});
             ++publish_request_;
             publish_->preview = nullptr;
             publish_->problem.clear();
@@ -1088,7 +1088,7 @@ void KnowledgeView::fill_publish() {
 void KnowledgeView::preview_publish() {
     if (!publish_) return;
     Publish& p = *publish_;
-    if (p.preview.is_object() && p.preview.contains("token")) shell_.call("knowledge.publication.cancel", {{"token", jstr(p.preview, "token")}});
+    if (p.preview.is_object() && p.preview.contains("token")) shell_.call(methods::knowledge_publication_cancel, {{"token", jstr(p.preview, "token")}});
     json request = {{"categories", std::vector<long long>(p.categories.begin(), p.categories.end())},
                     {"groups", std::vector<std::string>(p.groups.begin(), p.groups.end())},
                     {"title", ui::to_utf8(p.title)},
@@ -1097,7 +1097,7 @@ void KnowledgeView::preview_publish() {
     p.busy = true;
     const size_t request_id = ++publish_request_;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.publication.preview", request, [this, alive, request_id](Result<json> r) {
+    shell_.call(methods::knowledge_publication_preview, request, [this, alive, request_id](Result<json> r) {
         if (!alive.lock() || !publish_ || request_id != publish_request_) return;
         publish_->busy = false;
         if (!r) {
@@ -1124,7 +1124,7 @@ void KnowledgeView::confirm_publish() {
     publish_->busy = true;
     const size_t request_id = publish_request_;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.publication.confirm", {{"token", token}}, [this, alive, request_id](Result<json> r) {
+    shell_.call(methods::knowledge_publication_confirm, {{"token", token}}, [this, alive, request_id](Result<json> r) {
         if (!alive.lock() || !publish_ || request_id != publish_request_) return;
         publish_->busy = false;
         if (!r && r.error().code == "stale") {
@@ -1154,7 +1154,7 @@ void KnowledgeView::confirm_publish() {
 void KnowledgeView::end_publish() {
     ++publish_request_;
     if (publish_ && publish_->preview.is_object() && publish_->preview.contains("token"))
-        shell_.call("knowledge.publication.cancel", {{"token", jstr(publish_->preview, "token")}});
+        shell_.call(methods::knowledge_publication_cancel, {{"token", jstr(publish_->preview, "token")}});
     if (ui::Dialog* d = std::exchange(publish_dialog_, nullptr)) d->close();
     publish_.reset();
     shell_.window().render();
@@ -1439,7 +1439,7 @@ void KnowledgeView::build_editor(Node& parent) {
             ask_confirm("knowledge-delete-note", shell_.t("knowledge.delete_note_title"),
                         shell_.t("knowledge.delete_note_body", {{"name", note_title_.empty() ? shell_.t("knowledge.tab.notes") : note_title_}}),
                         shell_.t("knowledge.delete"), [this, id] {
-                            act("knowledge.note.delete", {{"id", id}}, [this](const json&) {
+                            act(methods::knowledge_note_delete, {{"id", id}}, [this](const json&) {
                                 reader_mode_ = Reader::empty;
                                 note_id_ = 0;
                                 item_ = nullptr;
@@ -1490,7 +1490,7 @@ void KnowledgeView::build_imports(Node& parent) {
                            rule != rules.end() ? shell_.t("knowledge.folder_shared", {{"groups", joined(rule->second)}}) : std::u16string());
         if (rule != rules.end()) {
             auto* b = button(*line, "knowledge-folder-unshare-" + path, shell_.t("knowledge.unshare_folder"), [this, path] {
-                act("knowledge.unshare_folder", {{"path", path}}, [this](const json&) {
+                act(methods::knowledge_unshare_folder, {{"path", path}}, [this](const json&) {
                     shell_.announce(shell_.t("knowledge.unshared"));
                     load_list();
                     load_sharing();
@@ -1500,7 +1500,7 @@ void KnowledgeView::build_imports(Node& parent) {
         } else if (can_share) {
             auto* b = button(*line, "knowledge-folder-share-" + path, shell_.t("knowledge.share_folder"), [this, path] {
                 ask_share("knowledge-share", u16(path), shell_.t("knowledge.folder_size"), [this, path](const std::vector<std::string>& g) {
-                    act("knowledge.share_folder", {{"path", path}, {"groups", g}}, [this](const json&) {
+                    act(methods::knowledge_share_folder, {{"path", path}, {"groups", g}}, [this](const json&) {
                         shell_.announce(shell_.t("knowledge.shared"));
                         load_list();
                         load_sharing();
@@ -1512,7 +1512,7 @@ void KnowledgeView::build_imports(Node& parent) {
         auto* r = button(*line, "knowledge-folder-remove-" + path, shell_.t("knowledge.remove"), [this, path] {
             ask_confirm("knowledge-remove-folder", shell_.t("knowledge.remove_folder_title"),
                         shell_.t("knowledge.remove_folder_body", {{"name", u16(path)}}), shell_.t("knowledge.remove"), [this, path] {
-                            act("knowledge.folder.remove", {{"path", path}}, [this](const json&) { load_list(); });
+                            act(methods::knowledge_folder_remove, {{"path", path}}, [this](const json&) { load_list(); });
                         });
         }, ui::Button::Kind::subtle);
         r->name = shell_.t("knowledge.remove_named", {{"name", u16(path)}});
@@ -1522,7 +1522,7 @@ void KnowledgeView::build_imports(Node& parent) {
         const std::string path = f.get<std::string>();
         auto* line = entry("knowledge-document-row-" + path, path, {});
         auto* b = button(*line, "knowledge-document-remove-" + path, shell_.t("knowledge.remove"), [this, path] {
-            act("knowledge.document.remove", {{"path", path}}, [this](const json&) { load_list(); });
+            act(methods::knowledge_document_remove, {{"path", path}}, [this](const json&) { load_list(); });
         }, ui::Button::Kind::subtle);
         b->name = shell_.t("knowledge.remove_named", {{"name", u16(path)}});
     }
@@ -1582,7 +1582,7 @@ void KnowledgeView::build_item(Node& parent) {
     if (jbool(item_, "shareable") && sharing_.is_object() && jbool(sharing_, "enabled") && !shared)
         button(*actions, "knowledge-share", shell_.t("knowledge.share"), [this, id, title, size, copied] {
             ask_share("knowledge-share", title, size, [this, id](const std::vector<std::string>& g) {
-                act("knowledge.share", {{"item_id", id}, {"groups", g}}, [this, id](const json&) {
+                act(methods::knowledge_share, {{"item_id", id}, {"groups", g}}, [this, id](const json&) {
                     shell_.announce(shell_.t("knowledge.shared"));
                     open_item(id, selected_);
                     load_list();
@@ -1594,7 +1594,7 @@ void KnowledgeView::build_item(Node& parent) {
         button(*actions, "knowledge-item-save-note", shell_.t("knowledge.save_as_note"), [this, id] { save_mail_as_note(id); });
     if (shared && state != "unsharing")
         button(*actions, "knowledge-unshare", shell_.t("knowledge.unshare"), [this, id] {
-            act("knowledge.unshare", {{"item_id", id}}, [this, id](const json&) {
+            act(methods::knowledge_unshare, {{"item_id", id}}, [this, id](const json&) {
                 shell_.announce(shell_.t("knowledge.unshared"));
                 open_item(id, selected_);
                 load_list();
@@ -1689,12 +1689,12 @@ void KnowledgeView::build_details(Node& parent, long long id) {
         auto* e = button(*line, "knowledge-fact-edit-" + key, shell_.t("knowledge.edit"), [this, kind, fid, ftext, id] {
             shell_.ask_text_value("knowledge-fact", shell_.t("knowledge.edit_fact_title"), shell_.t("knowledge.fact_label"), ftext,
                                   [this, kind, fid, id](const std::string& v) {
-                                      act("knowledge.fact.edit", {{"kind", kind}, {"id", fid}, {"text", v}}, [this, id](const json&) { refresh_item(id); });
+                                      act(methods::knowledge_fact_edit, {{"kind", kind}, {"id", fid}, {"text", v}}, [this, id](const json&) { refresh_item(id); });
                                   });
         }, ui::Button::Kind::subtle);
         e->name = shell_.t("knowledge.edit_named", {{"name", ftext}});
         auto* d = button(*line, "knowledge-fact-delete-" + key, shell_.t("knowledge.delete"), [this, kind, fid, id] {
-            act("knowledge.fact.delete", {{"kind", kind}, {"id", fid}}, [this, id](const json&) { refresh_item(id); });
+            act(methods::knowledge_fact_delete, {{"kind", kind}, {"id", fid}}, [this, id](const json&) { refresh_item(id); });
         }, ui::Button::Kind::subtle);
         d->name = shell_.t("knowledge.delete_named", {{"name", ftext}});
         if (const long long fact_id = jint(f, "fact_id")) {
@@ -1732,7 +1732,7 @@ void KnowledgeView::build_details(Node& parent, long long id) {
         auto* rb = button(*line, "knowledge-entity-rename-" + sid, shell_.t("knowledge.rename"), [this, eid, ename, id] {
             shell_.ask_text_value("knowledge-rename", shell_.t("knowledge.rename_title"), shell_.t("knowledge.name"), ename,
                                   [this, eid, id](const std::string& v) {
-                                      act("knowledge.entity.rename", {{"id", eid}, {"name", v}}, [this, id](const json&) { refresh_item(id); });
+                                      act(methods::knowledge_entity_rename, {{"id", eid}, {"name", v}}, [this, id](const json&) { refresh_item(id); });
                                   });
         }, ui::Button::Kind::subtle);
         rb->name = shell_.t("knowledge.rename_named", {{"name", ename}});
@@ -1790,7 +1790,7 @@ void KnowledgeView::load_section(bool more) {
     std::weak_ptr<int> alive = alive_;
     const std::string section = section_, scope = knowledge_scope_, kind = review_kind_;
     const size_t request = ++section_request_;
-    const auto fetch = [&](const std::string& method, json params, json* into, const char* key, const char* cursor) {
+    const auto fetch = [&](contract::Method method, json params, json* into, const char* key, const char* cursor) {
         if (more) {
             if (!into->is_object() || !into->contains("next")) return;
             params[cursor] = (*into)["next"];
@@ -1816,30 +1816,30 @@ void KnowledgeView::load_section(bool more) {
     };
     if (section == "knowledge") {
         if (!more)
-            shell_.call("knowledge.categories", json::object(), [this, alive](Result<json> r) {
+            shell_.call(methods::knowledge_categories, json::object(), [this, alive](Result<json> r) {
                 if (!alive.lock()) return;
                 categories_ = r ? *r : json{{"categories", json::array()}};
                 rebuild();
             });
-        if (scope == "entities") fetch("knowledge.entities", {{"query", ""}, {"limit", 50}}, &entities_, "entities", "after");
-        else if (scope == "all") fetch("knowledge.facts", {{"limit", 50}}, &facts_, "facts", "before");
-        else if (scope == "low") fetch("knowledge.facts", {{"limit", 50}, {"importance", "low"}}, &facts_, "facts", "before");
-        else if (scope.rfind("c", 0) == 0) fetch("knowledge.facts", {{"limit", 50}, {"category", std::atoll(scope.c_str() + 1)}}, &facts_, "facts", "before");
+        if (scope == "entities") fetch(methods::knowledge_entities, {{"query", ""}, {"limit", 50}}, &entities_, "entities", "after");
+        else if (scope == "all") fetch(methods::knowledge_facts, {{"limit", 50}}, &facts_, "facts", "before");
+        else if (scope == "low") fetch(methods::knowledge_facts, {{"limit", 50}, {"importance", "low"}}, &facts_, "facts", "before");
+        else if (scope.rfind("c", 0) == 0) fetch(methods::knowledge_facts, {{"limit", 50}, {"category", std::atoll(scope.c_str() + 1)}}, &facts_, "facts", "before");
     } else if (section == "review") {
-        if (kind == "changes") fetch("knowledge.changes", {{"limit", 50}}, &review_changes_, "items", "before");
+        if (kind == "changes") fetch(methods::knowledge_changes, {{"limit", 50}}, &review_changes_, "items", "before");
         else if (kind == "categories") {
-            fetch("knowledge.category.suggestions", {{"limit", 50}}, &suggestions_, "items", "after");
+            fetch(methods::knowledge_category_suggestions, {{"limit", 50}}, &suggestions_, "items", "after");
             // New names are few (bounded by the store), so they come in one page above the assignments.
             if (!more) {
                 category_names_ = nullptr;
-                shell_.call("knowledge.category.names", {{"limit", 20}}, [this, alive, request](Result<json> r) {
+                shell_.call(methods::knowledge_category_names, {{"limit", 20}}, [this, alive, request](Result<json> r) {
                     if (!alive.lock() || request != section_request_) return;
                     category_names_ = r ? *r : json{{"items", json::array()}};
                     rebuild();
                 });
             }
         }
-        else fetch("knowledge.reviews", {{"limit", 50}}, &reviews_, "items", "after");
+        else fetch(methods::knowledge_reviews, {{"limit", 50}}, &reviews_, "items", "after");
     } else if (section == "sharing") {
         load_sharing();
     }
@@ -1978,7 +1978,7 @@ void KnowledgeView::restore(const Place& p) {
     }
 }
 
-void KnowledgeView::load_detail(const std::string& method, const json& params, Reader mode, long long id) {
+void KnowledgeView::load_detail(contract::Method method, const json& params, Reader mode, long long id) {
     if (reader_mode_ != mode || detail_id_ != id) {
         detail_ = nullptr;
         review_history_ = nullptr;
@@ -1998,13 +1998,13 @@ void KnowledgeView::load_detail(const std::string& method, const json& params, R
 
 void KnowledgeView::open_fact(long long fact_id) {
     if (reader_mode_ != Reader::fact || detail_id_ != fact_id) fact_categories_ = nullptr;
-    load_detail("knowledge.fact", {{"id", fact_id}}, Reader::fact, fact_id);
+    load_detail(methods::knowledge_fact, {{"id", fact_id}}, Reader::fact, fact_id);
     load_fact_categories(fact_id);
 }
-void KnowledgeView::open_entity(long long entity_id) { load_detail("knowledge.entity", {{"id", entity_id}}, Reader::entity, entity_id); }
-void KnowledgeView::open_review(long long review_id) { load_detail("knowledge.review", {{"id", review_id}}, Reader::review, review_id); }
+void KnowledgeView::open_entity(long long entity_id) { load_detail(methods::knowledge_entity, {{"id", entity_id}}, Reader::entity, entity_id); }
+void KnowledgeView::open_review(long long review_id) { load_detail(methods::knowledge_review, {{"id", review_id}}, Reader::review, review_id); }
 void KnowledgeView::open_change(long long report_id) {
-    load_detail("knowledge.change", {{"id", report_id}, {"limit", 200}}, Reader::change, report_id);
+    load_detail(methods::knowledge_change, {{"id", report_id}, {"limit", 200}}, Reader::change, report_id);
 }
 
 void KnowledgeView::open_cited(const json& citation) {
@@ -2020,7 +2020,7 @@ void KnowledgeView::load_item_changes(long long item_id) {
     item_changes_of_ = item_id;
     const size_t request = ++changes_request_;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.changes", {{"item_id", item_id}, {"limit", 20}}, [this, alive, item_id, request](Result<json> r) {
+    shell_.call(methods::knowledge_changes, {{"item_id", item_id}, {"limit", 20}}, [this, alive, item_id, request](Result<json> r) {
         if (!alive.lock() || item_changes_of_ != item_id || request != changes_request_) return;
         item_changes_ = r ? *r : json{{"items", json::array()}};
         rebuild();
@@ -2084,7 +2084,7 @@ void KnowledgeView::build_item_changes(Node& parent, long long id) {
         auto* more = button(b, "knowledge-item-changes-more", shell_.t("knowledge.load_more"), [this, id] {
             std::weak_ptr<int> alive = alive_;
             const size_t request = ++changes_request_;
-            shell_.call("knowledge.changes", {{"item_id", id}, {"limit", 20}, {"before", item_changes_["next"]}}, [this, alive, id, request](Result<json> r) {
+            shell_.call(methods::knowledge_changes, {{"item_id", id}, {"limit", 20}, {"before", item_changes_["next"]}}, [this, alive, id, request](Result<json> r) {
                 if (!alive.lock() || item_changes_of_ != id || request != changes_request_ || !r) return;
                 for (const auto& x : r->value("items", json::array())) item_changes_["items"].push_back(x);
                 if (r->contains("next")) item_changes_["next"] = (*r)["next"];
@@ -2142,7 +2142,7 @@ void KnowledgeView::build_fact(Node& parent) {
         marks->role = ui::Role::group;
         marks->gap = 6;
         const auto mark = [this, relation, fact](const char* to_level) {
-            act("knowledge.fact.importance", {{"id", relation}, {"level", to_level}}, [this, fact](const json&) { open_fact(fact); });
+            act(methods::knowledge_fact_importance, {{"id", relation}, {"level", to_level}}, [this, fact](const json&) { open_fact(fact); });
         };
         auto* up = button(*marks, "knowledge-fact-mark-important", shell_.t("knowledge.mark_important"), [mark] { mark("high"); },
                           ui::Button::Kind::subtle);
@@ -2155,7 +2155,7 @@ void KnowledgeView::build_fact(Node& parent) {
         // A low-importance fact can also be forgotten; marking it important restores it to current answers.
         if (level == "low") {
             auto* forget = button(*marks, "knowledge-fact-forget", shell_.t("knowledge.forget_fact"), [this, relation] {
-                act("knowledge.fact.delete", {{"kind", "relation"}, {"id", relation}}, [this](const json&) {
+                act(methods::knowledge_fact_delete, {{"kind", "relation"}, {"id", relation}}, [this](const json&) {
                     close_reader();
                     load_section();
                 });
@@ -2293,7 +2293,7 @@ void KnowledgeView::build_review(Node& parent) {
         if (state == "resolved" || state == "deferred") {
             const long long generation = jint(detail_, "generation");
             button(*actions, "knowledge-review-reopen", shell_.t("knowledge.reopen"), [this, rid, generation] {
-                act("knowledge.review.reopen", {{"id", rid}, {"generation", generation}}, [this, rid](const json&) {
+                act(methods::knowledge_review_reopen, {{"id", rid}, {"generation", generation}}, [this, rid](const json&) {
                     shell_.announce(shell_.t("knowledge.reopened"));
                     open_review(rid);
                     if (section_ == "review") load_section();
@@ -2302,7 +2302,7 @@ void KnowledgeView::build_review(Node& parent) {
         }
     }
     button(*actions, "knowledge-review-history", shell_.t("knowledge.review_history"), [this, rid] {
-        act("knowledge.review.history", {{"id", rid}}, [this](const json& r) { review_history_ = r; });
+        act(methods::knowledge_review_history, {{"id", rid}}, [this](const json& r) { review_history_ = r; });
     }, ui::Button::Kind::subtle);
     if (review_history_.is_object() && jint(review_history_, "review_id") == rid) {
         auto* hl = box->emplace<Node>("knowledge-review-history-list");
@@ -2340,7 +2340,7 @@ void KnowledgeView::ask_decision(long long review_id, const std::string& decisio
             return;
         }
         dp->close();
-        act("knowledge.review.decide", {{"id", review_id}, {"decision", decision}, {"reason", why}, {"generation", generation}},
+        act(methods::knowledge_review_decide, {{"id", review_id}, {"decision", decision}, {"reason", why}, {"generation", generation}},
             [this, review_id](const json&) {
                 shell_.announce(shell_.t("knowledge.decided"));
                 open_review(review_id);
@@ -2670,16 +2670,16 @@ void KnowledgeView::build_category_names() {
         auto* actions = row_box(*group, "knowledge-category-name-actions-" + sid);
         actions->gap = 4;
         button(*actions, "knowledge-category-name-accept-" + sid, shell_.t("knowledge.new_category_accept"), [this, nid, changed] {
-            act("knowledge.category.name.accept", {{"id", nid}}, changed);
+            act(methods::knowledge_category_name_accept, {{"id", nid}}, changed);
         }, ui::Button::Kind::subtle)->name = shell_.t("knowledge.new_category_accept_named", {{"name", cname}});
         button(*actions, "knowledge-category-name-rename-" + sid, shell_.t("knowledge.new_category_rename"), [this, nid, cname, changed] {
             shell_.ask_text_value("knowledge-category-name-dialog", shell_.t("knowledge.new_category_rename"), shell_.t("knowledge.category_name"),
                                   cname, [this, nid, changed](const std::string& renamed) {
-                                      act("knowledge.category.name.rename", {{"id", nid}, {"name", renamed}}, changed);
+                                      act(methods::knowledge_category_name_rename, {{"id", nid}, {"name", renamed}}, changed);
                                   });
         }, ui::Button::Kind::subtle)->name = shell_.t("knowledge.new_category_rename_named", {{"name", cname}});
         button(*actions, "knowledge-category-name-dismiss-" + sid, shell_.t("knowledge.new_category_dismiss"), [this, nid, changed] {
-            act("knowledge.category.name.dismiss", {{"id", nid}}, changed);
+            act(methods::knowledge_category_name_dismiss, {{"id", nid}}, changed);
         }, ui::Button::Kind::subtle)->name = shell_.t("knowledge.new_category_dismiss_named", {{"name", cname}});
     }
 }
@@ -2687,12 +2687,12 @@ void KnowledgeView::build_category_names() {
 void KnowledgeView::load_fact_categories(long long fact_id) {
     std::weak_ptr<int> alive = alive_;
     if (!categories_.is_object())  // the categories to put the fact in
-        shell_.call("knowledge.categories", json::object(), [this, alive](Result<json> r) {
+        shell_.call(methods::knowledge_categories, json::object(), [this, alive](Result<json> r) {
             if (!alive.lock() || !r) return;
             categories_ = *r;
             rebuild();
         });
-    shell_.call("knowledge.fact.categories", {{"fact_id", fact_id}}, [this, alive, fact_id](Result<json> r) {
+    shell_.call(methods::knowledge_fact_categories, {{"fact_id", fact_id}}, [this, alive, fact_id](Result<json> r) {
         if (!alive.lock() || reader_mode_ != Reader::fact || detail_id_ != fact_id) return;
         fact_categories_ = r ? *r : json{{"fact_id", fact_id}, {"assignments", json::array()}};
         rebuild();
@@ -2734,7 +2734,7 @@ void KnowledgeView::build_fact_categories(Node& parent, long long fact_id) {
         if (const std::string excerpt = jstr(a, "excerpt"); !excerpt.empty())
             names->emplace<ui::Label>(u, u16(excerpt), TextStyle::caption, Paint::text_secondary, true)->role = ui::Role::none;
         const auto decide = [this, fact_id, cid, changed_categories](const std::string& d) {
-            act("knowledge.category.decide", {{"fact_id", fact_id}, {"category_id", cid}, {"decision", d}}, changed_categories);
+            act(methods::knowledge_category_decide, {{"fact_id", fact_id}, {"category_id", cid}, {"decision", d}}, changed_categories);
         };
         if (decision == "automatic") {
             button(*line, "knowledge-fact-category-keep-" + sid, shell_.t("knowledge.category_keep"), [decide] { decide("manual"); },
@@ -2743,7 +2743,7 @@ void KnowledgeView::build_fact_categories(Node& parent, long long fact_id) {
                    ui::Button::Kind::subtle)->name = shell_.t("knowledge.category_reject_named", {{"name", cname}});
         } else {
             button(*line, "knowledge-fact-category-reset-" + sid, shell_.t("knowledge.category_reset"), [this, fact_id, cid, changed_categories] {
-                act("knowledge.category.reset", {{"fact_id", fact_id}, {"category_id", cid}}, changed_categories);
+                act(methods::knowledge_category_reset, {{"fact_id", fact_id}, {"category_id", cid}}, changed_categories);
             }, ui::Button::Kind::subtle)->name = shell_.t("knowledge.category_reset_named", {{"name", cname}});
         }
     }
@@ -2761,7 +2761,7 @@ void KnowledgeView::build_fact_categories(Node& parent, long long fact_id) {
         for (const auto& [id, cat] : others) {
             const long long cid = id;
             m->add_item(shell_.ui(), "knowledge-fact-category-choose-" + std::to_string(cid), cat, [this, fact_id, cid, changed_categories] {
-                act("knowledge.category.decide", {{"fact_id", fact_id}, {"category_id", cid}, {"decision", "manual"}}, changed_categories);
+                act(methods::knowledge_category_decide, {{"fact_id", fact_id}, {"category_id", cid}, {"decision", "manual"}}, changed_categories);
             });
         }
         shell_.window().overlay().show(std::move(m), add_button->frame(), true);

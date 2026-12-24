@@ -1,10 +1,19 @@
 // Capability modules of the host (restructure-client-composition D3). Each capability (storage, policy, the agent,
-// mail, knowledge, ...) is one module with one lifecycle. The ModuleHost starts the modules in list order, ticks them,
-// stops them in reverse order before the thread pools drain, and releases them in reverse order after the drain.
+// mail, knowledge, ...) is one module with one lifecycle, run by the ModuleHost:
+//   register_rpc   every module, before any starts: the methods that answer also while the capability is not running
+//   start          in list order; a module that fails, or that needs one that is not running, is skipped and reported
+//   ready          in list order, once every module has started: threads that produce events start here
+//   tick           once a second on the main thread
+//   begin_stop     in list order: end the work in flight (model requests, Runs)
+//   stop           in reverse order, before the thread pools drain
+//   release        in reverse order, after the drain
+// Portable, so the lifecycle is unit-tested without the services.
 #pragma once
 
+#include "base/json.h"
 #include "base/result.h"
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -14,33 +23,27 @@
 
 namespace wb {
 
-class EventBus;
-class RpcRegistry;
-struct Services;
-
-// What a module may use while it starts and runs. Every reference outlives every module.
-struct ModuleContext {
-    RpcRegistry& rpc;
-    EventBus& bus;
-    Services& services;
-    std::function<void(std::function<void()>)> post_background;  // the background pool
-    std::function<void(std::function<void()>)> post_ui;          // the main thread
-};
-
 class CapabilityModule {
 public:
     virtual ~CapabilityModule() = default;
-    // The name used in logs, the quit trace and app.status.
+    // The name used in logs, the quit trace, app.status and other modules' needs().
     [[nodiscard]] virtual std::string_view name() const = 0;
-    // Creates the module's services, publishes them in their slots and registers its methods. A failure leaves the
-    // module stopped; the ModuleHost reports it as unavailable with the error's message.
-    virtual Status start(ModuleContext& ctx) = 0;
-    // Called on the main thread once a second while the client runs; `tick` counts from 1.
+    // The modules that must be running before this one starts. They come earlier in the list.
+    [[nodiscard]] virtual std::vector<std::string_view> needs() const { return {}; }
+    virtual void register_rpc() {}
+    // Creates the module's services, publishes them in their slots and registers the methods that need them. A failure
+    // leaves the module stopped: the ModuleHost calls stop() and, at quit, release().
+    virtual Status start() = 0;
+    virtual void ready() {}
+    // `tick` counts from 1.
     virtual void tick(unsigned /*tick*/) {}
-    // Before the thread pools drain: stop threads, withdraw slots, accept no new work.
+    virtual void begin_stop() {}
+    // Stop threads, end subscriptions, withdraw slots, accept no new work.
     virtual void stop() {}
-    // After the pools drained: destroy what queued work used.
+    // Destroy what queued work used.
     virtual void release() {}
+    // Adds the module's part of app.status, also while it is not running. Any thread.
+    virtual void add_status(json& /*status*/) const {}
 };
 
 class ModuleHost {
@@ -56,16 +59,43 @@ public:
 
     explicit ModuleHost(std::function<void(const std::string& line)> log = {}) : log_(std::move(log)) {}
 
-    void add(std::unique_ptr<CapabilityModule> module) { modules_.push_back(Entry{std::move(module), false, {}}); }
+    void add(std::unique_ptr<CapabilityModule> module) { modules_.push_back(Entry{std::move(module), false, false, {}}); }
 
-    // Starts every module in list order. A module that fails stays stopped; the others still start.
-    void start_all(ModuleContext& ctx) {
-        for (Entry& e : modules_) {
-            Status s = e.module->start(ctx);
-            e.started = s.ok();
-            e.reason = s.ok() ? std::string() : s.error().message;
-            if (!s && log_) log_(std::string(e.module->name()) + " did not start: " + e.reason);
+    // The first module that needs one listed after it or not at all, as text; empty when the order is right.
+    [[nodiscard]] std::string order_problem() const {
+        std::vector<std::string_view> seen;
+        for (const Entry& e : modules_) {
+            for (const std::string_view need : e.module->needs())
+                if (std::ranges::find(seen, need) == seen.end())
+                    return std::string(e.module->name()) + " needs " + std::string(need) + ", which is not listed before it";
+            seen.push_back(e.module->name());
         }
+        return {};
+    }
+
+    void register_rpc_all() {
+        for (Entry& e : modules_) e.module->register_rpc();
+    }
+
+    // Starts every module in list order. A module that fails stays stopped; the others that do not need it still start.
+    void start_all() {
+        for (Entry& e : modules_) {
+            e.reason = missing_need(*e.module);
+            if (e.reason.empty()) {
+                e.touched = true;
+                if (Status s = e.module->start(); s) e.started = true;
+                else {
+                    e.reason = s.error().message;
+                    e.module->stop();
+                }
+            }
+            if (!e.started && log_) log_(std::string(e.module->name()) + " did not start: " + e.reason);
+        }
+    }
+
+    void ready_all() {
+        for (Entry& e : modules_)
+            if (e.started) e.module->ready();
     }
 
     void tick_all(unsigned tick) {
@@ -73,13 +103,24 @@ public:
             if (e.started) e.module->tick(tick);
     }
 
-    // Reverse order. `timer` and `clock` trace slow steps.
+    void begin_stop_all(const StepTimer& timer = {}, const Clock& clock = {}) {
+        for (Entry& e : modules_)
+            if (e.started) timed(e, [](CapabilityModule& m) { m.begin_stop(); }, timer, clock);
+    }
     void stop_all(const StepTimer& timer = {}, const Clock& clock = {}) {
-        for_each_started_reverse([](CapabilityModule& m) { m.stop(); }, timer, clock);
+        for (auto it = modules_.rbegin(); it != modules_.rend(); ++it)
+            if (it->started) timed(*it, [](CapabilityModule& m) { m.stop(); }, timer, clock);
     }
     void release_all(const StepTimer& timer = {}, const Clock& clock = {}) {
-        for_each_started_reverse([](CapabilityModule& m) { m.release(); }, timer, clock);
-        for (Entry& e : modules_) e.started = false;
+        for (auto it = modules_.rbegin(); it != modules_.rend(); ++it) {
+            if (!it->touched) continue;
+            timed(*it, [](CapabilityModule& m) { m.release(); }, timer, clock);
+            it->started = it->touched = false;
+        }
+    }
+
+    void add_status_all(json& status) const {
+        for (const Entry& e : modules_) e.module->add_status(status);
     }
 
     [[nodiscard]] std::vector<ModuleState> states() const {
@@ -93,17 +134,23 @@ private:
     struct Entry {
         std::unique_ptr<CapabilityModule> module;
         bool started;
+        bool touched;  // start() ran, so release() must too
         std::string reason;
     };
 
-    template <class Fn>
-    void for_each_started_reverse(Fn fn, const StepTimer& timer, const Clock& clock) {
-        for (auto it = modules_.rbegin(); it != modules_.rend(); ++it) {
-            if (!it->started) continue;
-            const long long begin = clock ? clock() : 0;
-            fn(*it->module);
-            if (timer && clock) timer(std::string(it->module->name()), clock() - begin);
+    [[nodiscard]] std::string missing_need(const CapabilityModule& m) const {
+        for (const std::string_view need : m.needs()) {
+            const auto it = std::ranges::find_if(modules_, [need](const Entry& e) { return e.module->name() == need; });
+            if (it == modules_.end() || !it->started) return "it needs " + std::string(need) + ", which is not running";
         }
+        return {};
+    }
+
+    template <class Fn>
+    static void timed(Entry& e, Fn fn, const StepTimer& timer, const Clock& clock) {
+        const long long begin = clock ? clock() : 0;
+        fn(*e.module);
+        if (timer && clock) timer(std::string(e.module->name()), clock() - begin);
     }
 
     std::function<void(const std::string&)> log_;

@@ -36,7 +36,7 @@ function(skowork_test name)
 endfunction()
 
 # The host-window contract names, the event bus and service slots (restructure-client-composition D1, D2, D4).
-skowork_test(composition_tests SOURCES contract/contract_test.cpp app/event_bus_test.cpp LIBS wb_contract wb_base)
+skowork_test(composition_tests SOURCES contract/contract_test.cpp app/event_bus_test.cpp shell/window_events_test.cpp LIBS wb_contract wb_base)
 
 skowork_test(base_tests
   SOURCES base/encoding_test.cpp base/url_test.cpp base/jwt_test.cpp base/redact_test.cpp base/version_test.cpp
@@ -166,6 +166,7 @@ if(WIN32)
       app/run_event_relay_test.cpp
       app/periodic_pass_test.cpp
       app/module_host_test.cpp
+      app/modules_test.cpp
       app/live_feed_load_test.cpp
       identity/loopback_test.cpp
       identity/oidc_test.cpp

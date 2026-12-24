@@ -288,9 +288,9 @@ private:
         question_identity_ = {{"thread_id", a_.thread_id}, {"run_id", a_.run_id}, {"action_id", a_.id},
                               {"revision", jstr(a_.payload, "surface_revision")}, {"token", jstr(a_.payload, "surface_token")}};
         std::weak_ptr<int> alive = alive_;
-        shell_.call("surfaces.question_open", question_identity_, [this, alive](Result<json> result) {
+        shell_.call(methods::surfaces_question_open, question_identity_, [this, alive](Result<json> result) {
             if (!alive.lock() || !result) return;
-            auto writer = shell_.generated_writer("surfaces.question_save", question_identity_);
+            auto writer = shell_.generated_writer(methods::surfaces_question_save, question_identity_);
             question_writer_ = writer;
             const json saved = writer->latest().value_or(result->value("state", json(nullptr)));
             question_state_ = std::make_shared<ui::GeneratedSurfaceViewState>(
@@ -484,7 +484,7 @@ private:
                 params["draft"] = json::object();
                 for (const auto& field : fields) params["draft"][field.id] = field.value;
                 params["sections"] = ui::generated_surface_view_state_to_json(*state)["sections"];
-                shell_.call("surfaces.answer_question", params, [this, alive, done, writer](Result<json> result) {
+                shell_.call(methods::surfaces_answer_question, params, [this, alive, done, writer](Result<json> result) {
                     if (result) writer->abandon();
                     done(result.ok());
                     if (alive.lock() && result) shell_.load_feed();
@@ -536,16 +536,16 @@ private:
             if (text.find_first_not_of(" \t\r\n") == std::string::npos) return;
             params["text"] = text;
         }
-        send("actions.resolve", params);
+        send(methods::actions_resolve, params);
     }
 
     void answer(const std::string& value) {
         if (value.find_first_not_of(" \t\r\n") == std::string::npos) return;
-        send("actions.answer", {{"action_id", a_.id}, {"answer", value}});
+        send(methods::actions_answer, {{"action_id", a_.id}, {"answer", value}});
     }
 
     // The feed rebuilds the card from the next snapshot once the host has the decision.
-    void send(const std::string& method, const json& params) {
+    void send(contract::Method method, const json& params) {
         if (busy_) return;
         busy_ = true;
         error_.clear();
@@ -664,7 +664,7 @@ FeedView::FeedView(Shell& shell, std::string thread_id) : ScrollView("feed"), sh
     padding = ui::Insets::xy(20, 16);
     gap = 10;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("surfaces.capabilities", json::object(), [this, alive](Result<json> result) {
+    shell_.call(methods::surfaces_capabilities, json::object(), [this, alive](Result<json> result) {
         if (!alive.lock() || !result || !jbool(*result, "enabled")) return;
         generated_surfaces_enabled_ = true;
         for (auto& slot : slots_) slot.sig.clear();
@@ -945,7 +945,7 @@ std::unique_ptr<Node> FeedView::build(const FeedItem& it, Slot& slot) {
                     const json surface = blocks[i].surface;
                     const std::string item_key = it.key;
                     std::weak_ptr<int> alive = alive_;
-                    shell_.call("surfaces.open", identity, [this, alive, key, item_key, surface, identity](Result<json> result) {
+                    shell_.call(methods::surfaces_open, identity, [this, alive, key, item_key, surface, identity](Result<json> result) {
                         if (!alive.lock()) return;
                         auto found = surfaces_.find(key);
                         if (found == surfaces_.end()) return;
@@ -955,7 +955,7 @@ std::unique_ptr<Node> FeedView::build(const FeedItem& it, Slot& slot) {
                             found->second.accepted = jbool(*result, "accepted");
                             auto bound = identity;
                             bound["revision"] = found->second.revision;
-                            auto writer = shell_.generated_writer("surfaces.save", bound);
+                            auto writer = shell_.generated_writer(methods::surfaces_save, bound);
                             const json saved = writer->latest().value_or(result->value("state", json(nullptr)));
                             found->second.state = std::make_shared<ui::GeneratedSurfaceViewState>(
                                 ui::generated_surface_view_state_from_json(surface, saved));
@@ -979,7 +979,7 @@ std::unique_ptr<Node> FeedView::build(const FeedItem& it, Slot& slot) {
                     const auto state = surfaces_.at(key).state;
                     json identity = {{"thread_id", thread_}, {"run_id", it.run_id}, {"event_seq", it.seq},
                                      {"block_index", i}, {"revision", surfaces_.at(key).revision}};
-                    const auto writer = shell_.generated_writer("surfaces.save", identity);
+                    const auto writer = shell_.generated_writer(methods::surfaces_save, identity);
                     std::weak_ptr<int> alive = alive_;
                     auto changed = [alive, state, writer] {
                         if (!alive.lock()) return;
@@ -997,7 +997,7 @@ std::unique_ptr<Node> FeedView::build(const FeedItem& it, Slot& slot) {
                         auto send = [this, alive, params, done, key, item_key](const std::string& mode) mutable {
                             if (!alive.lock()) return done(false);
                             if (!mode.empty()) params["mode"] = mode;
-                            shell_.call("surfaces.submit", params, [this, alive, done, key, item_key](Result<json> result) {
+                            shell_.call(methods::surfaces_submit, params, [this, alive, done, key, item_key](Result<json> result) {
                                 done(result.ok());
                                 if (!alive.lock() || !result) return;
                                 const auto found = surfaces_.find(key);

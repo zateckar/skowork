@@ -297,7 +297,7 @@ void BannerArea::rebuild() {
         text->emplace<ui::Label>(shell_.ui(), body, TextStyle::body);
         if (b.id == "sign_in_required") {
             auto* a = banner->emplace<ui::Button>(shell_.ui(), "banner-sign-in", shell_.t(base + ".action"));
-            a->on_click = [this] { shell_.call("identity.sign_in", json::object()); };
+            a->on_click = [this] { shell_.call(methods::identity_sign_in, json::object()); };
         } else if (b.severity == "error" || b.id.starts_with("storage_") || b.id == "not_configured") {
             auto* a = banner->emplace<ui::Button>(shell_.ui(), "banner-see-status", shell_.t("banner.see_status"));
             a->on_click = [this] { shell_.navigate(page_hash(RouteName::status)); };

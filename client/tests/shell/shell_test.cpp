@@ -555,9 +555,9 @@ TEST(ShellFeed, RunPlanCardShowsTheLatestPlanWithWorkDetailsHidden) {
 
 TEST(ShellFeed, EnabledCompletedSurfaceRendersNativeTableAndKeepsExplorationLocal) {
     Fixture f;
-    f.rpc.add("surfaces.capabilities", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
-    f.rpc.add("surfaces.open", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"revision", "test-revision"}, {"state", nullptr}}; });
-    f.rpc.add("surfaces.save", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
+    f.rpc.add(methods::surfaces_capabilities, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
+    f.rpc.add(methods::surfaces_open, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"revision", "test-revision"}, {"state", nullptr}}; });
+    f.rpc.add(methods::surfaces_save, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
     const auto t = f.in.env.thread();
     f.in.run_to_end(t, "compare", R"(Summary.
 
@@ -586,12 +586,12 @@ TEST(ShellFeed, EnabledCompletedSurfaceRendersNativeTableAndKeepsExplorationLoca
 TEST(ShellFeed, DisplayOnlySurfaceRendersWithTheSettingOff) {
     Fixture f;
     int opened = 0;
-    f.rpc.add("surfaces.capabilities", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", false}}; });
-    f.rpc.add("surfaces.open", RpcExposure::ui, [&opened](const json&) -> Result<json> {
+    f.rpc.add(methods::surfaces_capabilities, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", false}}; });
+    f.rpc.add(methods::surfaces_open, RpcExposure::ui, [&opened](const json&) -> Result<json> {
         ++opened;
         return json{{"revision", "test-revision"}, {"state", nullptr}};
     });
-    f.rpc.add("surfaces.save", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
+    f.rpc.add(methods::surfaces_save, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
     const auto t = f.in.env.thread();
     f.in.run_to_end(t, "prepare", "The committee decides the budget.\n\n```skowork-ui\n" +
                                       std::string(ui::content_template_example("meeting_prep")) + "\n```\n");
@@ -623,9 +623,9 @@ TEST(ShellFeed, DisplayOnlySurfaceRendersWithTheSettingOff) {
 
 TEST(ShellFeed, GeneratedVisualsAreAccessibleInLocalizedHighContrastThreads) {
     Fixture f;
-    f.rpc.add("surfaces.capabilities", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
-    f.rpc.add("surfaces.open", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"revision", "test-revision"}, {"state", nullptr}}; });
-    f.rpc.add("surfaces.save", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
+    f.rpc.add(methods::surfaces_capabilities, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
+    f.rpc.add(methods::surfaces_open, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"revision", "test-revision"}, {"state", nullptr}}; });
+    f.rpc.add(methods::surfaces_save, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
     const auto thread = f.in.env.thread();
     f.in.run_to_end(thread, "compare", R"(```skowork-ui
 {"version":1,"id":"s","summary":"Summary","components":[{"type":"line","id":"chart","label":"Trend","unit":"units","points":[{"label":"Q1","value":4}]},{"type":"diagram","id":"graph","label":"Plan","nodes":[{"id":"a","label":"Alpha"},{"id":"b","label":"Beta"}],"edges":[{"from":"a","to":"b"}]},{"type":"switch","id":"notify","label":"Notify","value":false},{"type":"button","id":"go","label":"Continue"}]}
@@ -702,17 +702,17 @@ TEST(ShellSettings, GeneratedSurfacesAreOptInAndExplainRestart) {
 
 TEST(ShellFeed, PendingGeneratedSaveSurvivesNavigationAndWarnsBeforeWindowClose) {
     Fixture f;
-    f.rpc.add("surfaces.save", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
+    f.rpc.add(methods::surfaces_save, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
     f.attach(w);
     w.run([&] { w.main().open("#/inbox"); });
     w.run([&] {
         const json identity = {{"thread_id", "thread"}, {"revision", "revision"}};
-        auto writer = w.shell().generated_writer("surfaces.save", identity);
+        auto writer = w.shell().generated_writer(methods::surfaces_save, identity);
         writer->save({{"value", 1}});
         writer->save({{"value", 2}});
         w.shell().navigate("#/inbox");
-        auto restored = w.shell().generated_writer("surfaces.save", identity);
+        auto restored = w.shell().generated_writer(methods::surfaces_save, identity);
         EXPECT_EQ(restored, writer);
         ASSERT_TRUE(restored->latest());
         EXPECT_EQ(restored->latest()->at("value"), 2);
@@ -726,8 +726,8 @@ TEST(ShellFeed, PendingGeneratedSaveSurvivesNavigationAndWarnsBeforeWindowClose)
 TEST(ShellFeed, GeneratedDraftRestoresFromEncryptedStorageInANewWindow) {
     Fixture f;
     std::atomic<int> saved{0};
-    f.rpc.add("surfaces.capabilities", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
-    f.rpc.add("surfaces.open", RpcExposure::ui, [&f](const json& p) -> Result<json> {
+    f.rpc.add(methods::surfaces_capabilities, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
+    f.rpc.add(methods::surfaces_open, RpcExposure::ui, [&f](const json& p) -> Result<json> {
         GeneratedSurfaceStateStore state(*f.in.env.db);
         auto binding = state.bind_assistant(jstr(p, "thread_id"), jstr(p, "run_id"), jint(p, "event_seq"), static_cast<int>(jint(p, "block_index")));
         if (!binding) return binding.error();
@@ -735,7 +735,7 @@ TEST(ShellFeed, GeneratedDraftRestoresFromEncryptedStorageInANewWindow) {
         if (!value) return value.error();
         return json{{"revision", binding->revision}, {"state", value->has_value() ? **value : json(nullptr)}};
     });
-    f.rpc.add("surfaces.save", RpcExposure::ui, [&f, &saved](const json& p) -> Result<json> {
+    f.rpc.add(methods::surfaces_save, RpcExposure::ui, [&f, &saved](const json& p) -> Result<json> {
         GeneratedSurfaceBinding binding{jstr(p, "thread_id"), jstr(p, "run_id"), jstr(p, "revision"),
                                         jint(p, "event_seq"), static_cast<int>(jint(p, "block_index"))};
         GeneratedSurfaceStateStore state(*f.in.env.db);
@@ -780,13 +780,13 @@ TEST(ShellFeed, GeneratedDraftRestoresFromEncryptedStorageInANewWindow) {
 
 TEST(ShellFeed, ProgrammaticWindowCloseWarnsBeforeDiscardingPendingGeneratedSave) {
     Fixture f;
-    f.rpc.add("surfaces.save", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
+    f.rpc.add(methods::surfaces_save, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
     f.attach(w);
     w.run([&] { w.main().open("#/inbox"); });
     w.run([&] {
         const json identity = {{"thread_id", "thread"}, {"revision", "revision"}};
-        w.shell().generated_writer("surfaces.save", identity)->save({{"value", 1}});
+        w.shell().generated_writer(methods::surfaces_save, identity)->save({{"value", 1}});
         w.main().close();
         ASSERT_TRUE(w.main().is_open());
         ASSERT_NE(w.main().window()->modal().top(), nullptr);
@@ -796,14 +796,14 @@ TEST(ShellFeed, ProgrammaticWindowCloseWarnsBeforeDiscardingPendingGeneratedSave
 
 TEST(ShellFeed, ShutdownConfirmationReportsWhetherTheUserDiscardsPendingGeneratedSave) {
     Fixture f;
-    f.rpc.add("surfaces.save", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
+    f.rpc.add(methods::surfaces_save, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
     f.attach(w);
     std::atomic<int> decision{-1};
     w.run([&] { w.main().open("#/inbox"); });
     w.run([&] {
         const json identity = {{"thread_id", "thread"}, {"revision", "revision"}};
-        w.shell().generated_writer("surfaces.save", identity)->save({{"value", 1}});
+        w.shell().generated_writer(methods::surfaces_save, identity)->save({{"value", 1}});
         w.main().confirm_shutdown([&](bool allowed) { decision = allowed ? 1 : 0; });
         ASSERT_NE(w.main().window()->modal().top(), nullptr);
         EXPECT_EQ(decision.load(), -1);
@@ -815,13 +815,13 @@ TEST(ShellFeed, ShutdownConfirmationReportsWhetherTheUserDiscardsPendingGenerate
 
 TEST(ShellFeed, ShutdownConfirmationCanProceedAfterExplicitDiscard) {
     Fixture f;
-    f.rpc.add("surfaces.save", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
+    f.rpc.add(methods::surfaces_save, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
     f.attach(w);
     std::atomic<int> decision{-1};
     w.run([&] { w.main().open("#/inbox"); });
     w.run([&] {
-        w.shell().generated_writer("surfaces.save", {{"thread_id", "thread"}, {"revision", "revision"}})->save({{"value", 1}});
+        w.shell().generated_writer(methods::surfaces_save, {{"thread_id", "thread"}, {"revision", "revision"}})->save({{"value", 1}});
         w.main().confirm_shutdown([&](bool allowed) { decision = allowed ? 1 : 0; });
     });
     ASSERT_TRUE(w.invoke("generated-unsaved-close"));
@@ -831,13 +831,13 @@ TEST(ShellFeed, ShutdownConfirmationCanProceedAfterExplicitDiscard) {
 
 TEST(ShellFeed, ClosingWindowCancelsAnOutstandingShutdownConfirmation) {
     Fixture f;
-    f.rpc.add("surfaces.save", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
+    f.rpc.add(methods::surfaces_save, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
     f.attach(w);
     std::atomic<int> decision{-1};
     w.run([&] { w.main().open("#/inbox"); });
     w.run([&] {
-        w.shell().generated_writer("surfaces.save", {{"thread_id", "thread"}, {"revision", "revision"}})->save({{"value", 1}});
+        w.shell().generated_writer(methods::surfaces_save, {{"thread_id", "thread"}, {"revision", "revision"}})->save({{"value", 1}});
         w.main().confirm_shutdown([&](bool allowed) { decision = allowed ? 1 : 0; });
         ASSERT_EQ(decision.load(), -1);
         w.main().close_for_shutdown();
@@ -850,12 +850,12 @@ TEST(ShellFeed, GeneratedAnswerRequiresReviewBeforeSubmittingValues) {
     std::atomic<int> submitted{0};
     std::atomic<int> attempts{0};
     json received;
-    f.rpc.add("surfaces.capabilities", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
-    f.rpc.add("surfaces.open", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::surfaces_capabilities, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
+    f.rpc.add(methods::surfaces_open, RpcExposure::ui, [&](const json&) -> Result<json> {
         return json{{"revision", "test-revision"}, {"state", nullptr}, {"accepted", submitted.load() > 0}};
     });
-    f.rpc.add("surfaces.save", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
-    f.rpc.add("surfaces.submit", RpcExposure::ui, [&](const json& params) -> Result<json> {
+    f.rpc.add(methods::surfaces_save, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
+    f.rpc.add(methods::surfaces_submit, RpcExposure::ui, [&](const json& params) -> Result<json> {
         received = params;
         if (++attempts == 1) return make_error("unavailable", "temporary failure");
         ++submitted;
@@ -932,10 +932,10 @@ TEST(ShellFeed, GeneratedAnswerOffersQueueOrSteerForAnActiveRun) {
         SCOPED_TRACE(choice);
         Fixture f;
         std::string mode;
-        f.rpc.add("surfaces.capabilities", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
-        f.rpc.add("surfaces.open", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"revision", "test-revision"}, {"state", nullptr}}; });
-        f.rpc.add("surfaces.save", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
-        f.rpc.add("surfaces.submit", RpcExposure::ui, [&](const json& p) -> Result<json> { mode = jstr(p, "mode"); return json{{"queued_id", 1}}; });
+        f.rpc.add(methods::surfaces_capabilities, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
+        f.rpc.add(methods::surfaces_open, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"revision", "test-revision"}, {"state", nullptr}}; });
+        f.rpc.add(methods::surfaces_save, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
+        f.rpc.add(methods::surfaces_submit, RpcExposure::ui, [&](const json& p) -> Result<json> { mode = jstr(p, "mode"); return json{{"queued_id", 1}}; });
         const auto thread = f.in.env.thread();
         f.in.run_to_end(thread, "first", R"(```skowork-ui
 {"version":1,"id":"s","summary":"Choose","components":[{"type":"button","id":"go","label":"Continue"}]}
@@ -970,10 +970,10 @@ TEST(ShellFeed, StructuredQuestionOffersFormAndFreeTextAndResumesItsRun) {
         inbox.env.make_runtime();
         inbox.make();
     });
-    f.rpc.add("surfaces.capabilities", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
-    f.rpc.add("surfaces.question_open", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"state", nullptr}}; });
-    f.rpc.add("surfaces.question_save", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
-    f.rpc.add("surfaces.answer_question", RpcExposure::ui, [&f](const json& p) -> Result<json> {
+    f.rpc.add(methods::surfaces_capabilities, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
+    f.rpc.add(methods::surfaces_question_open, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"state", nullptr}}; });
+    f.rpc.add(methods::surfaces_question_save, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
+    f.rpc.add(methods::surfaces_answer_question, RpcExposure::ui, [&f](const json& p) -> Result<json> {
         auto result = f.in.env.rt->answer_generated_question(jstr(p, "action_id"), jstr(p, "thread_id"), jstr(p, "run_id"),
                                                              jstr(p, "revision"), jstr(p, "token"), jstr(p, "button_id"),
                                                              p["draft"], p["sections"]);
@@ -1047,7 +1047,7 @@ TEST(ShellFeed, StreamingDeltasKeepEarlierItems) {
         total_before = w.shell().thread().feed()->rebuilt_total();
         if (auto* md = find(*w.shell().thread().feed())) sets_before = md->sets();
     });
-    w.run([&] { w.main().emit("run.event", {{"kind", "text.delta"}, {"run_id", run}, {"thread_id", t}, {"seq", 0}, {"data", {{"text", " and more"}}}}); });
+    w.run([&] { w.main().emit(contract::events::run_event, {{"kind", "text.delta"}, {"run_id", run}, {"thread_id", t}, {"seq", 0}, {"data", {{"text", " and more"}}}}); });
     ASSERT_TRUE(w.until([&] { return w.shell().live().text.at(run).ends_with(" and more"); }));
     // The live message repaints at the next interval of the repaint limit (Live Feed Updates). The wait is for the view to
     // show the new text: an earlier pending repaint can re-set the old text in between, and that one rebuilds nothing.
@@ -1356,7 +1356,7 @@ TEST(ShellFeed, WorkDetailsAreHiddenByDefaultWithAStatusLineAndShowDetailsPerRun
 TEST(ShellFeed, CitedSourceThatCannotOpenShowsWhy) {
     Fixture f;
     std::vector<std::string> asked;
-    f.rpc.add("sources.open", RpcExposure::ui, [&asked](const json& p) -> Result<json> {
+    f.rpc.add(methods::sources_open, RpcExposure::ui, [&asked](const json& p) -> Result<json> {
         asked.push_back(jstr(p, "ref"));
         return make_error("not_found", "The mail is no longer in Outlook.");
     });
@@ -1585,7 +1585,7 @@ TEST(ShellComposer, SlashListsTheSkillsAndEnterInsertsTheInvocation) {
     EXPECT_EQ(m[L"composer-no-skills"].name, L"No skills are available yet.");
     w.type("composer-input", u"");
 
-    f.rpc.add("skills.list", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::skills_list, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"skills", json::array({json{{"name", "summarize"}, {"description", "Summarise a thread"}},
                                             json{{"name", "translate"}, {"description", "Translate text"}}})}};
     });
@@ -1755,7 +1755,7 @@ struct SkillsWiring {
         };
         authoring = std::make_unique<SkillAuthoring>(std::move(e));
         authoring->register_rpc(f.rpc, RpcExposure::ui);
-        f.rpc.add("skills.catalog", RpcExposure::ui, [this](const json& p) -> Result<json> {
+        f.rpc.add(methods::skills_catalog, RpcExposure::ui, [this](const json& p) -> Result<json> {
             if (jbool(p, "reload")) catalog->reload();
             return json{{"skills", catalog->list()}};
         });
@@ -2020,7 +2020,7 @@ TEST(ShellSkills, PublishShowsInReviewAndRegistryRefusals) {
 TEST(ShellPages, SkillsSectionShowsTiersShadowingErrorsAndUnavailableTools) {
     Fixture f;
     std::atomic<int> reloads{0};
-    f.rpc.add("skills.catalog", RpcExposure::ui, [&reloads](const json& p) -> Result<json> {
+    f.rpc.add(methods::skills_catalog, RpcExposure::ui, [&reloads](const json& p) -> Result<json> {
         if (jbool(p, "reload")) ++reloads;
         return json{{"skills", json::parse(R"([
             {"name":"weekly-report","tier":"private","version":"0.0.0","state":"active","description":"My weekly report",
@@ -2058,7 +2058,7 @@ TEST(ShellPages, SkillsSectionShowsTiersShadowingErrorsAndUnavailableTools) {
     EXPECT_EQ(m[L"skill-rollback-jira-triage"].name, L"Roll back to 0.9.0");
     EXPECT_FALSE(has(m, L"skill-rollback-weekly-report"));
     json asked;
-    f.rpc.add("skills.update", RpcExposure::ui, [&asked](const json& p) -> Result<json> {
+    f.rpc.add(methods::skills_update, RpcExposure::ui, [&asked](const json& p) -> Result<json> {
         asked = p;
         return json{{"ok", true}};
     });
@@ -2238,7 +2238,7 @@ TEST(ShellComposer, NewThreadStartsWithTheFirstMessage) {
 
 TEST(ShellComposer, DisconnectedMeansNoNewRuns) {
     Fixture f;
-    f.rpc.add("app.status", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::app_status, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"version", {{"version", "0.1.0"}}},
                     {"auth", {{"state", "signed_in"}}},
                     {"control_plane", {{"configured", true}, {"connected", false}}},
@@ -2278,7 +2278,7 @@ TEST(ShellComposer, OfflineRequestWaitsForTheConnection) {
         in.make();
     });
     const long long since = f.now() - 3'600'000;
-    f.rpc.add("app.status", RpcExposure::ui, [since](const json&) -> Result<json> {
+    f.rpc.add(methods::app_status, RpcExposure::ui, [since](const json&) -> Result<json> {
         return json{{"version", {{"version", "0.1.0"}}},
                     {"auth", {{"state", "signed_in"}}},
                     {"control_plane", {{"configured", true}, {"connected", false}, {"offline_since", since}}},
@@ -2287,7 +2287,7 @@ TEST(ShellComposer, OfflineRequestWaitsForTheConnection) {
                     {"agent", {{"available", true}, {"start_blocked", "disconnected from the control plane"}, {"offline", true}}}};
     });
     // A feature that needs the control plane fails with a network error.
-    f.rpc.add("test.share", RpcExposure::ui, [](const json&) -> Result<json> { return make_error("connect", "WinHttpSendRequest failed: 12029"); });
+    f.rpc.add(methods::knowledge_publication_options, RpcExposure::ui, [](const json&) -> Result<json> { return make_error("connect", "WinHttpSendRequest failed: 12029"); });
     const auto t = f.in.env.thread();
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
     f.attach(w);
@@ -2326,7 +2326,7 @@ TEST(ShellComposer, OfflineRequestWaitsForTheConnection) {
     ASSERT_EQ(f.in.env.rt->queued_messages(t).size(), 1u);
     // Not-available wording for features that need the control plane (D6).
     std::string shared_error;
-    w.run([&] { w.shell().call("test.share", json::object(), [&](Result<json> r) { if (!r) shared_error = r.error().message; }); });
+    w.run([&] { w.shell().call(methods::knowledge_publication_options, json::object(), [&](Result<json> r) { if (!r) shared_error = r.error().message; }); });
     ASSERT_TRUE(w.until([&] { return !shared_error.empty(); }));
     EXPECT_EQ(shared_error, "Not available while Skowork is offline.");
     // Connected again: the waiting request starts.
@@ -2352,7 +2352,7 @@ TEST(ShellTelemetry, ContentIndicatorStaysWhileTheContentLevelIsInForce) {
                     {"mcp", {{{"id", "jira"}, {"state", "connected"}}}},
                     {"policy", {{"state", "valid"}, {"version", 7}}}};
     };
-    f.rpc.add("app.status", RpcExposure::ui, [&status](const json&) -> Result<json> { return status(true); });
+    f.rpc.add(methods::app_status, RpcExposure::ui, [&status](const json&) -> Result<json> { return status(true); });
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
     w.run([&] { w.main().open("#/inbox"); });
     ASSERT_TRUE(w.until([&] { return w.exists("status-content-telemetry"); }));
@@ -2368,7 +2368,7 @@ TEST(ShellTelemetry, ContentIndicatorStaysWhileTheContentLevelIsInForce) {
     w.run([&] { w.main().open("#/settings"); });
     ASSERT_TRUE(w.until([&] { return w.exists("status-content-telemetry"); }));
     // Gone once the level is no longer content.
-    w.run([&] { w.shell().emit("status", status(false)); });
+    w.run([&] { w.shell().emit(contract::events::status, status(false)); });
     ASSERT_TRUE(w.until([&] { return !w.exists("status-content-telemetry"); }));
     EXPECT_NE(tray_tooltip(TrayState::idle, 0, 0, true).find(L"Content telemetry active"), std::wstring::npos);
     EXPECT_EQ(tray_tooltip(TrayState::idle, 0, 0, false).find(L"telemetry"), std::wstring::npos);
@@ -2376,7 +2376,7 @@ TEST(ShellTelemetry, ContentIndicatorStaysWhileTheContentLevelIsInForce) {
 
 TEST(ShellTelemetry, ViewerListsSentAndBufferedRecordsWithTheirFields) {
     Fixture f;
-    f.rpc.add("app.status", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::app_status, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"version", {{"version", "0.1.0"}}},
                     {"auth", {{"state", "signed_in"}}},
                     {"control_plane", {{"configured", true}, {"connected", true}}},
@@ -2387,7 +2387,7 @@ TEST(ShellTelemetry, ViewerListsSentAndBufferedRecordsWithTheirFields) {
     });
     int views = 0;
     bool deleted = false;
-    f.rpc.add("telemetry.view", RpcExposure::ui, [&views, &deleted](const json&) -> Result<json> {
+    f.rpc.add(methods::telemetry_view, RpcExposure::ui, [&views, &deleted](const json&) -> Result<json> {
         ++views;
         json records = json::array();
         records.push_back({{"id", 2}, {"event", "tool.call"}, {"time", 1'790'000'100'000LL}, {"state", "buffered"},
@@ -2403,7 +2403,7 @@ TEST(ShellTelemetry, ViewerListsSentAndBufferedRecordsWithTheirFields) {
                     {"pending", 1}, {"discarded", 0}, {"records", records}, {"crashes", crashes},
                     {"evaluation_export", true}};
     });
-    f.rpc.add("telemetry.crash.delete", RpcExposure::ui, [&f, &deleted](const json& p) -> Result<json> {
+    f.rpc.add(methods::telemetry_crash_delete, RpcExposure::ui, [&f, &deleted](const json& p) -> Result<json> {
         deleted = jstr(p, "id") == "cr1";
         return (*f.rpc.find("telemetry.view", false))(json::object());
     });
@@ -2779,7 +2779,7 @@ TEST(ShellRail, ParallelSubagentsAreOneGroupAndTranscriptsLoadOnFirstExpand) {
     EXPECT_TRUE(contains(tasks, L"research A, ")) << "entries are named by their task and state";
     EXPECT_TRUE(contains(tasks, L"research B, "));
     EXPECT_TRUE(contains(tasks, L"research C, "));
-    EXPECT_EQ(w.calls("runs.transcript"), 0);  // nothing loads until an entry is expanded
+    EXPECT_EQ(w.calls(methods::runs_transcript), 0);  // nothing loads until an entry is expanded
 
     // The first expansion loads that one transcript; collapsing and expanding again does not reload it.
     std::string a;
@@ -2789,7 +2789,7 @@ TEST(ShellRail, ParallelSubagentsAreOneGroupAndTranscriptsLoadOnFirstExpand) {
     const std::string entry = "rail-entry-" + a;
     ASSERT_TRUE(w.expand(entry + "-header"));
     ASSERT_TRUE(w.until([&] { return w.exists(entry + "-line-1"); }));
-    EXPECT_EQ(w.calls("runs.transcript"), 1);
+    EXPECT_EQ(w.calls(methods::runs_transcript), 1);
     m = uia.by_id(w.hwnd());
     EXPECT_EQ(m[wide(entry + "-transcript")].name, L"Transcript");
     EXPECT_EQ(m[wide(entry + "-line-0")].name, L"research A");
@@ -2801,7 +2801,7 @@ TEST(ShellRail, ParallelSubagentsAreOneGroupAndTranscriptsLoadOnFirstExpand) {
     w.run([&] { w.shell().load_feed(); });
     w.settle();
     ASSERT_TRUE(w.until([&] { return w.exists(entry + "-line-1"); }));
-    EXPECT_EQ(w.calls("runs.transcript"), 1);
+    EXPECT_EQ(w.calls(methods::runs_transcript), 1);
     std::vector<std::string> problems;
     w.run([&] { problems = ui::a11y_problems(w.main().window()->tree()); });
     EXPECT_TRUE(problems.empty()) << problems.front();
@@ -3046,7 +3046,7 @@ TEST(ShellFeed, CopyShowsCopiedOnTheButtonThenReturns) {
 TEST(ShellStatusBar, ContextIndicatorListsWhatFillsTheContext) {
     Fixture f;
     std::atomic<long long> tokens{31000};
-    f.rpc.add("threads.context", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::threads_context, RpcExposure::ui, [&](const json&) -> Result<json> {
         const long long t = tokens.load();
         return json{{"tokens", t}, {"window", 100000}, {"input_budget", 50000}, {"includes_tools", true},
                     {"parts", {{"instructions", 2000}, {"tools", 6000}, {"summary", 1000}, {"conversation", t - 9000}}}};
@@ -3079,7 +3079,7 @@ TEST(ShellStatusBar, ContextUsageWarnsAtThreeQuartersAndOffersCompactNow) {
     std::atomic<long long> tokens{30000};
     std::atomic<long long> budget{-1};
     std::atomic<bool> includes_tools{false};
-    f.rpc.add("threads.context", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::threads_context, RpcExposure::ui, [&](const json&) -> Result<json> {
         json result = {{"tokens", tokens.load()}, {"window", 100000}, {"compaction_threshold", 0.9},
                        {"last_compaction", compacts ? json{{"kind", "manual"}} : json{{"kind", "automatic"}}}};
         if (budget >= 0) {
@@ -3088,7 +3088,7 @@ TEST(ShellStatusBar, ContextUsageWarnsAtThreeQuartersAndOffersCompactNow) {
         }
         return result;
     });
-    f.rpc.add("threads.compact", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::threads_compact, RpcExposure::ui, [&](const json&) -> Result<json> {
         ++compacts;
         tokens = 12000;
         return json{{"messages_compacted", 6}, {"tokens_before", 80000}, {"tokens_after", 12000}};
@@ -3211,10 +3211,10 @@ TEST(ShellPages, SettingsHasEverySectionAndManagedSettingsAreReadOnly) {
 TEST(ShellPages, StatusShowsTheConnectionIdentityBackgroundWorkAndStorage) {
     Fixture f;
     std::atomic<long long> paused{-1};
-    f.rpc.add("storage.usage", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::storage_usage, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"total", 50LL << 20}, {"max", 100LL << 20}, {"categories", {{"threads", 30LL << 20}, {"indexes", 20LL << 20}}}};
     });
-    f.rpc.add("background.pause", RpcExposure::ui, [&](const json& p) -> Result<json> {
+    f.rpc.add(methods::background_pause, RpcExposure::ui, [&](const json& p) -> Result<json> {
         paused = jint(p, "minutes");
         return json{{"paused_until", 0}};
     });
@@ -3245,7 +3245,7 @@ TEST(ShellPages, StatusShowsTheConnectionIdentityBackgroundWorkAndStorage) {
 
 TEST(ShellPages, AboutShowsTheVersionAndCopiesTheDetails) {
     Fixture f;
-    f.rpc.add("app.version", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::app_version, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"version", "1.2.3"}, {"channel", "pilot"}, {"commit", "abcdef0"}, {"pid", 4242}};
     });
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
@@ -3267,7 +3267,7 @@ TEST(ShellPages, AboutShowsTheVersionAndCopiesTheDetails) {
 
 TEST(ShellPages, AboutListsThirdPartyNoticesWithTheSpeechModelAttribution) {
     Fixture f;
-    f.rpc.add("app.version", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::app_version, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"version", "1.2.3"}, {"channel", "pilot"}, {"commit", "abcdef0"}, {"pid", 4242},
                     {"notices", wb::third_party_notices()}};
     });
@@ -3303,7 +3303,7 @@ TEST(ShellPages, PolicyPageAndFolderGrants) {
     json grants = json::array();
     std::atomic<int> refreshes{0};
     std::string granted;
-    f.rpc.add("policy.summary", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::policy_summary, RpcExposure::ui, [&](const json&) -> Result<json> {
         std::lock_guard l(mx);
         return json{{"state", "valid"}, {"version", 7}, {"expires_at", 4102444800LL}, {"groups", {"engineering", "everyone"}},
                     {"tools", {{"computer_mode", "off"}, {"shell_mode", "sandboxed"}, {"risk", {{"read", "allow"}}}, {"rules", json::object()}}},
@@ -3313,17 +3313,17 @@ TEST(ShellPages, PolicyPageAndFolderGrants) {
                     {"sources", {{"tools.shell.mode", "group:engineering"}, {"network.egress_allow", "group:engineering"}}},
                     {"grants", grants}};
     });
-    f.rpc.add("policy.refresh", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::policy_refresh, RpcExposure::ui, [&](const json&) -> Result<json> {
         ++refreshes;
         return json{{"state", "valid"}};
     });
-    f.rpc.add("policy.grants.add", RpcExposure::ui, [&](const json& p) -> Result<json> {
+    f.rpc.add(methods::policy_grants_add, RpcExposure::ui, [&](const json& p) -> Result<json> {
         std::lock_guard l(mx);
         granted = jstr(p, "folder");
         grants.push_back({{"folder", granted}, {"write", jbool(p, "write")}});
         return json{{"folder", granted}, {"write", jbool(p, "write")}};
     });
-    f.rpc.add("policy.grants.remove", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::policy_grants_remove, RpcExposure::ui, [&](const json&) -> Result<json> {
         std::lock_guard l(mx);
         grants = json::array();
         return json{{"ok", true}};
@@ -3368,7 +3368,7 @@ TEST(ShellPages, PolicyPageAndFolderGrants) {
 TEST(ShellPages, DeleteEverythingNeedsTheConfirmationWord) {
     Fixture f;
     std::atomic<int> wipes{0};
-    f.rpc.add("storage.delete_everything", RpcExposure::ui, [&](const json& p) -> Result<json> {
+    f.rpc.add(methods::storage_delete_everything, RpcExposure::ui, [&](const json& p) -> Result<json> {
         if (jbool(p, "confirm")) ++wipes;
         return json{{"ok", true}};
     });
@@ -3389,7 +3389,7 @@ TEST(ShellPages, DeleteEverythingNeedsTheConfirmationWord) {
 
 TEST(ShellGolden, SettingsPage) {
     Fixture f([](Inbox& in) { in.policy["notifications.failed"] = false; });
-    f.rpc.add("speech.status", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::speech_status, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"state", "idle"}, {"installed", false}, {"version", ""}, {"error", ""}, {"download", true}, {"available_version", "1"}};
     });
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
@@ -3407,7 +3407,7 @@ TEST(ShellGolden, SettingsPage) {
 
 TEST(ShellGolden, StatusPage) {
     Fixture f;
-    f.rpc.add("storage.usage", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::storage_usage, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"total", 50LL << 20}, {"max", 100LL << 20}, {"categories", {{"threads", 30LL << 20}, {"indexes", 20LL << 20}}}};
     });
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
@@ -3427,19 +3427,19 @@ TEST(ShellKnowledge, FileSourceWarningFollowsStatusAndRecovery) {
     Fixture f;
     std::atomic<bool> unavailable{true};
     std::atomic<int> status_calls{0};
-    f.rpc.add("knowledge.browse", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_browse, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"items", json::array()}, {"counts", {{"files", 0}, {"notes", 0}}}};
     });
-    f.rpc.add("knowledge.search", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_search, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"passages", json::array()}};
     });
-    f.rpc.add("knowledge.status", RpcExposure::ui, [&unavailable, &status_calls](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_status, RpcExposure::ui, [&unavailable, &status_calls](const json&) -> Result<json> {
         ++status_calls;
         return json{{"folders", json::array()}, {"documents", json::array()},
                     {"sources", {{{"kind", "files"}, {"error", unavailable ? "Folder unavailable" : ""}},
                                  {{"kind", "notes"}, {"error", "Unrelated problem"}}}}};
     });
-    f.rpc.add("knowledge.sharing", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_sharing, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"enabled", true}, {"permitted_groups", json::array()}, {"rules", json::array()}};
     });
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
@@ -3456,32 +3456,32 @@ TEST(ShellKnowledge, FileSourceWarningFollowsStatusAndRecovery) {
     ASSERT_TRUE(w.invoke("knowledge-search-go"));
     ASSERT_TRUE(w.until([&] { return w.exists("knowledge-no-results") && w.exists("knowledge-source-warning-files"); }));
     unavailable = false;
-    w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+    w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return status_calls >= 3 && !w.exists("knowledge-source-warning-files"); }));
     unavailable = true;
-    w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+    w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return w.exists("knowledge-source-warning-files"); }));
     ASSERT_TRUE(w.invoke("knowledge-search-clear"));
     ASSERT_TRUE(w.until([&] { return !w.exists("knowledge-source-warning-files"); }));
     unavailable = false;
     ASSERT_TRUE(w.invoke("knowledge-tab-files"));
-    w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+    w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return status_calls >= 5 && !w.exists("knowledge-source-warning-files"); }));
 }
 
 TEST(ShellKnowledge, PendingExtractionDoesNotPresentEmptyFactsAsFinal) {
     Fixture f;
     std::atomic<int> state{0};
-    f.rpc.add("knowledge.browse", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_browse, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"items", {{{"id", 11}, {"source", "files"}, {"title", "Pending.txt"}}}}, {"counts", {{"files", 1}}}};
     });
-    f.rpc.add("knowledge.status", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_status, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"folders", json::array()}, {"documents", json::array()}};
     });
-    f.rpc.add("knowledge.sharing", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_sharing, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"enabled", true}, {"permitted_groups", json::array()}, {"rules", json::array()}};
     });
-    f.rpc.add("knowledge.item", RpcExposure::ui, [&state](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_item, RpcExposure::ui, [&state](const json&) -> Result<json> {
         return json{{"id", 11}, {"source", "files"}, {"title", "Pending.txt"}, {"text", "A source."},
                     {"extraction_state", state == 0 ? "pending" : state == 1 ? "off" : state == 3 ? "delayed" : "not_pending"},
                     {"freshness", state == 4 ? "paused" : state == 5 ? "uncertain" : "current"},
@@ -3499,21 +3499,21 @@ TEST(ShellKnowledge, PendingExtractionDoesNotPresentEmptyFactsAsFinal) {
         return true;
     });
     state = 1;
-    w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+    w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return w.exists("knowledge-extraction-off") && !w.exists("knowledge-extraction-pending"); }));
     EXPECT_TRUE(w.exists("knowledge-no-facts"));
     state = 2;
-    w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+    w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return !w.exists("knowledge-extraction-off") && w.exists("knowledge-no-facts"); }));
     state = 3;
-    w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+    w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return w.exists("knowledge-extraction-delayed") && !w.exists("knowledge-no-facts"); }));
     EXPECT_NE(label_text(w, "knowledge-extraction-delayed").find(u"remains searchable"), std::u16string::npos);
     state = 4;
-    w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+    w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return w.exists("knowledge-file-indexing-paused"); }));
     state = 5;
-    w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+    w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return w.exists("knowledge-file-freshness-uncertain") && !w.exists("knowledge-file-indexing-paused"); }));
 }
 
@@ -3522,17 +3522,17 @@ TEST(ShellKnowledge, LateItemResponseCannotReplaceTheNewerSelection) {
     std::promise<void> release_first;
     const auto released = release_first.get_future().share();
     std::atomic<bool> first_started{false};
-    f.rpc.add("knowledge.browse", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_browse, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"items", {{{"id", 11}, {"source", "files"}, {"title", "First"}},
                                 {{"id", 12}, {"source", "files"}, {"title", "Second"}}}}, {"counts", {{"files", 2}}}};
     });
-    f.rpc.add("knowledge.status", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_status, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"folders", json::array()}, {"documents", json::array()}};
     });
-    f.rpc.add("knowledge.sharing", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_sharing, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"enabled", true}, {"permitted_groups", json::array()}, {"rules", json::array()}};
     });
-    f.rpc.add("knowledge.item", RpcExposure::ui, [&released, &first_started](const json& p) -> Result<json> {
+    f.rpc.add(methods::knowledge_item, RpcExposure::ui, [&released, &first_started](const json& p) -> Result<json> {
         const long long id = jint(p, "id");
         if (id == 11) {
             first_started = true;
@@ -3562,7 +3562,7 @@ TEST(ShellKnowledge, LateSourceListCannotReplaceTheNewerRefresh) {
     std::promise<void> release_first;
     const auto released = release_first.get_future().share();
     std::atomic<int> browses{0};
-    f.rpc.add("knowledge.browse", RpcExposure::ui, [&released, &browses](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_browse, RpcExposure::ui, [&released, &browses](const json&) -> Result<json> {
         if (browses++ == 0) {
             released.wait_for(5s);
             return json{{"items", json::array()}, {"counts", {{"files", 0}}}};
@@ -3570,16 +3570,16 @@ TEST(ShellKnowledge, LateSourceListCannotReplaceTheNewerRefresh) {
         return json{{"items", {{{"id", 12}, {"source", "files"}, {"title", "New source"}}}},
                     {"counts", {{"files", 1}}}};
     });
-    f.rpc.add("knowledge.status", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_status, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"folders", json::array()}, {"documents", json::array()}};
     });
-    f.rpc.add("knowledge.sharing", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_sharing, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"enabled", true}, {"permitted_groups", json::array()}, {"rules", json::array()}};
     });
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); }, false, true);
     w.run([&] { w.main().open("#/knowledge"); });
     ASSERT_TRUE(w.until([&] { return browses.load() >= 1; }));
-    w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+    w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return browses.load() >= 2 && w.exists("knowledge-row-12"); }));
     release_first.set_value();
     w.join_workers();
@@ -3597,13 +3597,13 @@ TEST(ShellKnowledge, PendingWithdrawalRemainsVisibleUntilConfirmed) {
     const auto released = release_first.get_future().share();
     std::atomic<int> calls{0};
     std::atomic<int> state{1};
-    f.rpc.add("knowledge.browse", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_browse, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"items", json::array()}, {"counts", {{"files", 0}}}};
     });
-    f.rpc.add("knowledge.status", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_status, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"folders", json::array()}, {"documents", json::array()}};
     });
-    f.rpc.add("knowledge.sharing", RpcExposure::ui, [&released, &calls, &state](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_sharing, RpcExposure::ui, [&released, &calls, &state](const json&) -> Result<json> {
         if (calls++ == 0) {
             released.wait_for(5s);
             return json{{"enabled", true}, {"items", json::array()}};
@@ -3614,20 +3614,20 @@ TEST(ShellKnowledge, PendingWithdrawalRemainsVisibleUntilConfirmed) {
     ShellThread w(f.rpc, 1300, [&f] { return f.now(); }, false, true);
     w.run([&] { w.main().open("#/knowledge"); });
     ASSERT_TRUE(w.until([&] { return calls.load() >= 1; }));
-    w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+    w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return calls.load() >= 2 && w.exists("knowledge-pending-withdrawal"); }));
     release_first.set_value();
     w.join_workers();
     w.settle();
     EXPECT_TRUE(w.exists("knowledge-pending-withdrawal"));
     state = 2;
-    w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+    w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return calls.load() >= 3; }));
     w.join_workers();
     w.settle();
     EXPECT_TRUE(w.exists("knowledge-pending-withdrawal"));
     state = 0;
-    w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+    w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return calls.load() >= 4 && !w.exists("knowledge-pending-withdrawal"); }));
 }
 
@@ -3637,16 +3637,16 @@ TEST(ShellKnowledge, LeavingPendingSearchIgnoresItsResultsAndErrors) {
         std::promise<void> release_search;
         const auto released = release_search.get_future().share();
         std::atomic<bool> search_started{false};
-        f.rpc.add("knowledge.browse", RpcExposure::ui, [](const json&) -> Result<json> {
+        f.rpc.add(methods::knowledge_browse, RpcExposure::ui, [](const json&) -> Result<json> {
             return json{{"items", json::array()}, {"counts", {{"files", 0}, {"notes", 0}}}};
         });
-        f.rpc.add("knowledge.status", RpcExposure::ui, [](const json&) -> Result<json> {
+        f.rpc.add(methods::knowledge_status, RpcExposure::ui, [](const json&) -> Result<json> {
             return json{{"folders", json::array()}, {"documents", json::array()}};
         });
-        f.rpc.add("knowledge.sharing", RpcExposure::ui, [](const json&) -> Result<json> {
+        f.rpc.add(methods::knowledge_sharing, RpcExposure::ui, [](const json&) -> Result<json> {
             return json{{"enabled", true}, {"permitted_groups", json::array()}, {"rules", json::array()}};
         });
-        f.rpc.add("knowledge.search", RpcExposure::ui, [&released, &search_started, fail](const json&) -> Result<json> {
+        f.rpc.add(methods::knowledge_search, RpcExposure::ui, [&released, &search_started, fail](const json&) -> Result<json> {
             search_started = true;
             released.wait_for(5s);
             if (fail) return make_error("unavailable", "The abandoned search failed");
@@ -3682,16 +3682,16 @@ TEST(ShellGolden, KnowledgeView) {
          {"sharing", {{"state", "shared"}, {"groups", {"engineering"}}}}},
         {{"id", 12}, {"source", "files"}, {"title", "Supplier quality report Q3.pdf"}, {"date", "2026-10-21T09:00:00Z"}, {"size", 1'830'000}, {"pending", true}, {"shared", false}},
         {{"id", 13}, {"source", "files"}, {"title", "Canteen menu.txt"}, {"date", "2026-10-02T09:00:00Z"}, {"size", 412}, {"pending", false}, {"shared", false}}});
-    f.rpc.add("knowledge.browse", RpcExposure::ui, [items](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_browse, RpcExposure::ui, [items](const json&) -> Result<json> {
         return json{{"items", items}, {"counts", {{"files", 3}, {"notes", 2}, {"threads", 41}, {"mail", 0}, {"calendar", 0}, {"meetings", 1}}}};
     });
-    f.rpc.add("knowledge.status", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_status, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"folders", json::array()}, {"documents", json::array()}};
     });
-    f.rpc.add("knowledge.sharing", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_sharing, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"enabled", true}, {"permitted_groups", {"engineering"}}, {"rules", json::array()}};
     });
-    f.rpc.add("knowledge.item", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_item, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"id", 11}, {"source", "files"}, {"title", "Falcon kickoff.docx"}, {"date", "2026-10-28T09:00:00Z"}, {"size", 48'213},
                     {"shareable", true}, {"sharing", {{"state", "shared"}, {"groups", {"engineering"}}}}, {"ext_id", "falcon"},
                     {"text", "Project Falcon kicks off in March. Jana Novakova leads the project; the first milestone is the supplier "
@@ -3800,7 +3800,7 @@ TEST(ShellImages, AGeneratedImageShowsWithoutItsToolCardAndOpensAndSaves) {
     const std::string saved((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     EXPECT_EQ(saved, png_bytes(300, 200));
     // One host read per image, however often the feed rebuilds.
-    EXPECT_EQ(w.calls("threads.attachment"), 1);
+    EXPECT_EQ(w.calls(methods::threads_attachment), 1);
 }
 
 TEST(ShellImages, TheHostGivesAnImageOnlyToItsOwnThread) {
@@ -3843,14 +3843,14 @@ TEST(ShellKnowledge, SearchResultsShowAsOpenableCitations) {
         in.env.add_tool(std::move(t));
     });
     earlier = f.in.env.thread();
-    f.rpc.add("surfaces.capabilities", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
-    f.rpc.add("surfaces.open", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::surfaces_capabilities, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
+    f.rpc.add(methods::surfaces_open, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"revision", "test-revision"}, {"state", nullptr}};
     });
     std::mutex mx;
     std::vector<std::string> opened;
     // The window opens every cited source through sources.open; the host routes a file to knowledge.open.
-    f.rpc.add("sources.open", RpcExposure::ui, [&](const json& p) -> Result<json> {
+    f.rpc.add(methods::sources_open, RpcExposure::ui, [&](const json& p) -> Result<json> {
         const std::lock_guard lock(mx);
         opened.push_back(jstr(p, "ref"));
         return json::object();
@@ -4095,8 +4095,8 @@ TEST(ShellFootprint, GeneratedSurfaceInTwoHundredMessageThread) {
     ASSERT_EQ(cores, 4u);
 
     Fixture f;
-    f.rpc.add("surfaces.capabilities", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
-    f.rpc.add("surfaces.open", RpcExposure::ui, [&f](const json& params) -> Result<json> {
+    f.rpc.add(methods::surfaces_capabilities, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
+    f.rpc.add(methods::surfaces_open, RpcExposure::ui, [&f](const json& params) -> Result<json> {
         GeneratedSurfaceStateStore states(*f.in.env.db);
         auto binding = states.bind_assistant(jstr(params, "thread_id"), jstr(params, "run_id"),
                                               jint(params, "event_seq"), static_cast<int>(jint(params, "block_index")));
@@ -4108,7 +4108,7 @@ TEST(ShellFootprint, GeneratedSurfaceInTwoHundredMessageThread) {
         if (!accepted) return accepted.error();
         return json{{"revision", binding->revision}, {"state", saved->has_value() ? **saved : json(nullptr)}, {"accepted", *accepted}};
     });
-    f.rpc.add("surfaces.save", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
+    f.rpc.add(methods::surfaces_save, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"ok", true}}; });
     const auto thread = f.in.env.thread();
     for (int i = 0; i < 100; ++i) f.in.run_to_end(thread, "Question " + std::to_string(i), rich_answer(i));
     json rows = json::array(), points = json::array(), components = json::array();
@@ -4205,7 +4205,7 @@ struct AutomationsWiring {
         se.zone = [](const std::string& id) { return scheduler::icu_zone(id); };
         se.local_zone = [] { return std::string("Europe/Prague"); };
         se.changed = [this] {
-            if (ShellThread* w = window) w->post([w] { w->main().emit("automations.changed", json::object()); });
+            if (ShellThread* w = window) w->post([w] { w->main().emit(contract::events::automations_changed, json::object()); });
         };
         sched = std::make_unique<scheduler::Scheduler>(std::move(se));
         AutomationsRpcEnv re;
@@ -4412,7 +4412,7 @@ TEST(ShellMail, ConnectSyncExclusionsAndDisconnect) {
     e.policy = policy_from(&policy);
     e.dev_build = true;
     e.changed = [&window] {
-        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("mail.changed", json::object()); });
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit(contract::events::mail_changed, json::object()); });
     };
     mail::MailService svc(std::move(e));
     svc.start();
@@ -4513,7 +4513,7 @@ TEST(ShellKnowledge, SourcesFoldersExclusionsForgetMergeAndSplit) {
     e.read_permitted = [](const std::string&) { return true; };
     e.user = [] { return std::pair<std::string, std::string>{"Jan Novák", "jan.novak@acme-test.example"}; };
     e.changed = [&window] {
-        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("knowledge.changed", json::object()); });
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit(contract::events::knowledge_changed, json::object()); });
     };
     knowledge::KnowledgeService svc(std::move(e), std::make_unique<knowledge::KgStore>(std::move(*db)));
     auto& store = svc.store();
@@ -4680,7 +4680,7 @@ TEST(ShellKnowledge, KnowledgeViewImportNotesSearchCurateAndShare) {
     e.read_permitted = [](const std::string&) { return true; };
     e.user = [] { return std::pair<std::string, std::string>{"Jan Novák", "jan.novak@acme-test.example"}; };
     e.changed = [&window] {
-        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("knowledge.changed", json::object()); });
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit(contract::events::knowledge_changed, json::object()); });
     };
     e.team = [&](const std::string& method, const std::string& path, const json& body) -> Result<json> {
         const std::lock_guard l(team_mx);
@@ -4924,7 +4924,7 @@ TEST(ShellKnowledge, KnowledgeViewImportNotesSearchCurateAndShare) {
 
         // Policy permits no Group: no share action, and the view says why.
         w.run([&] { policy["knowledge.sharing.groups"] = json::array(); });
-        w.post([&w] { w.main().emit("knowledge.changed", json::object()); });
+        w.post([&w] { w.main().emit(contract::events::knowledge_changed, json::object()); });
         ASSERT_TRUE(w.until([&] { return w.exists("knowledge-sharing-off"); }));
         EXPECT_FALSE(w.exists("knowledge-share"));
         EXPECT_FALSE(w.exists("knowledge-folder-share-" + store.folders()[0]));
@@ -4971,15 +4971,15 @@ TEST(ShellMeetings, SectionShowsCaptureMeetingsTranscriptAndSeries) {
     std::atomic<ShellThread*> window{nullptr};
     Fixture f;
     const auto changed = [&window] {
-        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("meetings.changed", json::object()); });
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit(contract::events::meetings_changed, json::object()); });
     };
-    f.rpc.add("meetings.status", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::meetings_status, RpcExposure::ui, [&](const json&) -> Result<json> {
         const std::lock_guard l(mx);
         return status;
     });
-    for (const char* m : {"meetings.stop", "meetings.capture", "meetings.transcribe_now", "meetings.rename_speaker", "meetings.remove_series", "meetings.forget"}) {
-        const std::string method = m;
-        f.rpc.add(method, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
+    for (const contract::Method m : {methods::meetings_stop, methods::meetings_capture, methods::meetings_transcribe_now, methods::meetings_rename_speaker, methods::meetings_remove_series, methods::meetings_forget}) {
+        const std::string method = m.string();
+        f.rpc.add(m, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
             const std::lock_guard l(mx);
             calls.emplace_back(method, p);
             if (method == "meetings.stop") status["capture"] = nullptr;
@@ -5081,15 +5081,15 @@ TEST(ShellMeetings, EchoReviewTermsAndCaptureTrouble) {
     std::atomic<ShellThread*> window{nullptr};
     Fixture f;
     const auto changed = [&window] {
-        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("meetings.changed", json::object()); });
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit(contract::events::meetings_changed, json::object()); });
     };
-    f.rpc.add("meetings.status", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::meetings_status, RpcExposure::ui, [&](const json&) -> Result<json> {
         const std::lock_guard l(mx);
         return status;
     });
-    for (const char* m : {"meetings.restore_echo", "meetings.add_term", "meetings.remove_term"}) {
-        const std::string method = m;
-        f.rpc.add(method, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
+    for (const contract::Method m : {methods::meetings_restore_echo, methods::meetings_add_term, methods::meetings_remove_term}) {
+        const std::string method = m.string();
+        f.rpc.add(m, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
             const std::lock_guard l(mx);
             calls.emplace_back(method, p);
             if (method == "meetings.restore_echo") {
@@ -5161,13 +5161,13 @@ TEST(ShellApps, ListOpensWithConfirmationStopsRevealsChangesAndDeletes) {
     std::vector<std::pair<std::string, json>> calls;
     Fixture f;
     const auto listing = [&] { return json{{"apps", apps}, {"unavailable", nullptr}, {"mcp", "read"}}; };
-    f.rpc.add("apps.list", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::apps_list, RpcExposure::ui, [&](const json&) -> Result<json> {
         const std::lock_guard l(mx);
         return listing();
     });
-    for (const char* m : {"apps.open", "apps.confirm", "apps.stop", "apps.reveal", "apps.delete"}) {
-        const std::string method = m;
-        f.rpc.add(method, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
+    for (const contract::Method m : {methods::apps_open, methods::apps_confirm, methods::apps_stop, methods::apps_reveal, methods::apps_delete}) {
+        const std::string method = m.string();
+        f.rpc.add(m, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
             const std::lock_guard l(mx);
             calls.emplace_back(method, p);
             const std::string id = jstr(p, "id");
@@ -5276,7 +5276,7 @@ TEST(ShellAgenda, ViewGroupsItemsAndOffersNamedActions) {
     json items = json::array({item("a1", "Send the Q4 slides", "2026-11-17T21:59:00Z", false, true),
                               item("a2", "Review the budget", "2026-11-26T13:00:00Z", true, false),
                               item("a3", "Sign the travel form", "2026-11-16T22:59:00Z", false, false)});
-    f.rpc.add("app.status", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::app_status, RpcExposure::ui, [&](const json&) -> Result<json> {
         const std::lock_guard l(mx);
         return json{{"version", {{"version", "0.1.0"}}},
                     {"auth", {{"state", "signed_in"}}},
@@ -5290,17 +5290,17 @@ TEST(ShellAgenda, ViewGroupsItemsAndOffersNamedActions) {
                     {"auto_prepare", false}, {"auto_prepare_allowed", false}, {"remind_day_before", true}, {"remind_hour_before", true},
                     {"pending", 2}, {"dropped_total", 5}, {"last_error", ""}};
     };
-    f.rpc.add("agenda.list", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::agenda_list, RpcExposure::ui, [&](const json&) -> Result<json> {
         const std::lock_guard l(mx);
         return json{{"items", items}, {"now", now}, {"tz_offset_min", 60}, {"status", status()}};
     });
-    f.rpc.add("agenda.status", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::agenda_status, RpcExposure::ui, [&](const json&) -> Result<json> {
         const std::lock_guard l(mx);
         return status();
     });
-    for (const char* m : {"agenda.done", "agenda.dismiss", "agenda.prepare", "agenda.set"}) {
-        const std::string method = m;
-        f.rpc.add(method, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
+    for (const contract::Method m : {methods::agenda_done, methods::agenda_dismiss, methods::agenda_prepare, methods::agenda_set}) {
+        const std::string method = m.string();
+        f.rpc.add(m, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
             const std::lock_guard l(mx);
             calls.emplace_back(method, p);
             if (method == "agenda.set") {
@@ -5381,12 +5381,12 @@ TEST(ShellKnowledge, LowImportanceListRestoresAndForgetsFacts) {
     Fixture f;
     const json fact = {{"fact_id", 7}, {"subject", "Jana"}, {"predicate", "likes"}, {"object", "pizza"}, {"state", "current"},
                        {"categories", json::array()}};
-    f.rpc.add("knowledge.categories", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::knowledge_categories, RpcExposure::ui, [&](const json&) -> Result<json> {
         return json{{"categories", json::array({{{"id", 0}, {"name", ""}}})}};
     });
-    for (const char* m : {"knowledge.facts", "knowledge.fact", "knowledge.fact.importance", "knowledge.fact.delete"}) {
-        const std::string method = m;
-        f.rpc.add(method, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
+    for (const contract::Method m : {methods::knowledge_facts, methods::knowledge_fact, methods::knowledge_fact_importance, methods::knowledge_fact_delete}) {
+        const std::string method = m.string();
+        f.rpc.add(m, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
             const std::lock_guard l(mx);
             calls.emplace_back(method, p);
             if (method == "knowledge.facts") return json{{"facts", jstr(p, "importance") == "low" ? json::array({fact}) : json::array()}};
@@ -5507,7 +5507,7 @@ TEST(ShellKnowledge, SaveMailAndChatAsNote) {
     };
     e.user = [] { return std::pair<std::string, std::string>{"Jan Novák", "jan@acme-test.example"}; };
     e.changed = [&window] {
-        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("knowledge.changed", json::object()); });
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit(contract::events::knowledge_changed, json::object()); });
     };
     knowledge::KnowledgeService svc(std::move(e), std::make_unique<knowledge::KgStore>(std::move(*db)));
     auto& store = svc.store();
@@ -5517,10 +5517,10 @@ TEST(ShellKnowledge, SaveMailAndChatAsNote) {
     const std::string mail_row = std::to_string(store.item("mail", "m1")->id);
     Fixture f;
     register_knowledge_rpc(f.rpc, [&svc] { return &svc; }, nullptr);
-    f.rpc.add("messaging.chats", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::messaging_chats, RpcExposure::ui, [&](const json&) -> Result<json> {
         return json{{"enabled", true}, {"connected", true}, {"me", "jan"}, {"busy", false}, {"unread", 0}, {"chats", {team}}};
     });
-    f.rpc.add("messaging.messages", RpcExposure::ui, [&](const json&) -> Result<json> { return json{{"chat", team}, {"messages", chat_messages}}; });
+    f.rpc.add(methods::messaging_messages, RpcExposure::ui, [&](const json&) -> Result<json> { return json{{"chat", team}, {"messages", chat_messages}}; });
     {
         ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
         f.attach(w);
@@ -5566,7 +5566,7 @@ TEST(ShellKnowledge, SaveMailAndChatAsNote) {
         // note's editor. The list reloads on knowledge.changed, so the row is opened again until it is the indexed one.
         const auto open_indexed_note = [&](const std::string& row) {
             for (int attempt = 0; attempt < 10; ++attempt) {
-                w.run([&] { w.main().emit("knowledge.changed", json::object()); });
+                w.run([&] { w.main().emit(contract::events::knowledge_changed, json::object()); });
                 if (!w.until([&] { return w.exists(row); })) return false;
                 if (w.invoke(row) && w.until([&] { return w.exists("knowledge-item-origin"); }, 1000)) return true;
             }
@@ -5677,8 +5677,8 @@ TEST(ShellChats, EntriesConversationNewChatLeaveAndOff) {
     std::vector<std::pair<std::string, json>> calls;
     Fixture f;
     std::atomic<int> opened_surfaces{0};
-    f.rpc.add("surfaces.capabilities", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
-    f.rpc.add("surfaces.open", RpcExposure::ui, [&](const json&) -> Result<json> { ++opened_surfaces; return json::object(); });
+    f.rpc.add(methods::surfaces_capabilities, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"enabled", true}}; });
+    f.rpc.add(methods::surfaces_open, RpcExposure::ui, [&](const json&) -> Result<json> { ++opened_surfaces; return json::object(); });
     // The messaging service is not in this fixture: Chat entries come from the test's cache below, listed while
     // messaging is on.
     f.in.svc->store().set_chats_listed([&] {
@@ -5708,7 +5708,7 @@ TEST(ShellChats, EntriesConversationNewChatLeaveAndOff) {
         }
         f.in.svc->chat_changed(chat);
     };
-    f.rpc.add("app.status", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::app_status, RpcExposure::ui, [&](const json&) -> Result<json> {
         const std::lock_guard l(mx);
         return json{{"version", {{"version", "0.1.0"}}},
                     {"auth", {{"state", "signed_in"}}},
@@ -5727,10 +5727,10 @@ TEST(ShellChats, EntriesConversationNewChatLeaveAndOff) {
         return json();
     };
     std::string changed_chat;  // the Chat whose entry changed in the last call
-    for (const char* name : {"messaging.chats", "messaging.messages", "messaging.send", "messaging.directory", "messaging.create",
-                             "messaging.leave", "messaging.busy", "messaging.add_members"}) {
-        const std::string method = name;
-        f.rpc.add(method, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
+    for (const contract::Method name : {methods::messaging_chats, methods::messaging_messages, methods::messaging_send, methods::messaging_directory, methods::messaging_create,
+                             methods::messaging_leave, methods::messaging_busy, methods::messaging_add_members}) {
+        const std::string method = name.string();
+        f.rpc.add(name, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
             json out;
             {
                 const std::lock_guard l(mx);
@@ -5990,7 +5990,7 @@ TEST(ShellChats, EntriesConversationNewChatLeaveAndOff) {
         enabled = false;
     }
     publish("");
-    w.post([&w] { w.main().emit("messaging.changed", json{{"unread", 0}}); });
+    w.post([&w] { w.main().emit(contract::events::messaging_changed, json{{"unread", 0}}); });
     ASSERT_TRUE(w.until([&] { return row_names().empty(); }));
     w.run([&] { w.main().open("#/chats/d1"); });
     ASSERT_TRUE(w.until([&] { return w.exists("chats-off"); }));
@@ -6277,10 +6277,10 @@ TEST(ShellDictation, DictateInsertsAtTheCaretEscapeDiscardsAndAvailability) {
                     {"agent", {{"available", true}}},
                     {"dictation", dictation}};
     };
-    f.rpc.add("app.status", RpcExposure::ui, [&](const json&) -> Result<json> { return app_status(); });
-    for (const char* name : {"dictation.start", "dictation.stop", "dictation.cancel"}) {
-        const std::string method = name;
-        f.rpc.add(method, RpcExposure::ui, [&, method](const json&) -> Result<json> {
+    f.rpc.add(methods::app_status, RpcExposure::ui, [&](const json&) -> Result<json> { return app_status(); });
+    for (const contract::Method name : {methods::dictation_start, methods::dictation_stop, methods::dictation_cancel}) {
+        const std::string method = name.string();
+        f.rpc.add(name, RpcExposure::ui, [&, method](const json&) -> Result<json> {
             const std::lock_guard l(mx);
             calls.push_back(method);
             if (method == "dictation.start") return json{{"started_at", 1}};
@@ -6290,11 +6290,11 @@ TEST(ShellDictation, DictateInsertsAtTheCaretEscapeDiscardsAndAvailability) {
     }
     // Speech setup (client/speech-models): the host's package state, and the calls of Download.
     json speech = {{"state", "idle"}, {"installed", false}, {"version", ""}, {"error", ""}, {"download", true}, {"available_version", "1"}};
-    f.rpc.add("speech.status", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::speech_status, RpcExposure::ui, [&](const json&) -> Result<json> {
         const std::lock_guard l(mx);
         return speech;
     });
-    f.rpc.add("speech.install", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::speech_install, RpcExposure::ui, [&](const json&) -> Result<json> {
         const std::lock_guard l(mx);
         calls.push_back("speech.install");
         speech["state"] = "downloading";
@@ -6364,7 +6364,7 @@ TEST(ShellDictation, DictateInsertsAtTheCaretEscapeDiscardsAndAvailability) {
         const std::lock_guard l(mx);
         dictation = {{"enabled", true}, {"available", false}, {"reason", "no_microphone"}};
     }
-    w.post([&] { w.main().emit("status", app_status()); });
+    w.post([&] { w.main().emit(contract::events::status, app_status()); });
     bool on = true;
     ASSERT_TRUE(w.until([&] {
         w.with("composer-dictate", [&](ui::Node& n) {
@@ -6381,7 +6381,7 @@ TEST(ShellDictation, DictateInsertsAtTheCaretEscapeDiscardsAndAvailability) {
         const std::lock_guard l(mx);
         dictation = {{"enabled", true}, {"available", false}, {"reason", "models_missing"}};
     }
-    w.post([&] { w.main().emit("status", app_status()); });
+    w.post([&] { w.main().emit(contract::events::status, app_status()); });
     // Polled from this thread: a UI Automation read waits for the window thread, so it cannot run on it.
     const auto name_becomes = [&](const wchar_t* id, const std::wstring& want) {
         for (int i = 0; i < 250; ++i) {
@@ -6400,13 +6400,13 @@ TEST(ShellDictation, DictateInsertsAtTheCaretEscapeDiscardsAndAvailability) {
     ASSERT_TRUE(w.invoke("settings-speech-download"));
     ASSERT_TRUE(w.until([&] { return w.exists("settings-speech-cancel") && called("speech.install") == 1; }));
     EXPECT_FALSE(w.exists("settings-speech-download"));
-    w.post([&] { w.main().emit("speech.changed", json{{"state", "downloading"}, {"bytes", 64ll << 20}}); });
+    w.post([&] { w.main().emit(contract::events::speech_changed, json{{"state", "downloading"}, {"bytes", 64ll << 20}}); });
     ASSERT_TRUE(name_becomes(L"settings-speech-state", L"Downloading… 64 MB so far."));
     {
         const std::lock_guard l(mx);
         speech = {{"state", "ready"}, {"installed", true}, {"version", "1"}, {"error", ""}, {"download", true}, {"available_version", "1"}};
     }
-    w.post([&] { w.main().emit("speech.changed", json{{"state", "ready"}, {"version", "1"}, {"error", ""}}); });
+    w.post([&] { w.main().emit(contract::events::speech_changed, json{{"state", "ready"}, {"version", "1"}, {"error", ""}}); });
     ASSERT_TRUE(w.until([&] { return w.exists("settings-speech-remove"); }));
     EXPECT_EQ(uia.by_id(w.hwnd())[L"settings-speech-state"].name, L"Ready (version 1).");
     EXPECT_FALSE(w.exists("settings-speech-download")) << "the installed version is the published one";
@@ -6419,7 +6419,7 @@ TEST(ShellDictation, DictateInsertsAtTheCaretEscapeDiscardsAndAvailability) {
         const std::lock_guard l(mx);
         dictation = {{"enabled", false}, {"available", false}, {"reason", ""}};
     }
-    w.post([&] { w.main().emit("status", app_status()); });
+    w.post([&] { w.main().emit(contract::events::status, app_status()); });
     bool shown = true;
     ASSERT_TRUE(w.until([&] {
         w.with("composer-dictate-row", [&](ui::Node& n) {
@@ -6451,8 +6451,8 @@ TEST(ShellMeetings, RecordMeetingFromANewThread) {
                     {"dictation", {{"enabled", true}, {"available", true}, {"reason", ""}}},
                     {"meetings", meetings}};
     };
-    f.rpc.add("app.status", RpcExposure::ui, [&](const json&) -> Result<json> { return app_status(); });
-    f.rpc.add("meetings.sources", RpcExposure::ui, [&](const json& p) -> Result<json> {
+    f.rpc.add(methods::app_status, RpcExposure::ui, [&](const json&) -> Result<json> { return app_status(); });
+    f.rpc.add(methods::meetings_sources, RpcExposure::ui, [&](const json& p) -> Result<json> {
         const std::lock_guard l(mx);
         calls.emplace_back("meetings.sources", p);
         return json{{"sources", {{{"source", "app:4242"}, {"name", "msedge.exe"}}, {{"source", "app:77"}, {"name", "spotify.exe"}},
@@ -6460,12 +6460,12 @@ TEST(ShellMeetings, RecordMeetingFromANewThread) {
                     {"default", fallback},
                     {"language", "auto"}};
     });
-    f.rpc.add("meetings.set_language", RpcExposure::ui, [&](const json& p) -> Result<json> {
+    f.rpc.add(methods::meetings_set_language, RpcExposure::ui, [&](const json& p) -> Result<json> {
         const std::lock_guard l(mx);
         calls.emplace_back("meetings.set_language", p);
         return json::object();
     });
-    f.rpc.add("meetings.capture", RpcExposure::ui, [&](const json& p) -> Result<json> {
+    f.rpc.add(methods::meetings_capture, RpcExposure::ui, [&](const json& p) -> Result<json> {
         const std::lock_guard l(mx);
         calls.emplace_back("meetings.capture", p);
         return json{{"meeting_id", "mtg_1"}, {"thread_id", t}};
@@ -6536,7 +6536,7 @@ TEST(ShellMeetings, RecordMeetingFromANewThread) {
         const std::lock_guard l(mx);
         meetings = {{"manual", true}, {"capturing", true}};
     }
-    w.post([&] { w.main().emit("status", app_status()); });
+    w.post([&] { w.main().emit(contract::events::status, app_status()); });
     bool on = true;
     std::u16string help;
     ASSERT_TRUE(w.until([&] {
@@ -6554,7 +6554,7 @@ TEST(ShellMeetings, RecordMeetingFromANewThread) {
         const std::lock_guard l(mx);
         meetings = {{"manual", false}, {"capturing", false}};
     }
-    w.post([&] { w.main().emit("status", app_status()); });
+    w.post([&] { w.main().emit(contract::events::status, app_status()); });
     ASSERT_TRUE(w.until([&] { return !w.exists("composer-record-meeting") && w.exists("composer-input"); }));
 }
 
@@ -6567,7 +6567,7 @@ TEST(ShellThreadHeader, MeetingFactsOnceAndNoSettingsLink) {
     const auto r = f.in.env.thread();
     ASSERT_TRUE(f.in.svc->store().set_origin(r, "system", {{"daily_report", true}, {"title", "Daily report"}}));
     const long long start = *parse_iso8601_ms("2026-11-27T13:00:00Z");
-    f.rpc.add("meetings.progress", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::meetings_progress, RpcExposure::ui, [&](const json&) -> Result<json> {
         return json{{"id", "mtg_1"}, {"stage", "done"}, {"reason", ""}, {"error", ""}, {"can_transcribe_now", false},
                     {"can_transcribe_again", true}, {"started_at", start}, {"ended_at", start + 80 * 60'000},
                     {"attendees", {"Alice", "Bob", "Carol", "Dan", "Eve"}}, {"event_id", "ev_1"}};
@@ -6603,14 +6603,14 @@ TEST(ShellMeetings, ProgressLineInTheMeetingThread) {
     Fixture f;
     const auto t = f.in.env.thread();
     ASSERT_TRUE(f.in.svc->store().set_origin(t, "meeting", {{"meeting_id", "mtg_1"}, {"title", "Supplier sync"}, {"link", "#/settings"}}));
-    f.rpc.add("meetings.progress", RpcExposure::ui, [&](const json& p) -> Result<json> {
+    f.rpc.add(methods::meetings_progress, RpcExposure::ui, [&](const json& p) -> Result<json> {
         const std::lock_guard l(mx);
         calls.emplace_back("meetings.progress", p);
         return progress;
     });
-    for (const char* name : {"meetings.transcribe_now", "meetings.transcribe_again"}) {
-        const std::string method = name;
-        f.rpc.add(method, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
+    for (const contract::Method name : {methods::meetings_transcribe_now, methods::meetings_transcribe_again}) {
+        const std::string method = name.string();
+        f.rpc.add(name, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
             const std::lock_guard l(mx);
             calls.emplace_back(method, p);
             return json::object();
@@ -6646,17 +6646,17 @@ TEST(ShellMeetings, ProgressLineInTheMeetingThread) {
     // Meeting Just Ended: the share and the time left.
     set({{"id", "mtg_1"}, {"stage", "transcribing"}, {"reason", ""}, {"done", 0.42}, {"left_ms", 150'000}, {"error", ""},
          {"can_transcribe_now", false}, {"can_transcribe_again", false}});
-    w.post([&] { w.main().emit("meetings.changed", json::object()); });
+    w.post([&] { w.main().emit(contract::events::meetings_changed, json::object()); });
     ASSERT_TRUE(text_becomes(L"Transcribing on this computer · 42% · about 3 min left"));
     // Before a speed is measured: the share only.
     set({{"id", "mtg_1"}, {"stage", "transcribing"}, {"reason", ""}, {"done", 0.1}, {"error", ""},
          {"can_transcribe_now", false}, {"can_transcribe_again", false}});
-    w.post([&] { w.main().emit("meetings.changed", json::object()); });
+    w.post([&] { w.main().emit(contract::events::meetings_changed, json::object()); });
     ASSERT_TRUE(text_becomes(L"Transcribing on this computer · 10%"));
     // Waiting On Battery Saver, with Transcribe now.
     set({{"id", "mtg_1"}, {"stage", "waiting"}, {"reason", "deferred"}, {"error", ""}, {"can_transcribe_now", true},
          {"can_transcribe_again", false}});
-    w.post([&] { w.main().emit("meetings.changed", json::object()); });
+    w.post([&] { w.main().emit(contract::events::meetings_changed, json::object()); });
     ASSERT_TRUE(text_becomes(L"Transcription waits until background work may run, for example when battery saver is off."));
     ASSERT_TRUE(w.until([&] { return w.exists("thread-meeting-transcribe-now"); }));
     ASSERT_TRUE(w.invoke("thread-meeting-transcribe-now"));
@@ -6665,19 +6665,19 @@ TEST(ShellMeetings, ProgressLineInTheMeetingThread) {
     // Summary Being Written.
     set({{"id", "mtg_1"}, {"stage", "summarizing"}, {"reason", ""}, {"error", ""}, {"can_transcribe_now", false},
          {"can_transcribe_again", false}});
-    w.post([&] { w.main().emit("meetings.changed", json::object()); });
+    w.post([&] { w.main().emit(contract::events::meetings_changed, json::object()); });
     ASSERT_TRUE(text_becomes(L"Transcript ready. Writing the summary…"));
     // Transcription Failed: the reason.
     set({{"id", "mtg_1"}, {"stage", "failed"}, {"reason", "failed"}, {"error", "The speech-to-text models are not installed."},
          {"can_transcribe_now", true}, {"can_transcribe_again", false}});
-    w.post([&] { w.main().emit("meetings.changed", json::object()); });
+    w.post([&] { w.main().emit(contract::events::meetings_changed, json::object()); });
     ASSERT_TRUE(text_becomes(L"Transcription did not finish: The speech-to-text models are not installed."));
     std::vector<std::string> problems;
     w.run([&] { problems = ui::a11y_problems(w.main().window()->tree()); });
     EXPECT_TRUE(problems.empty()) << problems.front();
     // Done with the audio kept: Transcribe again in a chosen language.
     set({{"id", "mtg_1"}, {"stage", "done"}, {"reason", ""}, {"error", ""}, {"can_transcribe_now", false}, {"can_transcribe_again", true}});
-    w.post([&] { w.main().emit("meetings.changed", json::object()); });
+    w.post([&] { w.main().emit(contract::events::meetings_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return w.exists("thread-meeting-transcribe-again"); }));
     ASSERT_TRUE(w.invoke("thread-meeting-transcribe-again"));
     ASSERT_TRUE(w.until([&] { return w.exists("transcribe-again-cs"); }));
@@ -6686,7 +6686,7 @@ TEST(ShellMeetings, ProgressLineInTheMeetingThread) {
     EXPECT_EQ(jstr(called("meetings.transcribe_again"), "language"), "cs");
     // Audio No Longer Kept, and done: no line.
     set({{"id", "mtg_1"}, {"stage", "done"}, {"reason", ""}, {"error", ""}, {"can_transcribe_now", false}, {"can_transcribe_again", false}});
-    w.post([&] { w.main().emit("meetings.changed", json::object()); });
+    w.post([&] { w.main().emit(contract::events::meetings_changed, json::object()); });
     ASSERT_TRUE(w.until([&] { return !w.exists("thread-meeting-progress-text") && !w.exists("thread-meeting-transcribe-again"); }));
 }
 
@@ -6710,12 +6710,12 @@ TEST(ShellDictation, SpeechBlockVerifiesRepairsAndTestsTheMicrophoneOnlyWhenAske
                     {"agent", {{"available", true}}},
                     {"dictation", dictation}};
     };
-    f.rpc.add("app.status", RpcExposure::ui, [&](const json&) -> Result<json> { return app_status(); });
+    f.rpc.add(methods::app_status, RpcExposure::ui, [&](const json&) -> Result<json> { return app_status(); });
     json speech = {{"state", "ready"}, {"installed", true}, {"version", "1"}, {"error", ""}, {"download", true},
                    {"available_version", "1"}, {"disk_bytes", 1280ll << 20}};
-    for (const char* name : {"dictation.start", "dictation.stop", "dictation.cancel", "speech.verify", "speech.repair"}) {
-        const std::string method = name;
-        f.rpc.add(method, RpcExposure::ui, [&, method](const json&) -> Result<json> {
+    for (const contract::Method name : {methods::dictation_start, methods::dictation_stop, methods::dictation_cancel, methods::speech_verify, methods::speech_repair}) {
+        const std::string method = name.string();
+        f.rpc.add(name, RpcExposure::ui, [&, method](const json&) -> Result<json> {
             const std::lock_guard l(mx);
             calls.push_back(method);
             if (method == "dictation.start") return json{{"started_at", 1}};
@@ -6724,7 +6724,7 @@ TEST(ShellDictation, SpeechBlockVerifiesRepairsAndTestsTheMicrophoneOnlyWhenAske
             return json::object();
         });
     }
-    f.rpc.add("speech.status", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::speech_status, RpcExposure::ui, [&](const json&) -> Result<json> {
         const std::lock_guard l(mx);
         return speech;
     });
@@ -6761,7 +6761,7 @@ TEST(ShellDictation, SpeechBlockVerifiesRepairsAndTestsTheMicrophoneOnlyWhenAske
             const std::lock_guard l(mx);
             speech["state"] = "ready";
         }
-        w.post([&] { w.main().emit("speech.changed", json{{"state", "ready"}, {"version", "1"}, {"error", ""}}); });
+        w.post([&] { w.main().emit(contract::events::speech_changed, json{{"state", "ready"}, {"version", "1"}, {"error", ""}}); });
         ASSERT_TRUE(w.until([&] { return w.exists("settings-speech-test"); })) << action;
     }
     EXPECT_EQ(called("dictation.start"), 0u) << "Install, Verify and Repair never record";
@@ -6801,7 +6801,7 @@ TEST(ShellDictation, SpeechBlockVerifiesRepairsAndTestsTheMicrophoneOnlyWhenAske
             const std::lock_guard l(mx);
             dictation = {{"enabled", true}, {"available", false}, {"reason", reason}};
         }
-        w.post([&] { w.main().emit("status", app_status()); });
+        w.post([&] { w.main().emit(contract::events::status, app_status()); });
         ASSERT_TRUE(name_becomes(L"settings-speech-mic", text)) << reason;
         EXPECT_TRUE(w.until([&] { return !test_enabled(); })) << reason;
     }
@@ -6809,7 +6809,7 @@ TEST(ShellDictation, SpeechBlockVerifiesRepairsAndTestsTheMicrophoneOnlyWhenAske
         const std::lock_guard l(mx);
         dictation = {{"enabled", true}, {"available", true}, {"reason", ""}};
     }
-    w.post([&] { w.main().emit("status", app_status()); });
+    w.post([&] { w.main().emit(contract::events::status, app_status()); });
     ASSERT_TRUE(w.until([&] { return test_enabled() && !w.exists("settings-speech-mic"); }));
     EXPECT_EQ(called("dictation.start"), 2u);
 
@@ -6898,11 +6898,11 @@ TEST(ShellPages, ConnectorsShowApiStatesAndTakeAPersonalTokenOnce) {
         {{"id", "wiki"}, {"name", "Wiki"}, {"kind", "api"}, {"auth", "user-pat"}, {"state", "token-rejected"}, {"offered_tools", 0}, {"token", set_at}},
         {{"id", "weather"}, {"name", "Weather"}, {"kind", "api"}, {"auth", "none"}, {"state", "not-applicable"}, {"offered_tools", 1}},
     });
-    f.rpc.add("connectors.list", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::connectors_list, RpcExposure::ui, [&](const json&) -> Result<json> {
         std::lock_guard l(mx);
         return json{{"connectors", conns}};
     });
-    f.rpc.add("connectors.token.set", RpcExposure::ui, [&](const json& p) -> Result<json> {
+    f.rpc.add(methods::connectors_token_set, RpcExposure::ui, [&](const json& p) -> Result<json> {
         std::lock_guard l(mx);
         calls.emplace_back("set", p);
         for (auto& c : conns)
@@ -6913,7 +6913,7 @@ TEST(ShellPages, ConnectorsShowApiStatesAndTakeAPersonalTokenOnce) {
             }
         return json{{"id", p["id"]}, {"state", "ready"}, {"token", set_at}};
     });
-    f.rpc.add("connectors.token.remove", RpcExposure::ui, [&](const json& p) -> Result<json> {
+    f.rpc.add(methods::connectors_token_remove, RpcExposure::ui, [&](const json& p) -> Result<json> {
         std::lock_guard l(mx);
         calls.emplace_back("remove", p);
         for (auto& c : conns)
@@ -7106,7 +7106,7 @@ TEST(ShellKnowledge, PublishCategoriesPreviewsExactlyWhatIsUploaded) {
         return json{{"revision", 1}};
     };
     e.changed = [&window] {
-        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("knowledge.changed", json::object()); });
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit(contract::events::knowledge_changed, json::object()); });
     };
     knowledge::KnowledgeService svc(std::move(e), std::make_unique<knowledge::KgStore>(std::move(*db)));
     auto& store = svc.store();
@@ -7319,7 +7319,7 @@ TEST(ShellKnowledge, SharingShowsPendingRemovalsAndReviewsTheNextVersion) {
         return json{{"revision", p.first}, {"current_revision", p.first}};
     };
     e.changed = [&window] {
-        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("knowledge.changed", json::object()); });
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit(contract::events::knowledge_changed, json::object()); });
     };
     knowledge::KnowledgeService svc(std::move(e), std::make_unique<knowledge::KgStore>(std::move(*db)));
     auto& store = svc.store();
@@ -7508,7 +7508,7 @@ TEST(ShellKnowledge, ImpactPreviewDialogShowsAnalysisAndAsksAgainWhenStale) {
     };
     e.read_permitted = [](const std::string&) { return true; };
     e.changed = [&window] {
-        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("knowledge.changed", json::object()); });
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit(contract::events::knowledge_changed, json::object()); });
     };
     knowledge::KnowledgeService svc(std::move(e), std::make_unique<knowledge::KgStore>(std::move(*db)));
     auto& store = svc.store();
@@ -7709,7 +7709,7 @@ TEST(ShellKnowledge, WorkspaceTraversesEvidenceRevisionsAndReviews) {
     };
     e.read_permitted = [](const std::string&) { return true; };
     e.changed = [&window] {
-        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("knowledge.changed", json::object()); });
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit(contract::events::knowledge_changed, json::object()); });
     };
     knowledge::KnowledgeService svc(std::move(e), std::make_unique<knowledge::KgStore>(std::move(*db)));
     auto& store = svc.store();
@@ -8239,7 +8239,7 @@ TEST(ShellTriage, SettingsSectionAndSuggestionCard) {
         return std::string("run-1");
     };
     te.changed = [&window] {
-        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("triage.changed", json::object()); });
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit(contract::events::triage_changed, json::object()); });
     };
     triage::TriageService svc(std::move(te));
     register_triage_rpc(f.rpc, [&svc] { return &svc; });
@@ -8302,7 +8302,7 @@ TEST(ShellTriage, SettingsSectionAndSuggestionCard) {
     // the card of the pane's previous children. Then the card comes back when the Thread opens again.
     w.run([&] { w.main().open("#/inbox"); });
     ASSERT_TRUE(w.until([&] { return !w.exists("thread-suggestion"); }));
-    for (int i = 0; i < 3; ++i) w.run([&] { w.main().emit("triage.changed", json::object()); });
+    for (int i = 0; i < 3; ++i) w.run([&] { w.main().emit(contract::events::triage_changed, json::object()); });
     w.run([&] { w.main().open(shell::thread_hash(thread)); });
     ASSERT_TRUE(w.until([&] { return w.exists("thread-suggestion-status"); }));
     window = nullptr;
@@ -8332,8 +8332,8 @@ TEST(ShellRecovery, ShutdownFailedRunExplainsTheUnknownOutcomeAndContinues) {
         ASSERT_TRUE(store.begin_operation(failed, thread, "c1", "mail.send", {{"to", "eva"}}, "unknown"));
         in.env.model.push_text("I could not confirm whether the mail went out.");
     });
-    f.rpc.add("runs.recovery", RpcExposure::ui, [&f](const json& p) -> Result<json> { return f.in.env.rt->recovery_status(jstr(p, "run_id")); });
-    f.rpc.add("runs.continue", RpcExposure::ui, [&f](const json& p) -> Result<json> {
+    f.rpc.add(methods::runs_recovery, RpcExposure::ui, [&f](const json& p) -> Result<json> { return f.in.env.rt->recovery_status(jstr(p, "run_id")); });
+    f.rpc.add(methods::runs_continue, RpcExposure::ui, [&f](const json& p) -> Result<json> {
         auto r = f.in.env.rt->continue_run(jstr(p, "run_id"));
         if (!r) return r.error();
         return json{{"run_id", *r}};
@@ -8373,7 +8373,7 @@ TEST(ShellRecovery, CannotContinueGivesTheReasonInWords) {
         ASSERT_TRUE(store.transition(r->id, RunState::running));
         ASSERT_TRUE(store.append_event(r->id, "message", user_message_event("Summarise the budget")));
     });
-    f.rpc.add("runs.recovery", RpcExposure::ui, [](const json& p) -> Result<json> {
+    f.rpc.add(methods::runs_recovery, RpcExposure::ui, [](const json& p) -> Result<json> {
         return json{{"run_id", jstr(p, "run_id")}, {"continuable", false}, {"pending", false}, {"blocker_code", "newer_run"},
                     {"blocker", "a newer Run followed it in the Thread"}, {"unknown", json::array()}};
     });
@@ -8425,8 +8425,8 @@ TEST(ShellCalendar, WorkWeekPrivacyAndEventActions) {
     std::mutex mx;
     std::vector<std::pair<std::string, json>> calls;
     Fixture f;
-    f.rpc.add("app.status", RpcExposure::ui, [](const json&) -> Result<json> { return base_status(true); });
-    f.rpc.add("calendar.view", RpcExposure::ui, [&](const json& p) -> Result<json> {
+    f.rpc.add(methods::app_status, RpcExposure::ui, [](const json&) -> Result<json> { return base_status(true); });
+    f.rpc.add(methods::calendar_view, RpcExposure::ui, [&](const json& p) -> Result<json> {
         const std::lock_guard l(mx);
         calls.emplace_back("calendar.view", p);
         const long long from = jint(p, "from");
@@ -8442,9 +8442,9 @@ TEST(ShellCalendar, WorkWeekPrivacyAndEventActions) {
         events.push_back({{"id", "E4"}, {"subject", "Away"}, {"start_ms", at(0)}, {"end_ms", at(24)}, {"all_day", true}});
         return json{{"available", true}, {"backend", "outlook"}, {"last_sync", "2026-11-17T09:00:00Z"}, {"state", "connected"}, {"events", events}};
     });
-    for (const char* m : {"calendar.ask", "calendar.open_in_outlook"}) {
-        const std::string method = m;
-        f.rpc.add(method, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
+    for (const contract::Method m : {methods::calendar_ask, methods::calendar_open_in_outlook}) {
+        const std::string method = m.string();
+        f.rpc.add(m, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
             const std::lock_guard l(mx);
             calls.emplace_back(method, p);
             return json::object();
@@ -8516,30 +8516,30 @@ TEST(ShellSettings, OutlookTeamsAndDailyReportSections) {
     std::mutex mx;
     std::vector<std::pair<std::string, json>> calls;
     Fixture f;
-    f.rpc.add("app.status", RpcExposure::ui, [](const json&) -> Result<json> { return base_status(true); });
-    f.rpc.add("mail.status", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::app_status, RpcExposure::ui, [](const json&) -> Result<json> { return base_status(true); });
+    f.rpc.add(methods::mail_status, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"available", true}, {"backend", "outlook"}, {"backend_policy", "auto"}, {"outlook_state", "not_running"},
                     {"outlook_may_start", false}, {"state", "disconnected"}, {"error", "Outlook is not running"}, {"account", ""},
                     {"last_sync", ""}, {"messages", 0}, {"events", 0}, {"withheld", 0},
                     {"policy_exclusions", {{"folders", json::array()}, {"categories", json::array()}, {"private_items", true}}},
                     {"user_exclusions", {{"folders", json::array()}, {"categories", json::array()}}}};
     });
-    f.rpc.add("teams.status", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::teams_status, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"available", true}, {"enabled", true}, {"profiles", json::array({"C:\\x\\WV2Profile_tfw\\IndexedDB\\db"})},
                     {"profile", "C:\\x\\WV2Profile_tfw\\IndexedDB\\db"}, {"conversations", 2}, {"messages", 40},
                     {"last_read", "2026-11-17T09:00:00Z"}, {"excluded", json::array()}, {"error", ""}, {"counts", json::object()}};
     });
-    f.rpc.add("teams.conversations", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::teams_conversations, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"conversations", json::array({{{"id", "19:falcon@thread.v2"}, {"name", "Project Falcon"}, {"type", "group"}},
                                                    {{"id", "19:a_b@unq.gbl.spaces"}, {"name", "Petra Malá"}, {"type", "chat"}}})}};
     });
-    f.rpc.add("daily_report.status", RpcExposure::ui, [](const json&) -> Result<json> {
+    f.rpc.add(methods::daily_report_status, RpcExposure::ui, [](const json&) -> Result<json> {
         return json{{"available", true}, {"enabled", true}, {"time", "08:00"}, {"hour", 8}, {"minute", 0}, {"days", json::array({1, 2, 3, 4, 5})},
                     {"last_day", "2026-11-16"}, {"last_thread", ""}};
     });
-    for (const char* m : {"mail.outlook_may_start", "teams.exclude", "teams.configure", "daily_report.configure"}) {
-        const std::string method = m;
-        f.rpc.add(method, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
+    for (const contract::Method m : {methods::mail_outlook_may_start, methods::teams_exclude, methods::teams_configure, methods::daily_report_configure}) {
+        const std::string method = m.string();
+        f.rpc.add(m, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
             const std::lock_guard l(mx);
             calls.emplace_back(method, p);
             return json::object();
@@ -8604,21 +8604,21 @@ TEST(ShellAgenda, ReplyFormSendsTheEditedDraft) {
     std::vector<std::pair<std::string, json>> calls;
     Fixture f;
     const long long now = *parse_iso8601_ms("2026-11-17T10:00:00Z");
-    f.rpc.add("app.status", RpcExposure::ui, [](const json&) -> Result<json> { return base_status(true); });
+    f.rpc.add(methods::app_status, RpcExposure::ui, [](const json&) -> Result<json> { return base_status(true); });
     const json item = {{"id", "a1"}, {"title", "Send the Q4 slides"}, {"action", "Send Petr the slides"}, {"due_at", *parse_iso8601_ms("2026-11-20T22:59:00Z")},
                        {"has_time", false}, {"inferred", true}, {"state", "open"}, {"draft_kind", "reply"}, {"prep_thread_id", "t-prep"},
                        {"notice", ""}, {"sources", json::array({{{"kind", "mail"}, {"id", "M1"}, {"title", "Q4 slides"}, {"quote", "send me the slides"},
                                                                 {"link", ""}, {"at", now}}})}};
-    f.rpc.add("agenda.list", RpcExposure::ui, [&](const json&) -> Result<json> {
+    f.rpc.add(methods::agenda_list, RpcExposure::ui, [&](const json&) -> Result<json> {
         return json{{"items", json::array({item})}, {"now", now}, {"tz_offset_min", 60}, {"status", {{"enabled", true}, {"pending", 0}}}};
     });
-    f.rpc.add("agenda.draft", RpcExposure::ui, [](const json& p) -> Result<json> {
+    f.rpc.add(methods::agenda_draft, RpcExposure::ui, [](const json& p) -> Result<json> {
         return json{{"id", jstr(p, "id")}, {"to", json::array({"petr@example.cz"})}, {"cc", json::array()}, {"subject", "RE: Q4 slides"},
                     {"body", "Hi Petr,\n\nthe slides are attached.\n\nJana"}, {"reply_to", "M1"}, {"source", "mail"}, {"outlook", true}, {"can_send", true}};
     });
-    for (const char* m : {"agenda.send_draft", "agenda.open_draft_in_outlook"}) {
-        const std::string method = m;
-        f.rpc.add(method, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
+    for (const contract::Method m : {methods::agenda_send_draft, methods::agenda_open_draft_in_outlook}) {
+        const std::string method = m.string();
+        f.rpc.add(m, RpcExposure::ui, [&, method](const json& p) -> Result<json> {
             const std::lock_guard l(mx);
             calls.emplace_back(method, p);
             return json{{"sent", true}};
@@ -8698,7 +8698,7 @@ TEST(ShellTriage, StopAndResumePreparingASeries) {
         return *t;
     };
     te.changed = [&window] {
-        if (ShellThread* w = window.load()) w->post([w] { w->main().emit("triage.changed", json::object()); });
+        if (ShellThread* w = window.load()) w->post([w] { w->main().emit(contract::events::triage_changed, json::object()); });
     };
     triage::TriageService svc(std::move(te));
     register_triage_rpc(f.rpc, [&svc] { return &svc; });
@@ -8745,7 +8745,7 @@ struct GatedMethod {
     bool open = false;
     int calls = 0;
 
-    void add(RpcRegistry& rpc, const std::string& name) {
+    void add(RpcRegistry& rpc, contract::Method name) {
         rpc.add(name, RpcExposure::ui, [this](const json& p) -> Result<json> {
             std::unique_lock<std::mutex> l(mx);
             ++calls;
@@ -8780,7 +8780,7 @@ struct RunnerProbe {
 TEST(ShellActionRunner, BusyDropsASecondRun) {
     Fixture f;
     GatedMethod slow;
-    slow.add(f.rpc, "test.slow");
+    slow.add(f.rpc, methods::dev_call);
     {
         ShellThread w(f.rpc, 1300, [&f] { return f.now(); }, false, /*async_rpc=*/true);
         w.run([&] { w.main().open("#/inbox"); });  // the window's Shell exists once it is open
@@ -8791,12 +8791,12 @@ TEST(ShellActionRunner, BusyDropsASecondRun) {
                                                              [&p](const std::string& id, std::optional<std::u16string> e) {
                                                                  if (!e) p.cleared.push_back(id);
                                                              });
-            p.runner->run("first", "test.slow", {{"n", 1}}, [&](const json& r) {
+            p.runner->run("first", methods::dev_call, {{"n", 1}}, [&](const json& r) {
                 ++p.done;
                 got = r;
             });
             EXPECT_TRUE(p.runner->busy());
-            p.runner->run("second", "test.slow", {{"n", 2}}, [&](const json&) { ++p.done; });
+            p.runner->run("second", methods::dev_call, {{"n", 2}}, [&](const json&) { ++p.done; });
         });
         ASSERT_TRUE(w.until([&] { return slow.count() == 1; }));
         slow.release();
@@ -8816,7 +8816,7 @@ TEST(ShellActionRunner, BusyDropsASecondRun) {
 TEST(ShellActionRunner, StaleResultIsDropped) {
     Fixture f;
     GatedMethod slow;
-    slow.add(f.rpc, "test.slow");
+    slow.add(f.rpc, methods::dev_call);
     {
         ShellThread w(f.rpc, 1300, [&f] { return f.now(); }, false, /*async_rpc=*/true);
         w.run([&] { w.main().open("#/inbox"); });  // the window's Shell exists once it is open
@@ -8825,7 +8825,7 @@ TEST(ShellActionRunner, StaleResultIsDropped) {
         w.run([&] {
             p.runner = std::make_unique<shell::ActionRunner>(w.shell(), [&p] { ++p.rebuilds; },
                                                              [](const std::string&, std::optional<std::u16string>) {});
-            p.runner->run("a", "test.slow", json::object(), [&p](const json&) { ++p.done; }, [&current] { return current; });
+            p.runner->run("a", methods::dev_call, json::object(), [&p](const json&) { ++p.done; }, [&current] { return current; });
             current = false;  // the view shows something else now
         });
         int before = 0;
@@ -8844,7 +8844,7 @@ TEST(ShellActionRunner, StaleResultIsDropped) {
 TEST(ShellActionRunner, DoneMayCloseTheView) {
     Fixture f;
     GatedMethod slow;
-    slow.add(f.rpc, "test.slow");
+    slow.add(f.rpc, methods::dev_call);
     {
         ShellThread w(f.rpc, 1300, [&f] { return f.now(); }, false, /*async_rpc=*/true);
         w.run([&] { w.main().open("#/inbox"); });  // the window's Shell exists once it is open
@@ -8853,7 +8853,7 @@ TEST(ShellActionRunner, DoneMayCloseTheView) {
         w.run([&] {
             p.runner = std::make_unique<shell::ActionRunner>(w.shell(), [rebuilds] { ++*rebuilds; },
                                                              [](const std::string&, std::optional<std::u16string>) {});
-            p.runner->run("close", "test.slow", json::object(), [&p](const json&) {
+            p.runner->run("close", methods::dev_call, json::object(), [&p](const json&) {
                 ++p.done;
                 p.runner.reset();  // the view goes
             });
@@ -8868,4 +8868,17 @@ TEST(ShellActionRunner, DoneMayCloseTheView) {
             EXPECT_EQ(*rebuilds, before);  // no rebuild after the view closed
         });
     }
+}
+
+// Every event of the contract has a place in the window (restructure-client-composition D1).
+TEST(ShellWindow, HandlesEveryHostEvent) {
+    Fixture f;
+    ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
+    f.attach(w);
+    w.run([&] { w.main().open("#/inbox"); });
+    ASSERT_TRUE(w.until([&] { return w.main().is_open(); }));
+    w.run([&] {
+        for (const auto event : contract::events::all)
+            EXPECT_TRUE(w.shell().events().handles(event)) << event.str();
+    });
 }

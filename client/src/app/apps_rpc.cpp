@@ -22,14 +22,14 @@ void register_apps_rpc(RpcRegistry& rpc, AppsRpcEnv env) {
         if (!m) return make_error("unavailable", "Local apps are not available yet.");
         return m;
     };
-    rpc.add("apps.list", RpcExposure::ui, [manager](const json&) -> Result<json> {
+    rpc.add(methods::apps_list, RpcExposure::ui, [manager](const json&) -> Result<json> {
         auto m = manager();
         if (!m) return m.error();
         return listing(**m);
     });
     // Opens the app in the user's browser. An app whose MCP tool list is not confirmed answers needs_confirmation with
     // the list; the view asks the user and calls apps.confirm first.
-    rpc.add("apps.open", RpcExposure::ui, [manager, e](const json& p) -> Result<json> {
+    rpc.add(methods::apps_open, RpcExposure::ui, [manager, e](const json& p) -> Result<json> {
         auto m = manager();
         if (!m) return m.error();
         const std::string id = jstr(p, "id");
@@ -44,19 +44,19 @@ void register_apps_rpc(RpcRegistry& rpc, AppsRpcEnv env) {
         if (e->open_url) e->open_url(*url);
         return json{{"opened", true}};
     });
-    rpc.add("apps.confirm", RpcExposure::ui, [manager](const json& p) -> Result<json> {
+    rpc.add(methods::apps_confirm, RpcExposure::ui, [manager](const json& p) -> Result<json> {
         auto m = manager();
         if (!m) return m.error();
         if (Status s = (*m)->confirm(jstr(p, "id")); !s) return s.error();
         return json{{"ok", true}};
     });
-    rpc.add("apps.stop", RpcExposure::ui, [manager](const json& p) -> Result<json> {
+    rpc.add(methods::apps_stop, RpcExposure::ui, [manager](const json& p) -> Result<json> {
         auto m = manager();
         if (!m) return m.error();
         if (Status s = (*m)->stop(jstr(p, "id")); !s) return s.error();
         return listing(**m);
     });
-    rpc.add("apps.delete", RpcExposure::ui, [manager, e](const json& p) -> Result<json> {
+    rpc.add(methods::apps_delete, RpcExposure::ui, [manager, e](const json& p) -> Result<json> {
         auto m = manager();
         if (!m) return m.error();
         const std::string id = jstr(p, "id");
@@ -64,7 +64,7 @@ void register_apps_rpc(RpcRegistry& rpc, AppsRpcEnv env) {
         if (apps::AppServer* s = e->server ? e->server() : nullptr) s->forget(id);
         return listing(**m);
     });
-    rpc.add("apps.reveal", RpcExposure::ui, [manager, e](const json& p) -> Result<json> {
+    rpc.add(methods::apps_reveal, RpcExposure::ui, [manager, e](const json& p) -> Result<json> {
         auto m = manager();
         if (!m) return m.error();
         const auto app = (*m)->get(jstr(p, "id"));

@@ -1,5 +1,5 @@
 // The on-demand UI window as the host sees it (client/desktop-host On-Demand UI Window): opened at a route, closed,
-// and fed with host events (status, navigate, run.event, inbox.changed). The native window (add-native-ui,
+// and fed with host events (status, run.event, inbox.changed). The native window (add-native-ui,
 // app/native_window.h) implements it; the host does not depend on the shell.
 #pragma once
 
@@ -7,6 +7,7 @@
 #include <string>
 
 #include "base/json.h"
+#include "contract/events.h"
 
 namespace wb {
 
@@ -21,7 +22,7 @@ public:
     [[nodiscard]] virtual bool has_unsaved_generated_state() const = 0;
     virtual void confirm_shutdown(std::function<void(bool)> done) = 0;
     // Sends a host event to the window if it is open (main thread only).
-    virtual void emit(const std::string& event, const json& data) = 0;
+    virtual void emit(contract::WindowEvent event, const json& data) = 0;
 };
 
 }  // namespace wb
