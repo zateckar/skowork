@@ -1,0 +1,73 @@
+# Publishes a new version of the speech build inputs once, from the pinned sources (improve-czech-recognition D6). It runs
+# when the sources change, or when started by hand. It never replaces an existing release. The release notes state the
+# size and SHA-256 to pin in client/tools/speech-build-assets.json and client/tools/speech-package.json.
+name: speech-assets
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/speech-assets.yml
+      - client/tools/speech-sources.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: speech-assets-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish the speech build inputs
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version
+        id: pin
+        shell: pwsh
+        run: |
+          $version = (Get-Content client/tools/speech-sources.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^[A-Za-z0-9_-]+$') { throw 'Invalid speech sources version' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=speech-assets-v$version" >> $env:GITHUB_OUTPUT
+          "file=Skowork-speech-build-assets-v$version-win-x64.zip" >> $env:GITHUB_OUTPUT
+      - name: Stop when the release already exists
+        id: exists
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $exists = ./dev/scripts/check-release.ps1 -Repository '${{ github.repository }}' -Tag '${{ steps.pin.outputs.tag }}' -Asset '${{ steps.pin.outputs.file }}'
+          "exists=$exists" >> $env:GITHUB_OUTPUT
+      - name: Collect and verify the pinned sources
+        if: steps.exists.outputs.exists == 'false'
+        shell: pwsh
+        run: ./dev/scripts/collect-speech-sources.ps1
+      - name: Build the speech package and the build inputs
+        if: steps.exists.outputs.exists == 'false'
+        shell: pwsh
+        run: |
+          ./client/tools/package-speech.ps1 -OutDir build/speech-package
+          ./dev/scripts/package-speech-build-assets.ps1 -OutDir build/speech-assets -Version '${{ steps.pin.outputs.version }}'
+      - name: Publish the release
+        if: steps.exists.outputs.exists == 'false'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $inputs = Get-Item 'build/speech-assets/${{ steps.pin.outputs.file }}'
+          $package = Get-Item 'build/speech-package/Skowork-speech-v${{ steps.pin.outputs.version }}-win-x64.zip'
+          $sha = { param($f) (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+          $notes = @"
+          Pinned speech build inputs for Skowork: the 13 files of client/tools/speech-manifest.json with their license notices, and six development recordings. Built from client/tools/speech-sources.json. This release must not be overwritten.
+
+          - $($inputs.Name): $($inputs.Length) bytes, SHA-256 $(& $sha $inputs)
+          - Speech package built from these files, $($package.Name): $($package.Length) bytes, SHA-256 $(& $sha $package)
+          "@
+          gh release create '${{ steps.pin.outputs.tag }}' $inputs.FullName "$($inputs.FullName).sha256" --repo '${{ github.repository }}' `
+            --target $env:GITHUB_SHA --prerelease --latest=false --title 'Speech build inputs v${{ steps.pin.outputs.version }}' --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed' }

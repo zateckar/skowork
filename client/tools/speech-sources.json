@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "version": "2",
+  "sources": [
+    {
+      "url": "https://github.com/zateckar/skowork/releases/download/speech-package-v1/Skowork-speech-v1-win-x64.zip",
+      "bytes": 1096195476,
+      "sha256": "502a6fd986c5131742662119b377230cec4fd1b7155375855e7033e4200533c2",
+      "files": [
+        { "from": "models/stt/whisper-small-int8/small-encoder.int8.onnx", "to": "whisper-small-int8/small-encoder.int8.onnx" },
+        { "from": "models/stt/whisper-small-int8/small-decoder.int8.onnx", "to": "whisper-small-int8/small-decoder.int8.onnx" },
+        { "from": "models/stt/whisper-small-int8/small-tokens.txt", "to": "whisper-small-int8/small-tokens.txt" },
+        { "from": "models/stt/pyannote-segmentation-3-0/model.int8.onnx", "to": "pyannote-segmentation-3-0/model.int8.onnx" },
+        { "from": "models/stt/pyannote-segmentation-3-0/LICENSE", "to": "pyannote-segmentation-3-0/LICENSE" },
+        { "from": "models/stt/silero_vad.onnx", "to": "silero_vad.onnx" },
+        { "from": "models/stt/wespeaker_en_voxceleb_resnet34_LM.onnx", "to": "wespeaker_en_voxceleb_resnet34_LM.onnx" }
+      ]
+    },
+    {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8.tar.bz2",
+      "bytes": 488013917,
+      "sha256": "146a05bee1b4469581783aa27b6d24e0c6fe3da95c7771bb869d84f3328a743d",
+      "files": [
+        { "from": "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/encoder.int8.onnx", "to": "parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx" },
+        { "from": "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/decoder.int8.onnx", "to": "parakeet-tdt-0.6b-v3-int8/decoder.int8.onnx" },
+        { "from": "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/joiner.int8.onnx", "to": "parakeet-tdt-0.6b-v3-int8/joiner.int8.onnx" },
+        { "from": "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/tokens.txt", "to": "parakeet-tdt-0.6b-v3-int8/tokens.txt" },
+        { "from": "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/test_wavs/en.wav", "to": "fixtures/parakeet-en.wav" },
+        { "from": "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/test_wavs/de.wav", "to": "fixtures/parakeet-de.wav" },
+        { "from": "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/test_wavs/es.wav", "to": "fixtures/parakeet-es.wav" },
+        { "from": "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/test_wavs/fr.wav", "to": "fixtures/parakeet-fr.wav" }
+      ]
+    },
+    {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-small.tar.bz2",
+      "bytes": 639387718,
+      "sha256": "486a46afbb7ba798507190ffe02fea2dd726049af212e774537efac6afb210a6",
+      "files": [
+        { "from": "sherpa-onnx-whisper-small/test_wavs/0.wav", "to": "fixtures/whisper-0.wav" },
+        { "from": "sherpa-onnx-whisper-small/test_wavs/1.wav", "to": "fixtures/whisper-1.wav" }
+      ]
+    }
+  ]
+}

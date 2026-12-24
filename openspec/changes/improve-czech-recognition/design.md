@@ -52,6 +52,11 @@ Public recordings only; no recordings of the user or of their meetings. Word err
 ### D5. Publishing
 - **Decision:** new releases only, following pin-speech-build-assets and publish-pinned-packages-once: build inputs 2 (`speech-assets-v2`), then `speech-package-v2`. Releases of version 1 stay. Publishing, and changing the policy that points clients to a package, need the user's approval.
 
+### D6. Build inputs are published by GitHub Actions
+- **Decision:** a `speech-assets` workflow collects the files from pinned public sources: package 1 for the unchanged models, and the publisher's archives for Ultra and the recordings. It checks them against the manifest and publishes build inputs 2 with the size and SHA-256 of both archives. The pins are then committed, and the `speech-package` workflow builds package 2 again from the build inputs and publishes it only if it matches.
+- **Reason:** the release `speech-assets-v1` is no longer available, so its files cannot be reused, and an archive built and uploaded by hand cannot be reproduced. The publisher replaced an archive before (pin-speech-build-assets), so the sources are used once, and later builds use only this repository's release.
+- **Alternatives considered:** upload an archive built on a developer's computer. Rejected: it needs that person's credentials, and PowerShell 7 for the same bytes.
+
 ## Risks / Trade-offs
 
 - [Ultra uses more memory: about 1.8 GB against 1.5 GB in the measuring program, and the worker's limit is 2 GB] -> Measured in the real worker, which decodes smaller batches: 1.46 GB at most on a 60-minute meeting (Acceptance).

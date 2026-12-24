@@ -13,7 +13,7 @@
 
 ## 3. Publishing (needs the user's approval)
 
-- [ ] 3.1 Build and publish build inputs 2 and update their pin. Verify: `dev/scripts/fetch-stt-models.ps1` fetches the published bundle into an empty copy.
+- [ ] 3.1 Publish build inputs 2 with the `speech-assets` workflow (D6) and update their pin. Verify: `dev/scripts/fetch-stt-models.ps1` fetches the published bundle into an empty copy.
 - [ ] 3.2 Update the speech package pin to version 2 and publish it. Verify: the published archive has the pinned size and SHA-256.
 
 ## 4. Acceptance

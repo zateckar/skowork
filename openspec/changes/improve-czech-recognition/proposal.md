@@ -26,6 +26,7 @@ Out of scope:
 
 ### Modified Capabilities
 - `client/speech-models`: adds Recognition Accuracy and Model Replacement Without Client Update. The capability is introduced by improve-skowork-and-knowledge-control.
+- `client/build-pipeline`: adds Speech Build Input Publication.
 - `client/desktop-host`: Third-Party Notices names every author of the speech model.
 
 ## Impact
