@@ -201,7 +201,7 @@ private:
     json users_ = json::array();
     std::u16string error_;
     bool in_flight_ = false;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
 };
 
 }  // namespace

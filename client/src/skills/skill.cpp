@@ -1,6 +1,7 @@
 #include "skills/skill.h"
 
 #include "skills/yaml.h"
+#include "base/strings.h"
 
 #include <algorithm>
 #include <regex>
@@ -21,9 +22,7 @@ std::optional<std::vector<std::string>> string_list(const json& v) {
         while (p <= s.size()) {
             size_t e = s.find(',', p);
             if (e == std::string::npos) e = s.size();
-            std::string item = s.substr(p, e - p);
-            item.erase(0, item.find_first_not_of(" \t"));
-            item.erase(item.find_last_not_of(" \t") + 1);
+            const std::string item = wb::trim(s.substr(p, e - p), " \t");
             if (!item.empty()) out.push_back(item);
             p = e + 1;
         }
@@ -146,10 +145,7 @@ std::variant<Parsed, ParseError> parse_skill_md(std::string_view text, bool requ
     auto scalar = [&](const char* key) -> std::optional<std::string> {
         if (!f.contains(key) || f[key].is_null()) return std::string();
         if (!f[key].is_string()) return std::nullopt;
-        std::string s = f[key].get<std::string>();
-        s.erase(0, s.find_first_not_of(" \t\r\n"));
-        s.erase(s.find_last_not_of(" \t\r\n") + 1);
-        return s;
+        return wb::trim(f[key].get<std::string>(), " \t\r\n");
     };
 
     const auto name = scalar("name");
@@ -177,10 +173,7 @@ std::variant<Parsed, ParseError> parse_skill_md(std::string_view text, bool requ
     if (version->empty() && f.contains("metadata") && f["metadata"].is_object()) {
         const json& meta = f["metadata"];
         if (meta.contains("version") && meta["version"].is_string()) {
-            std::string s = meta["version"].get<std::string>();
-            s.erase(0, s.find_first_not_of(" \t\r\n"));
-            s.erase(s.find_last_not_of(" \t\r\n") + 1);
-            version = s;
+            version = wb::trim(meta["version"].get<std::string>(), " \t\r\n");
         }
     }
     if (version->empty()) {

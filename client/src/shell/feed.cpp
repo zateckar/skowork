@@ -28,12 +28,6 @@ bool model_active(const RunInfo& run) {
     return false;
 }
 
-std::string trim(const std::string& s) {
-    const auto b = s.find_first_not_of(" \t\r\n");
-    if (b == std::string::npos) return {};
-    return s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
-}
-
 // The content between the untrusted-data markers of a Run's first message (runtime wrap_untrusted), or nullopt when
 // the message has none. The content cannot contain "<<<", so the first end marker after the start closes it.
 std::optional<std::string> untrusted_body(const std::string& text) {
@@ -45,7 +39,7 @@ std::optional<std::string> untrusted_body(const std::string& text) {
     if (b < text.size() && text[b] == '\n') ++b;
     const auto end = text.find("<<<end-untrusted-data", b);
     if (end == std::string::npos) return std::nullopt;
-    return trim(text.substr(b, end - b));
+    return wb::trim(text.substr(b, end - b), " \t\r\n");
 }
 
 void fold_event(std::vector<FeedItem>& items, std::map<std::string, size_t>& tools,
@@ -71,7 +65,7 @@ void fold_event(std::vector<FeedItem>& items, std::map<std::string, size_t>& too
                 }
             }
             items.push_back(std::move(it));
-        } else if (role == "assistant" && !trim(it.text).empty()) {
+        } else if (role == "assistant" && !wb::trim(it.text, " \t\r\n").empty()) {
             it.type = ItemType::assistant;
             it.surface_eligible = e.kind == "message" && e.seq > 0 && jbool(p, "surface_complete");
             items.push_back(std::move(it));
@@ -336,7 +330,7 @@ std::vector<Citation> cited_in_text(const std::string& text, const std::map<long
         size_t eol = text.find('\n', pos);
         if (eol == std::string::npos) eol = text.size();
         const std::string line = text.substr(pos, eol - pos);
-        const std::string t = trim(line);
+        const std::string t = wb::trim(line, " \t\r\n");
         if (t.rfind("```", 0) == 0 || t.rfind("~~~", 0) == 0) fenced = !fenced;
         else if (!fenced) markers_of_line(line, numbers);
         pos = eol + 1;

@@ -277,7 +277,7 @@ Result<json> SkillSync::sync() {
     bool changed = false;
 
     // Revocations first, so that a missed skill-revoked push is caught up (Skill Revocation).
-    if (const json* revs = jobj(*list, "revocations"); revs && revs->is_array())
+    if (const json* revs = jarr(*list, "revocations"))
         for (const auto& r : *revs) {
             const auto tier = parse_tier(jstr(r, "scope"));
             const std::string name = jstr(r, "name"), version = jstr(r, "version");
@@ -309,7 +309,7 @@ Result<json> SkillSync::sync() {
     }
 
     const bool automatic = !env_.auto_update || env_.auto_update();
-    if (const json* skills = jobj(*list, "skills"); skills && skills->is_array())
+    if (const json* skills = jarr(*list, "skills"))
         for (const auto& s : *skills) {
             Listed l{jstr(s, "name"), jstr(s, "version"), jstr(s, "scope"), jstr(s, "digest"), jstr(s, "signature"), jstr(s, "author"),
                      jstrings(s, "groups")};

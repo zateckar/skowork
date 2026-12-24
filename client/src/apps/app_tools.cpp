@@ -43,10 +43,7 @@ public:
     explicit Tools(AppToolsEnv env) : env_(std::move(env)) {}
 
     ToolOutput create(ToolContext& ctx, const json& a) {
-        std::vector<std::string> tools;
-        if (const json* t = jobj(a, "mcp_tools"); t && t->is_array())
-            for (const auto& x : *t)
-                if (x.is_string()) tools.push_back(x.get<std::string>());
+        const std::vector<std::string> tools = jstrings(a, "mcp_tools");
         const std::string existing = trim(jstr(a, "app"));
         Result<AppInfo> r = make_error("x", "");
         if (!existing.empty()) {

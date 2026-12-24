@@ -576,7 +576,7 @@ private:
     std::shared_ptr<ui::GeneratedSurfaceViewState> question_state_;
     std::shared_ptr<ui::GeneratedSaveQueue> question_writer_;
     bool busy_ = false;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
 };
 
 // A generated image under its tool card (add-image-generation: Images In The Thread Feed). Until the image is decoded
@@ -648,7 +648,7 @@ private:
     Node* frame_ = nullptr;
     ui::Button* open_ = nullptr;
     ui::Button* save_ = nullptr;
-    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    ui::Lifetime alive_;
 };
 
 }  // namespace

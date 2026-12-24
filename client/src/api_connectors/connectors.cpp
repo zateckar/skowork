@@ -71,7 +71,7 @@ std::vector<Connector> parse_connectors(const json* servers, std::vector<std::st
         c.auth = jstr(s, "auth", "none");
         c.state = jstr(s, "state", "not-applicable");
         c.fingerprint = s.dump();
-        if (const json* ops = jobj(s, "operations"); ops && ops->is_array()) {
+        if (const json* ops = jarr(s, "operations")) {
             std::set<std::string> seen;
             for (const auto& o : *ops) {
                 Operation op;
