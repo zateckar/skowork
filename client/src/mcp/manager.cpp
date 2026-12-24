@@ -5,6 +5,7 @@
 #include "base/time.h"
 #include "platform/crypto.h"
 #include "platform/log.h"
+#include "platform/move_file.h"
 #include "platform/win.h"
 #include "policy/decide.h"
 
@@ -90,8 +91,7 @@ std::string sha256_hex(std::string_view data) { return hex_encode(sha256(data));
 
 // Extracts the package zip into `dir` (emptied first). Entry names must be safe relative paths.
 Status extract_package(const std::string& bytes, const fs::path& dir) {
-    std::error_code ec;
-    fs::remove_all(dir, ec);
+    std::error_code ec = remove_folder(dir);
     if (ec) return make_error("package", "cannot clear " + narrow(dir.wstring()) + ": " + ec.message());
     fs::create_directories(dir, ec);
     if (ec) return make_error("package", "cannot create " + narrow(dir.wstring()));

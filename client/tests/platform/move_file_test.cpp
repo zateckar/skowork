@@ -54,5 +54,32 @@ TEST(FileMove, AMissingFileFailsAtOnce) {
     EXPECT_LT(::GetTickCount64() - begin, 1000u);
 }
 
+TEST(FileMove, RemovesAFolderWithAFileThatIsHeldForAMoment) {
+    const test::TempDir t;
+    const auto dir = t.path / "run";
+    std::filesystem::create_directories(dir / "sub");
+    write(dir / "sub" / "server.exe", "x");
+    unique_file held = hold(dir / "sub" / "server.exe");
+    ASSERT_TRUE(held);
+    std::jthread release([&] {
+        ::Sleep(200);
+        held.reset();
+    });
+    EXPECT_FALSE(remove_folder(dir));
+    EXPECT_FALSE(std::filesystem::exists(dir));
+}
+
+TEST(FileMove, AFolderHeldForGoodIsReportedAndAMissingOneIsNot) {
+    const test::TempDir t;
+    const auto dir = t.path / "run";
+    std::filesystem::create_directories(dir);
+    write(dir / "server.exe", "x");
+    const unique_file held = hold(dir / "server.exe");
+    ASSERT_TRUE(held);
+    EXPECT_TRUE(remove_folder(dir));
+    EXPECT_TRUE(std::filesystem::exists(dir / "server.exe"));
+    EXPECT_FALSE(remove_folder(t.path / "none"));
+}
+
 }  // namespace
 }  // namespace wb
