@@ -2132,6 +2132,19 @@ void KnowledgeView::build_fact(Node& parent) {
     // The statement is the fact in one sentence; the excerpt below stays the evidence (add-knowledge-salience D3).
     if (const std::string statement = jstr(detail_, "statement"); !statement.empty())
         box->emplace<ui::Label>(u, u16(statement), TextStyle::body, Paint::text, true, "knowledge-fact-statement");
+    // Standing In The Knowledge View: how far the fact can be relied on and why, in words (add-knowledge-trust D7).
+    const std::string standing = jstr(detail_, "standing");
+    if (u.strings.has("knowledge.standing." + standing)) {
+        std::u16string line = shell_.t("knowledge.standing." + standing);
+        for (const auto& reason : detail_.value("standing_reasons", json::array()))
+            if (reason.is_string() && u.strings.has("knowledge.standing_reason." + reason.get<std::string>()))
+                line += u" \u00B7 " + shell_.t("knowledge.standing_reason." + reason.get<std::string>());
+        box->emplace<ui::Label>(u, line, TextStyle::caption, standing == "strong" || standing == "usable" ? Paint::text_secondary : Paint::warning, true,
+                                "knowledge-fact-standing");
+        if (const std::string author = jstr(detail_, "author"); !author.empty())
+            box->emplace<ui::Label>(u, shell_.t("knowledge.said_by", {{"author", u16(author)}}), TextStyle::caption, Paint::text_secondary, true,
+                                    "knowledge-fact-author");
+    }
     // Importance is a level, and the user can mark a fact important or unimportant; neither deletes it (design D6).
     if (const long long relation = jint(detail_, "relation_id"); relation) {
         const std::string level = jstr(detail_, "importance");
@@ -2153,7 +2166,7 @@ void KnowledgeView::build_fact(Node& parent) {
         down->name = shell_.t("knowledge.mark_unimportant_named", {{"fact", title}});
         down->enabled = true;
         // A low-importance fact can also be forgotten; marking it important restores it to current answers.
-        if (level == "low") {
+        if (level == "low" || standing == "set_aside") {
             auto* forget = button(*marks, "knowledge-fact-forget", shell_.t("knowledge.forget_fact"), [this, relation] {
                 act("knowledge.fact.delete", {{"kind", "relation"}, {"id", relation}}, [this](const json&) {
                     close_reader();
@@ -2516,6 +2529,8 @@ void KnowledgeView::build_knowledge_list() {
         const std::string key = "f" + std::to_string(fid);
         const std::u16string title = relation_text(f);
         std::u16string meta = shell_.t("knowledge.fact_state." + jstr(f, "state"));
+        if (const std::string st = jstr(f, "standing"); (st == "weak" || st == "set_aside") && u.strings.has("knowledge.standing." + st))
+            meta += u" · " + shell_.t("knowledge.standing." + st);
         if (const json cats = f.value("categories", json::array()); !cats.empty()) meta += u" · " + joined(cats);
         auto* row = list_->add(std::make_unique<Row>(u, "knowledge-facts-row-" + std::to_string(fid), title + u" · " + meta,
                                                      reader_mode_ == Reader::fact && selected_ == key, [this, fid, key, top] {

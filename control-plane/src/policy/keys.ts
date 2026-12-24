@@ -110,6 +110,8 @@ export const KEYS: KeyDef[] = [
   // specs: add-knowledge-salience/specs/client/knowledge-graph/spec.md (Fact Salience Triage)
   { path: 'knowledge.min_salience', owner: 'client/knowledge-graph', description: 'Lowest importance (0 to 0.9) a candidate fact needs to be kept by knowledge extraction. Trivial facts are never kept.', type: { kind: 'number', min: 0, max: 0.9 }, default: 0.35, merge: 'scalar', guardrail: 'floor' },
   { path: 'knowledge.max_threads', owner: 'client/knowledge-graph', description: 'Maximum background threads for knowledge indexing and extraction.', type: { kind: 'integer', min: 1 }, default: 2, merge: 'scalar', guardrail: 'cap' },
+  // specs: add-knowledge-trust/specs/client/knowledge-graph/spec.md (Internal Addresses)
+  { path: 'knowledge.internal_domains', owner: 'client/knowledge-graph', description: 'Mail domains, besides the user’s own, whose people count as colleagues, for example of group companies. Knowledge from other addresses counts as coming from outside the organization.', type: { kind: 'list', item: { kind: 'string' } }, default: [], merge: 'union', guardrail: 'restrict' },
   { path: 'knowledge.exclusions', owner: 'client/knowledge-graph', description: 'Path or file-type glob patterns excluded from knowledge indexing.', type: { kind: 'list', item: { kind: 'string' } }, default: [], merge: 'union', guardrail: 'add' },
   // specs: add-save-as-note/specs/client/knowledge-graph/spec.md (Save As Note)
   { path: 'knowledge.save_as_note', owner: 'client/knowledge-graph', description: 'Allow users to open a note draft from indexed mail or selected Chat messages.', type: { kind: 'enum', values: ['off', 'on'] }, default: 'on', merge: 'scalar', guardrail: 'max-level' },

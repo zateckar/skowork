@@ -43,6 +43,9 @@ struct Env {
     std::function<bool(const std::string& conversation, long long after_ms)> user_replied;
     // Whether the user replied to this Teams message (close-replied-work D5; TeamsService::user_replied); unset: never.
     std::function<bool(const std::string& conversation_id, const std::string& message_id)> teams_replied;
+    // Whose word a source is, from metadata ("a colleague", "outside the organization"); unset or empty: not said
+    // (Evidence In Prepared Drafts).
+    std::function<std::string(const ItemSource& source)> source_author;
     // Cancels the preparation Run, if it is still active, and archives the preparation Thread.
     std::function<void(const std::string& thread_id, const std::string& run_id)> close_preparation;
 };

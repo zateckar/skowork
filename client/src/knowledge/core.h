@@ -124,6 +124,8 @@ struct ExtractedRelation {
     double salience = kDefaultSalience;
     std::string durability = "lasting";
     std::string statement;
+    // add-knowledge-trust design D2: decided, stated, tentative or implausible; unchecked when the answer has none.
+    std::string validity = "unchecked";
 };
 struct Extraction {
     std::vector<ExtractedEntity> entities;
@@ -155,14 +157,22 @@ struct SourceContext {
     std::string breadth;    // direct, group, broadcast; empty when unknown
     std::string folder;     // files: the folder name
     bool organization_sender = false;  // the author is in the signed-in user's organization domain (retrieval boost D5)
+    // add-knowledge-trust design D1, for the knowledge origin (knowledge/standing.h). An empty or false value means the
+    // item was indexed before these fields existed or the Source does not say.
+    std::string author_address;   // the author's address, when known
+    std::string author_internal;  // yes, no, or empty: whether that address is inside the organization
+    bool own_message = false;     // the user wrote it: Sent Items and From, organizer, a hand-written note, all turns
+    std::string written_by;       // skowork: sent without approval; skowork_approved: written by Skowork, approved
+    bool junk = false;            // from the junk folder
 };
 // One rating of the background pass for an existing fact (design D7): its index in the request, salience, durability.
 struct RelationScore {
     int index = -1;
     double salience = kDefaultSalience;
     std::string durability = "lasting";
+    std::string validity = "unchecked";
 };
-// The answer to a scoring request: {"ratings": [{"i", "salience", "durability"}]}. Entries outside 0..count-1 are
+// The answer to a scoring request: {"ratings": [{"i", "salience", "durability", "validity"}]}. Entries outside 0..count-1 are
 // ignored; nullopt when the answer is not JSON.
 std::optional<std::vector<RelationScore>> parse_relation_scores(std::string_view text, int count);
 // Addressing breadth (design D1): one recipient or a direct Chat is direct, 2 to 10 group, more broadcast.
@@ -174,6 +184,8 @@ SourceContext source_context_from_json(const json& j);
 std::string render_passage(int index, const std::string& date, const SourceContext& context, std::string_view text);
 // A durability word, lower-cased; anything but temporary and trivial is lasting.
 std::string normalize_durability(std::string_view durability);
+// A validity word, lower-cased; anything unknown or missing is unchecked, never valid (add-knowledge-trust design D2).
+std::string normalize_validity(std::string_view validity);
 
 // ---- Retrieval weights (add-knowledge-salience design D5) ---------------------------------------------------------------
 
@@ -189,11 +201,13 @@ std::string importance_level(double salience);
 
 // The version of the triage rules; a stored lower version triggers the one-time cleanup (design D3).
 // 2: the cleanup also queues every Thread for indexing, so Threads indexed with the run-time line are indexed again.
-// 3: Local App names match spelling variants. 4: rubric 2 is rated.
-inline constexpr int kTriageRules = 4;
+// 3: Local App names match spelling variants. 4: rubric 2 is rated. 5: rubric 3 is rated, and Threads are indexed again
+// with one speaker per passage (add-knowledge-trust design D13).
+inline constexpr int kTriageRules = 5;
 // The version of the rating rubric (design D1): facts are rated again only when it changes, not with every rules
 // change. Rules 1 and 2 came with rubric 1. Rubric 2: "Me" and the passage author are the user, not a placeholder.
-inline constexpr int kTriageRubric = 2;
+// Rubric 3: "Me" is the passage's author, who is the user only where the client says so; every fact gets a validity.
+inline constexpr int kTriageRubric = 3;
 // The output cap of extraction, rating and resolution requests: a reasoning model spends it on reasoning first.
 inline constexpr int kKnowledgeOutputTokens = 8192;
 // Why an entity name is never kept: "assistant" (Skowork itself; in a Thread also a well-known AI assistant or model,

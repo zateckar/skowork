@@ -39,6 +39,8 @@ struct TeamsEnv {
     // Reads one cache folder into an Extraction. Default: snapshot, LevelDB, IndexedDB, extract. Tests replace it.
     std::function<Result<Extraction>(const std::filesystem::path& cache)> read;
     bool background = true;
+    // The knowledge origin and Standing of a sender as Tool result fields; unset: the fields are left out.
+    std::function<json(const std::string& name, const std::string& address, bool mine)> sender_origin;
 };
 
 // teams.message | teams.updated | teams.deleted.

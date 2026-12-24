@@ -47,6 +47,13 @@ struct MailEnv {
     // Outlook" setting.
     std::function<bool()> outlook_installed;
     std::function<std::unique_ptr<outlook::OutlookSession>(std::function<bool()> may_start)> outlook_factory;
+    // The knowledge origin and Standing of a message's author and of an event's organizer as Tool result fields (Origin In
+    // Mail Results); `folder` is the message's well-known folder name or empty. Unset: the fields are left out.
+    std::function<json(const StoredMessage& message, const std::string& folder)> message_origin;
+    std::function<json(const StoredEvent& event)> event_origin;
+    // Mail Check for mail.send: what goes back to the agent before the call is decided, and what the Approval shows.
+    std::function<std::optional<std::string>(const std::string& run_id, const json& args)> check_before_send;
+    std::function<json(const std::string& run_id, const json& args)> check_preview;
 };
 
 // The connection of the current configuration. Replaced when policy changes; tools hold the one they started with.

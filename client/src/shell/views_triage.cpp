@@ -100,6 +100,8 @@ void PagePane::build_triage(Node& c) {
                        [configure](bool v) { configure({{"teams", v}}, "settings.triage.saved"); });
         setting_switch(c, "triage-auto-prepare", shell_.t("settings.triage.auto_prepare"), jbool(s, "auto_prepare", true), false,
                        [configure](bool v) { configure({{"auto_prepare", v}}, "settings.triage.saved"); });
+        setting_switch(c, "triage-routine-replies", shell_.t("settings.triage.routine_replies"), jbool(s, "routine_replies"),
+                       !jbool(s, "auto_prepare", true), [configure](bool v) { configure({{"routine_replies", v}}, "settings.triage.saved"); });
 
         // Responsibilities: what the model classifies against.
         c.emplace<ui::Label>(shell_.ui(), shell_.t("settings.triage.responsibilities"), TextStyle::body_strong)->role = ui::Role::heading;

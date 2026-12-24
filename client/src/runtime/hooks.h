@@ -58,6 +58,8 @@ struct ToolCallInfo {
     bool own_data = false;
     std::vector<ToolResource> resources;
     std::optional<SkillDeclaration> skill;
+    // A handler before this one already requires an Approval (set by HookRegistry::decide).
+    bool needs_approval = false;
     // Untrusted content present in the Run's context (an Approval item shows it).
     std::vector<Provenance> untrusted_context;
 };

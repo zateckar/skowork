@@ -1,4 +1,5 @@
 #include "inbox/inbox_store.h"
+#include "runtime/run_store.h"
 
 #include "base/json.h"
 #include "base/strings.h"
@@ -514,6 +515,9 @@ Status InboxStore::delete_thread(const std::string& thread_id) {
     const bool ledger = has_table("tool_operations");
     const bool seen_files = has_table("thread_file_states");
     return db_.transaction([&]() -> Status {
+        // Mail Skowork wrote stays recognisable as such (client/knowledge-graph Knowledge Origin).
+        if (ledger)
+            if (Status s = runtime::keep_sent_mail_marks(db_, thread_id); !s) return s;
         const char* statements[] = {
             "DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE thread_id=?1)",
             "DELETE FROM action_items WHERE thread_id=?1",

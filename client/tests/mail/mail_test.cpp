@@ -671,8 +671,13 @@ TEST(MailTools, DraftSendApprovalFloorMoveAndDelete) {
                  {"cc", {"eva.schneider@acme-test.example"}},
                  {"subject", "RE: Budget Q4"},
                  {"body", "Thursday 10:00, Room 4.12."},
-                 {"reply_to", tom_msg}},
+                 {"reply_to", tom_msg},
+                 // For the Mail Check only (add-knowledge-trust design D10): never part of the message.
+                 {"basis", json::array({{{"claim", "BASISTEXT"}, {"source", "mail:" + tom_msg}}})},
+                 {"open_points", json::array({"OPENPOINT"})}},
                 &ok);
+    EXPECT_EQ(f.mock.ctl("GET", "/sends").dump().find("BASISTEXT"), std::string::npos);
+    EXPECT_EQ(f.mock.ctl("GET", "/sends").dump().find("OPENPOINT"), std::string::npos);
     ASSERT_TRUE(ok) << out.dump();
     const json sends = f.mock.ctl("GET", "/sends?kind=mail");
     ASSERT_EQ(sends.size(), 1u);

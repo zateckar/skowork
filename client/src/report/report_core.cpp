@@ -104,6 +104,7 @@ json build(const Digest& d, size_t preview, size_t keep) {
         if (m.is_read) j["already_read"] = true;
         if (m.has_attachments) j["attachments"] = true;
         if (m.to_user) j["to_user"] = true;
+        if (!m.origin.empty()) j["origin"] = m.origin;
         mail.push_back(std::move(j));
     }
     for (size_t i = 0; i < d.chats.size() && i < keep; ++i) {
@@ -111,6 +112,7 @@ json build(const Digest& d, size_t preview, size_t keep) {
         json j = {{"conversation_id", c.conversation_id}, {"message_id", c.message_id}, {"conversation", c.conversation},
                   {"from", c.from}, {"sent", c.sent}, {"text", cut(c.text, preview)}};
         if (c.addressed) j["addressed_to_user"] = true;
+        if (!c.origin.empty()) j["origin"] = c.origin;
         chats.push_back(std::move(j));
     }
     for (const auto& a : d.agenda) {
@@ -166,7 +168,9 @@ std::string instructions(std::string_view language) {
            "- Today: the day's meetings in time order (time, subject, place or online). Busy-only entries are private: say only "
            "\"Busy\".\n"
            "- Worth knowing: the mail and Teams messages the user should be aware of, one bullet per topic, newest first, "
-           "unread first. Leave out newsletters, automated notifications and chatter. Cite every source.\n"
+           "unread first. Leave out newsletters, automated notifications and chatter. Cite every source. "
+           "origin says whose word an entry is: say who claims it unless it is the user, never present what someone outside the "
+           "organization (origin external) or unknown says as a fact, and leave out what is impossible or plainly a joke or spam.\n"
            "- To act on: the Agenda items from the data (overdue first, then by due date), each linked to #/agenda/<its id>. "
            "Do not invent new tasks; if a "
            "message seems to need action but has no Agenda item, mention it under Worth knowing.\n"

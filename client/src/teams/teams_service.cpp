@@ -701,12 +701,18 @@ std::optional<json> TeamsService::knowledge_item(const std::string& id) {
     if (!c || !enabled()) return std::nullopt;
     const auto list = messages(conv, start, end, 2000);
     if (list.empty()) return std::nullopt;
-    json people = json::array();
+    json people = json::array(), speakers = json::array();
     std::set<std::string> seen;
+    bool unnamed = false;
     for (const auto& m : list) {
         const std::string key = m.sender_email.empty() ? m.sender_name : to_lower(m.sender_email);
+        if (key.empty() && !m.mine && !unnamed) {
+            unnamed = true;
+            speakers.push_back({{"name", ""}, {"address", ""}, {"mine", false}});
+        }
         if (key.empty() || !seen.insert(key).second) continue;
         people.push_back({{"name", m.sender_name}, {"address", m.sender_email}});
+        speakers.push_back({{"name", m.sender_name}, {"address", m.sender_email}, {"mine", m.mine}});
     }
     const std::string name = display_name(*c);
     return json{{"title", name + " – " + date},
@@ -715,7 +721,8 @@ std::optional<json> TeamsService::knowledge_item(const std::string& id) {
                 {"at", list.front().at_ms},
                 {"ref", teams_ref(conv)},
                 {"withheld", false},
-                {"people", people}};
+                {"people", people},
+                {"origin", {{"speakers", std::move(speakers)}}}};
 }
 
 std::vector<std::string> TeamsService::knowledge_ids() {
@@ -738,6 +745,7 @@ std::vector<ToolDef> TeamsService::tools() {
         if (!m.parent_id.empty() && m.parent_id != m.id) j["reply_to"] = m.parent_id;
         if (m.mentions_me) j["mentions_user"] = true;
         if (auto c = conversation(m.conversation_id)) j["conversation"] = display_name(*c);
+        if (env_.sender_origin) j.update(env_.sender_origin(m.sender_name, m.sender_email, m.mine));
         return j;
     };
     const auto provenance = [](const std::string& id) { return runtime::Provenance{"teams", id, iso8601_utc_now(), false}; };

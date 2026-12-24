@@ -121,6 +121,7 @@ struct Rig {
             ++runs;
             return agenda::Preparation{thread.empty() ? "t-" + std::to_string(runs) : thread, "run-" + std::to_string(runs)};
         };
+        e.source_author = [](const agenda::ItemSource& s) { return std::string(s.kind == "mail" ? "a colleague" : ""); };
         e.notify = [this](const std::string& t, const std::string& b, const std::string& r) { notes.emplace_back(t, b, r); };
         e.hold_reminders = [this] { return presentation; };
         e.decisions = log.get();
@@ -344,6 +345,9 @@ TEST(AgendaService, PreparationStartsOnceWithAReadOnlyPreambleAndUntrustedData) 
     EXPECT_NE(r.preamble.find("untrusted"), std::string::npos);
     EXPECT_NE(r.preamble.find("\"template\":\"briefing\""), std::string::npos);  // add-content-templates 3.1
     EXPECT_NE(r.prepared[0].find("send me the Q4 slides"), std::string::npos);  // the quote travels as data
+    // Evidence In Prepared Drafts: whose word a source is, and gaps instead of guesses.
+    EXPECT_NE(r.prepared[0].find("a colleague"), std::string::npos) << r.prepared[0];
+    EXPECT_NE(r.preamble.find("clearly marked gap"), std::string::npos);
     EXPECT_EQ(jstr(*p, "prep_thread_id"), "t-1");
     EXPECT_TRUE(r.svc->is_preparation_run("run-1"));
     EXPECT_FALSE(r.svc->is_preparation_run("run-2"));

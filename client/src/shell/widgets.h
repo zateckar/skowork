@@ -7,10 +7,17 @@
 #include <utility>
 #include <vector>
 
+#include "base/json.h"
 #include "ui/elements.h"
 #include "ui/window.h"
 
 namespace wb::shell {
+
+class Shell;
+
+// Mail Check above a message (client/work-inbox Mail Check On The Approval Card): the findings as sentences, why an
+// unattended mail waits, and the sources with their Standing. `editing`: the text may differ from the one compared.
+void build_mail_check(Shell& shell, ui::Node& parent, const std::string& id, const json& check, bool editing);
 
 // A wrapping label in body text.
 inline ui::Label* add_text(ui::Node& parent, ui::Ui& u, const std::u16string& s, ui::Paint color = ui::Paint::text,

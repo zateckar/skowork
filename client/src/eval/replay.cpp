@@ -57,18 +57,22 @@ std::vector<mail::Person> people_of(const json& list) {
 }
 
 // The same text and context as live triage (improve-triage-judgement D1), from the exported item.
-std::string event_text(const json& rec, size_t limit, const std::vector<std::string>& user_emails) {
+std::string event_text(const json& rec, size_t limit, const std::vector<std::string>& user_emails,
+                       const std::function<std::string(const std::string&)>& author) {
     const std::string kind = jstr(rec, "_kind");
     const json& it = rec["item"];
+    const auto whose = [&](const std::string& address) { return author ? author(address) : std::string{}; };
     if (kind == "teams") {
         triage::TeamsContext tc;
         tc.kind = triage::teams_conversation_kind(jstr(it, "conversation_type"));
         tc.mentions = jbool(it, "mentions_me");
+        tc.author = whose(jstr(it["sender"], "address", jstr(it["sender"], "email")));
         return triage::teams_event_text(jstr(it["sender"], "name"), jstr(it, "topic"), jint(it, "at"), jstr(it, "text"), limit, &tc);
     }
     if (kind == "calendar")
         return triage::calendar_event_text(jstr(it, "subject"), person_of(it["organizer"]), jint(it, "start_at"), jint(it, "end_at"),
-                                           jstr(it, "location"), jbool(it, "cancelled"), jstr(it, "body"), limit);
+                                           jstr(it, "location"), jbool(it, "cancelled"), jstr(it, "body"), limit,
+                                           whose(person_of(it["organizer"]).address));
     triage::MailItem m;
     m.from = person_of(it["from"]);
     m.subject = jstr(it, "subject");
@@ -78,6 +82,7 @@ std::string event_text(const json& rec, size_t limit, const std::vector<std::str
     m.to = people_of(it.value("to", json::array()));
     m.cc = people_of(it.value("cc", json::array()));
     m.replied = jbool(it, "user_replied");
+    m.author = whose(m.from.address);
     return triage::mail_item_text(m, user_emails, limit);
 }
 
@@ -204,7 +209,7 @@ void Replayer::run(ReplayRequest r, Variant v, std::string id) {
                 std::map<std::string, long long> source_ms;
                 const std::vector<std::string> emails = env_.identity ? env_.identity().emails : std::vector<std::string>{};
                 for (size_t k = i; k < end; ++k) {
-                    events.push_back({jstr(items[k], "id"), "r1", event_text(items[k], static_cast<size_t>(v.number("triage.body_limit")), emails)});
+                    events.push_back({jstr(items[k], "id"), "r1", event_text(items[k], static_cast<size_t>(v.number("triage.body_limit")), emails, env_.author)});
                     source_ms[jstr(items[k], "id")] = source_ms_of(items[k]);
                 }
                 const long long now_ms = env_.now ? env_.now() : 0;
@@ -330,7 +335,7 @@ void Replayer::run(ReplayRequest r, Variant v, std::string id) {
                             json rels = json::array();
                             for (const auto& rel : ex->relations)
                                 rels.push_back({{"subject", rel.subject}, {"predicate", rel.predicate}, {"object", rel.object},
-                                                {"salience", rel.salience}, {"durability", rel.durability}, {"statement", rel.statement}});
+                                                {"salience", rel.salience}, {"durability", rel.durability}, {"validity", rel.validity}, {"statement", rel.statement}});
                             (void)out->write({{"id", jstr(rec, "id")}, {"result", {{"relations", rels}}}});
                         }
                     }

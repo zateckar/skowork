@@ -177,9 +177,9 @@ struct ToolDef {
     // Offered only in top-level Runs that are not Unattended runs (add-agent-created-skills design D10): a Child Run or
     // an Unattended run does not see the tool, and a call from one fails with an error.
     bool attended_only = false;
-    // Extra facts for the Approval payload of a call, computed from the arguments (for example what a Skill save
-    // changes). The payload carries them under "preview"; unset: none.
-    std::function<json(const json& args)> approval_preview;
+    // Extra facts for the Approval payload of a call, computed from the Run and the arguments (for example what a Skill
+    // save changes, or what the mail check found). The payload carries them under "preview"; unset or null: none.
+    std::function<json(const std::string& run_id, const json& args)> approval_preview;
     // The files and URLs a call uses, for the policy's argument checks (paths are taken as given; the policy
     // canonicalises them).
     std::function<std::vector<ToolResource>(const json& args)> resources_of;

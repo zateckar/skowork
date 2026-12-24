@@ -36,6 +36,9 @@ struct StartOptions {
     // counts as untrusted context for every policy decision of the Run.
     std::optional<Provenance> untrusted;
     std::string preamble;
+    // What an event adds behind the user's own prompt (a Trigger's file path): part of the message, but not the user's words
+    // (client/mail-calendar Evidence For The Mail Check).
+    std::string event_detail;
 };
 
 // The four resolutions of an Approval (client/agent-runtime Approval Interrupts).

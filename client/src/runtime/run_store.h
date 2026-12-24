@@ -83,6 +83,20 @@ struct ThreadSummary {
 // The English reason of a continuation blocker code (RunStore::continuation_blocker_code), for errors and logs.
 std::string continuation_blocker_text(const std::string& code);
 
+// What stays of a mail Skowork wrote after its Thread is deleted (add-knowledge-trust D11): no text, only hashes.
+struct SentMailMark {
+    std::string id;                  // the operation, or a send from a form
+    std::vector<std::string> marks;  // sent_mail_mark of the subject and each recipient
+    std::string at;                  // ISO 8601 UTC
+    std::string reply_to;            // the answered mail's id
+    bool approved = false, draft = false;
+};
+std::string sent_mail_mark(const std::string& subject, const std::string& recipient);
+// The subject and the recipients of a mail.send or mail.draft call; what the call left out comes from its result.
+json sent_mail_args(json args, const std::string& content);
+// Keeps the marks of a Thread's mail; called in the transaction that deletes the Thread.
+Status keep_sent_mail_marks(Database& db, const std::string& thread_id);
+
 class RunStore {
 public:
     RunStore(Database& db, const Clock& clock) : db_(db), clock_(clock) {}
@@ -132,6 +146,12 @@ public:
     [[nodiscard]] std::optional<OperationRecord> operation(const std::string& id);
     [[nodiscard]] std::optional<OperationRecord> operation_by_action(const std::string& action_id);
     [[nodiscard]] std::vector<OperationRecord> operations_of_run(const std::string& run_id);
+    // The dispatched calls of one Tool that may have taken effect, created in [from, to] (ISO 8601 UTC), oldest first.
+    [[nodiscard]] std::vector<OperationRecord> operations_of_tool(const std::string& tool, const std::string& from, const std::string& to);
+    std::vector<ContextMessage> thread_messages(const std::string& thread_id, const std::string& except_run);
+    // A mail Skowork wrote that has no operation: sent or drafted from the Agenda form, where the user presses the button.
+    Status record_sent_mail(const std::string& id, const json& args, bool draft);
+    [[nodiscard]] std::vector<SentMailMark> sent_mail_marks(const std::string& from, const std::string& to);
     // The Thread holds a call whose outcome is unknown: the Unknown Effect Guard applies to its Runs.
     [[nodiscard]] bool thread_has_unknown(const std::string& thread_id);
     [[nodiscard]] std::vector<OperationRecord> unknown_operations(const std::string& thread_id);
@@ -228,7 +248,6 @@ public:
     [[nodiscard]] Database& db() { return db_; }
 
 private:
-    std::vector<ContextMessage> thread_messages(const std::string& thread_id, const std::string& except_run);
     std::vector<RunRecord> subtree_locked(const std::string& run_id);
     Status classify_unfinished(const RunRecord& run);
     std::optional<OperationRecord> read_operation(Statement& st);

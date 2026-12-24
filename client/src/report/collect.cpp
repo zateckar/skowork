@@ -72,12 +72,12 @@ Digest collect_digest(const CollectSources& src, long long since, long long now)
             for (const auto& a : m.to)
                 if (!me.empty() && to_lower(a) == me) to_user = true;
             d.mail.push_back({m.id, m.subject, m.from_name.empty() ? m.from_address : m.from_name + " <" + m.from_address + ">",
-                              local_minute(m.received_at), m.body.empty() ? m.preview : m.body, m.is_read, m.has_attachments, to_user});
+                              local_minute(m.received_at), m.body.empty() ? m.preview : m.body, m.is_read, m.has_attachments, to_user, m.origin});
         }
     if (src.chats)
         for (const auto& m : src.chats(since, now - 14LL * 86'400'000, kMaxItemsPerList))
             d.chats.push_back({m.conversation_id, m.message_id, m.conversation, m.sender, local_minute(m.at_ms), m.text,
-                               m.mentions_me || m.conversation_type == "chat"});
+                               m.mentions_me || m.conversation_type == "chat", m.origin});
     if (src.agenda) {
         const json l = src.agenda();
         for (const auto& it : l.value("items", json::array())) {

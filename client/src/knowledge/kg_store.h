@@ -50,10 +50,12 @@ inline constexpr int kKgPreviewAnalysisSchemaVersion = 12;
 inline constexpr int kKgPublicationSchemaVersion = 13;
 // Their withdrawal outbox (task 10.3).
 inline constexpr int kKgPublicationWithdrawalSchemaVersion = 14;
-// The latest schema: salience, durability and statements of relations, the user's importance marks, and the Source
+// Salience, durability and statements of relations, the user's importance marks, and the Source
 // context of items (add-knowledge-salience migration plan).
 inline constexpr int kKgSalienceSchemaVersion = 15;
-inline constexpr int kKgSchemaVersion = kKgSalienceSchemaVersion;
+// The validity of relations (add-knowledge-trust design D2, D13).
+inline constexpr int kKgValiditySchemaVersion = 16;
+inline constexpr int kKgSchemaVersion = kKgValiditySchemaVersion;
 // Open suggested category names, and facts in one, at most.
 inline constexpr int kMaxCategoryNameSuggestions = 20;
 inline constexpr int kMaxCategoryNameFacts = 50;
@@ -308,6 +310,7 @@ struct RelationRow {
     double salience = kDefaultSalience;
     std::string durability = "lasting", statement;
     bool scored = false;
+    std::string validity = "unchecked";  // decided, stated, tentative, implausible or unchecked (add-knowledge-trust D2)
 };
 
 // The importance rating of a relation as the model or the background pass gave it (add-knowledge-salience design D2).
@@ -315,6 +318,7 @@ struct RelationRating {
     double salience = kDefaultSalience;
     std::string durability = "lasting", statement;
     bool scored = true;
+    std::string validity = "unchecked";
 };
 
 struct FactRow {
@@ -692,8 +696,10 @@ public:
     // Finds or creates the entity: a Person by lower-cased email when there is one, anything else by type and normalised
     // name. A Person without an address is linked to an existing Person only when the name matches one unambiguously.
     // With create_new false it only looks up: 0 when the entity does not exist yet, and nothing is written.
+    // vouched false: the name comes from outside the organization. An address then gets its own Person, and no known
+    // Person gains an address or a name from it (add-knowledge-trust design D6).
     long long resolve_entity(const std::string& type, const std::string& name, const std::string& email, long long now,
-                             bool create_new = true);
+                             bool create_new = true, bool vouched = true);
     std::optional<EntityRow> entity(long long id);
     std::vector<EntityRow> find_entities(const std::string& query, int limit);
     std::vector<EntitySearchRow> find_entities_page(const std::string& query, int limit,
@@ -740,8 +746,18 @@ public:
     std::map<long long, double> chunk_salience(const std::vector<long long>& chunk_ids);
     // The statement of the most important relation extracted from each chunk that has one.
     std::map<long long, std::string> chunk_statements(const std::vector<long long>& chunk_ids);
+    // The relations extracted from the chunks, and every relation that makes the same claim (newest first).
+    std::vector<RelationRow> relations_of_chunks(const std::vector<long long>& chunk_ids);
+    std::vector<RelationRow> relations_claiming(long long subject, const std::string& predicate, long long object, int limit);
     // The Source context of an item as stored JSON; empty for items indexed before the context existed.
     std::string item_context(long long item_id);
+    // The correction of stored contexts (add-knowledge-trust design D13): a page of a Source's items by id, and one
+    // write of their contexts with the progress of the pass.
+    bool contexts_writable();
+    std::set<std::string> items_without_heading(const std::string& source);  // with a passage that has none
+    std::vector<ItemRow> items_of_source(const std::string& source, long long after_id, int limit);
+    Status set_item_contexts(const std::vector<std::pair<long long, std::string>>& contexts, const std::string& meta_key,
+                             const std::string& meta_value);
     // Candidates dropped as trivial or below the threshold on a day, by Source (counts only, no content).
     std::map<std::string, long long> dropped_candidates(const std::string& day);
     void add_dropped_candidates(const std::string& day, const std::string& source, long long n);

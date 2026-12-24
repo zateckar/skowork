@@ -46,6 +46,8 @@ skowork_fuzz_target(fuzz_skill_package skill_package_fuzz.cpp)
 target_link_libraries(fuzz_skill_package PRIVATE wb_skills_core)
 skowork_fuzz_target(fuzz_graph_parse graph_parse_fuzz.cpp)
 target_link_libraries(fuzz_graph_parse PRIVATE wb_mail_core)
+skowork_fuzz_target(fuzz_mail_grounding mail_grounding_fuzz.cpp)
+target_link_libraries(fuzz_mail_grounding PRIVATE wb_mail_core)
 skowork_fuzz_target(fuzz_kg_chunk kg_chunk_fuzz.cpp)
 target_link_libraries(fuzz_kg_chunk PRIVATE wb_knowledge_core)
 skowork_fuzz_target(fuzz_kg_analysis kg_analysis_fuzz.cpp)
@@ -114,6 +116,9 @@ if(SKOWORK_TESTS AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   file(GLOB graph_parse_seeds ${SKOWORK_FUZZ_CORPUS}/graph_parse/*)
   add_test(NAME fuzz_graph_parse_smoke
            COMMAND fuzz_graph_parse -runs=200000 -seed=1 -max_len=8192 -dict=${SKOWORK_FUZZ_CORPUS}/graph_parse.dict ${graph_parse_seeds})
+  file(GLOB mail_grounding_seeds ${SKOWORK_FUZZ_CORPUS}/mail_grounding/*)
+  add_test(NAME fuzz_mail_grounding_smoke
+           COMMAND fuzz_mail_grounding -runs=50000 -seed=1 -max_len=8192 -dict=${SKOWORK_FUZZ_CORPUS}/mail_grounding.dict ${mail_grounding_seeds})
   file(GLOB kg_chunk_seeds ${SKOWORK_FUZZ_CORPUS}/kg_chunk/*)
   add_test(NAME fuzz_kg_chunk_smoke
            COMMAND fuzz_kg_chunk -runs=200000 -seed=1 -max_len=8192 -dict=${SKOWORK_FUZZ_CORPUS}/kg_chunk.dict ${kg_chunk_seeds})
@@ -128,7 +133,7 @@ if(SKOWORK_TESTS AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_test(NAME fuzz_speech_archive_smoke COMMAND fuzz_speech_archive -runs=100000 -seed=1 -max_len=16384 ${speech_archive_seeds})
   set_tests_properties(fuzz_triage_classifier_smoke fuzz_agenda_detection_smoke fuzz_tool_args_smoke fuzz_sse_smoke fuzz_policy_paths_smoke fuzz_html_smoke fuzz_ooxml_smoke fuzz_mcp_smoke
                        fuzz_cdp_smoke fuzz_markdown_smoke fuzz_telemetry_redaction_smoke fuzz_skill_md_smoke fuzz_skill_package_smoke
-                       fuzz_graph_parse_smoke fuzz_kg_chunk_smoke fuzz_kg_analysis_smoke fuzz_meeting_container_smoke
+                       fuzz_graph_parse_smoke fuzz_mail_grounding_smoke fuzz_kg_chunk_smoke fuzz_kg_analysis_smoke fuzz_meeting_container_smoke
                        fuzz_speech_manifest_smoke fuzz_speech_archive_smoke PROPERTIES LABELS fuzz TIMEOUT 600)
   if(WIN32)
     file(GLOB pdf_seeds ${SKOWORK_FUZZ_CORPUS}/pdf/*)

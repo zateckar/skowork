@@ -56,7 +56,7 @@ public:
         const json data = parse_json(r.messages.at(1).content).value_or(json::object());
         json results = json::array();
         for (const auto& e : data.value("events", json::array()))
-            results.push_back({{"key", jstr(e, "key")}, {"outcome", "relevant"}, {"reason", "Budget work"}});
+            results.push_back({{"key", jstr(e, "key")}, {"outcome", "relevant"}, {"reason", "Budget work"}, {"action", "required"}, {"category", "request"}});
         model::ChatResponse out;
         out.finish_reason = "stop";
         out.text = json{{"results", results}}.dump();
@@ -136,7 +136,7 @@ TEST(DurableEndToEndChild, SuggestStartApproveSendThenStop) {
     svc.start();
     env.start();
     const auto stop = [&folder](const std::string& at, const std::string& detail = {}) { write_json(folder, "stage", {{"at", at}, {"detail", detail}}); };
-    if (!triage.configure({{"enabled", true}}) || !svc.connect() || !svc.sync_now()) return stop("baseline");
+    if (!triage.configure({{"enabled", true}, {"auto_prepare", false}}) || !svc.connect() || !svc.sync_now()) return stop("baseline");
     write_json(folder, "baseline", json::object());
     if (!wait_file(folder / "go.json", 60s)) return stop("go");
     if (!svc.sync_now()) return stop("sync");

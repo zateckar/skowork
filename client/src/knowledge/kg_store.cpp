@@ -719,6 +719,13 @@ CREATE TABLE dropped_candidates(
   dropped INTEGER NOT NULL,
   PRIMARY KEY(day, source)) WITHOUT ROWID;
 )sql"},
+        // add-knowledge-trust (design D2, D13): whether a claim makes sense in itself. Existing relations read as
+        // unchecked until the background rating judges them.
+        {kKgValiditySchemaVersion, R"sql(
+ALTER TABLE relations ADD COLUMN validity TEXT NOT NULL DEFAULT 'unchecked'
+  CHECK(validity IN ('unchecked','decided','stated','tentative','implausible'));
+CREATE INDEX relations_claim ON relations(subject, predicate, object);
+)sql"},
     };
     return m;
 }
@@ -1853,12 +1860,24 @@ ConsistencyWork KgStore::consistency_work(int limit, int related, int passage_li
         "JOIN knowledge_revisions v ON v.id=e.revision_id JOIN chunks c ON c.id=e.chunk_id AND c.item_id=v.item_id "
         "WHERE s.fact_id=?1 AND s.state IN ('current','unverified') AND v.current=1 AND e.precision='passage' "
         "AND CAST(e.excerpt AS BLOB)=CAST(c.text AS BLOB) ORDER BY c.id LIMIT ?2");
+    // A fact whose every claim is set aside disputes nothing (add-knowledge-trust design D4).
+    const auto set_aside = [&](const KnowledgeFactRow& f) {
+        if (db_->user_version() < kKgValiditySchemaVersion) return false;
+        auto claims = db_->prepare("SELECT count(*), sum(validity='implausible') FROM relations WHERE subject=?1 AND predicate=?2 AND object=?3");
+        claims.bind(1, f.subject).bind(2, f.predicate).bind(3, f.object);
+        return claims.step() && claims.col_int(0) > 0 && claims.col_int(0) == claims.col_int(1);
+    };
     const auto load = [&](long long id) -> bool {
         if (out.facts.count(id)) return true;
         if (!fact_supported(*db_, id) || fact_rejected(*db_, id)) return false;
         auto fact = read_fact(*db_, id);
         if (!fact) return false;
+        const bool ignored = set_aside(*fact);
         CategoryCandidate f{std::move(*fact), {}};
+        if (ignored) {  // without passages it is recorded as checked and compared with nothing
+            out.facts.emplace(id, std::move(f));
+            return true;
+        }
         passages.reset();
         passages.bind(1, id).bind(2, static_cast<long long>(passage_limit));
         while (passages.step())
@@ -2962,7 +2981,7 @@ bool KgStore::consistency_checked(long long fact_id) {
 
 Status KgStore::record_publication(const PublicationRow& p) {
     const std::lock_guard lock(db_->mutex());
-    if (db_->user_version() < kKgSchemaVersion) return make_error("schema", "Publications are not available yet.");
+    if (db_->user_version() < kKgPublicationWithdrawalSchemaVersion) return make_error("schema", "Publications are not available yet.");
     json groups = p.groups, categories = p.categories;
     return db_->transaction([&]() -> Status {
         auto del = db_->prepare("DELETE FROM knowledge_publications WHERE id=?1");
@@ -2992,7 +3011,7 @@ std::string withdrawal_operation() { return "w-" + random_urlsafe(12); }
 Status KgStore::queue_entry_withdrawals(const std::vector<PublicationWithdrawal>& w) {
     if (w.empty()) return {};
     const std::lock_guard lock(db_->mutex());
-    if (db_->user_version() < kKgSchemaVersion) return {};
+    if (db_->user_version() < kKgPublicationWithdrawalSchemaVersion) return {};
     return db_->transaction([&]() -> Status {
         auto s = db_->prepare("UPDATE knowledge_publication_entries SET state='withdrawing',reason=?3,operation_id=?4,expected_revision=NULL "
                               "WHERE publication_id=?1 AND entry_id=?2 AND state='published'");
@@ -3007,7 +3026,7 @@ Status KgStore::queue_entry_withdrawals(const std::vector<PublicationWithdrawal>
 
 Status KgStore::queue_publication_withdrawal(const std::string& id) {
     const std::lock_guard lock(db_->mutex());
-    if (db_->user_version() < kKgSchemaVersion) return make_error("schema", "Publications are not available yet.");
+    if (db_->user_version() < kKgPublicationWithdrawalSchemaVersion) return make_error("schema", "Publications are not available yet.");
     auto s = db_->prepare("UPDATE knowledge_publications SET state='withdrawing',operation_id=?2,expected_revision=NULL,error='' "
                           "WHERE id=?1 AND state='published'");
     s.bind(1, id).bind(2, withdrawal_operation());
@@ -3016,7 +3035,7 @@ Status KgStore::queue_publication_withdrawal(const std::string& id) {
 
 Result<long long> KgStore::withdrawal_revision(const std::string& id, const std::string& entry_id) {
     const std::lock_guard lock(db_->mutex());
-    if (db_->user_version() < kKgSchemaVersion) return make_error("schema", "Publications are not available yet.");
+    if (db_->user_version() < kKgPublicationWithdrawalSchemaVersion) return make_error("schema", "Publications are not available yet.");
     long long revision = 0;
     const auto status = db_->transaction([&]() -> Status {
         auto fix = entry_id.empty()
@@ -3042,7 +3061,7 @@ Result<long long> KgStore::withdrawal_revision(const std::string& id, const std:
 
 Status KgStore::acknowledge_withdrawal(const std::string& id, const std::string& entry_id, long long revision) {
     const std::lock_guard lock(db_->mutex());
-    if (db_->user_version() < kKgSchemaVersion) return {};
+    if (db_->user_version() < kKgPublicationWithdrawalSchemaVersion) return {};
     return db_->transaction([&]() -> Status {
         auto del = entry_id.empty() ? db_->prepare("DELETE FROM knowledge_publication_entries WHERE publication_id=?1")
                                     : db_->prepare("DELETE FROM knowledge_publication_entries WHERE publication_id=?1 AND entry_id=?2");
@@ -3063,7 +3082,7 @@ Status KgStore::acknowledge_withdrawal(const std::string& id, const std::string&
 
 Status KgStore::restart_withdrawal(const std::string& id, const std::string& entry_id) {
     const std::lock_guard lock(db_->mutex());
-    if (db_->user_version() < kKgSchemaVersion) return {};
+    if (db_->user_version() < kKgPublicationWithdrawalSchemaVersion) return {};
     auto s = entry_id.empty()
                  ? db_->prepare("UPDATE knowledge_publications SET operation_id=?3,expected_revision=NULL WHERE id=?1 AND state='withdrawing'")
                  : db_->prepare("UPDATE knowledge_publication_entries SET operation_id=?3,expected_revision=NULL WHERE publication_id=?1 "
@@ -3074,7 +3093,7 @@ Status KgStore::restart_withdrawal(const std::string& id, const std::string& ent
 
 Status KgStore::set_publication_server_state(const std::string& id, long long revision, const std::string& state, const std::string& removal) {
     const std::lock_guard lock(db_->mutex());
-    if (db_->user_version() < kKgSchemaVersion) return {};
+    if (db_->user_version() < kKgPublicationWithdrawalSchemaVersion) return {};
     return db_->transaction([&]() -> Status {
         auto up = db_->prepare("UPDATE knowledge_publications SET revision=?2,removal=?4,"
                                "state=CASE WHEN ?3='removed' THEN 'removed' WHEN ?3='withdrawn' THEN 'withdrawn' "
@@ -3094,7 +3113,7 @@ Status KgStore::set_publication_server_state(const std::string& id, long long re
 
 Status KgStore::set_publication_error(const std::string& id, const std::string& error) {
     const std::lock_guard lock(db_->mutex());
-    if (db_->user_version() < kKgSchemaVersion) return {};
+    if (db_->user_version() < kKgPublicationWithdrawalSchemaVersion) return {};
     auto s = db_->prepare("UPDATE knowledge_publications SET error=?2 WHERE id=?1");
     s.bind(1, id).bind(2, error);
     return s.run();
@@ -3107,7 +3126,7 @@ Result<std::string> KgStore::save_publication_preview(OperationPreview p) {
     p.token = token;
     p.expires_at = p.created_at + kLifetime;
     const std::lock_guard lock(db_->mutex());
-    if (db_->user_version() < kKgSchemaVersion) return make_error("schema", "Publications are not available yet.");
+    if (db_->user_version() < kKgPublicationWithdrawalSchemaVersion) return make_error("schema", "Publications are not available yet.");
     const auto status = db_->transaction([&]() -> Status {
         auto expired = db_->prepare("DELETE FROM knowledge_publication_previews WHERE expires_at<=?1");
         expired.bind(1, p.created_at);
@@ -3127,7 +3146,7 @@ Result<std::string> KgStore::save_publication_preview(OperationPreview p) {
 
 std::optional<OperationPreview> KgStore::publication_preview(const std::string& token) {
     const std::lock_guard lock(db_->mutex());
-    if (db_->user_version() < kKgSchemaVersion) return std::nullopt;
+    if (db_->user_version() < kKgPublicationWithdrawalSchemaVersion) return std::nullopt;
     auto s = db_->prepare("SELECT target,payload,payload_sha256,policy,summary,generation,created_at,expires_at FROM knowledge_publication_previews "
                           "WHERE token=?1");
     s.bind(1, token);
@@ -3148,7 +3167,7 @@ std::optional<OperationPreview> KgStore::publication_preview(const std::string& 
 
 Status KgStore::delete_publication_preview(const std::string& token) {
     const std::lock_guard lock(db_->mutex());
-    if (db_->user_version() < kKgSchemaVersion) return {};
+    if (db_->user_version() < kKgPublicationWithdrawalSchemaVersion) return {};
     auto s = db_->prepare("DELETE FROM knowledge_publication_previews WHERE token=?1");
     s.bind(1, token);
     return s.run();
@@ -3156,7 +3175,7 @@ Status KgStore::delete_publication_preview(const std::string& token) {
 std::vector<PublicationRow> KgStore::publications() {
     const std::lock_guard lock(db_->mutex());
     std::vector<PublicationRow> out;
-    if (db_->user_version() < kKgSchemaVersion) return out;
+    if (db_->user_version() < kKgPublicationWithdrawalSchemaVersion) return out;
     auto s = db_->prepare("SELECT id,title,groups,categories,revision,payload_sha256,published_at,state,operation_id,expected_revision,error,removal "
                           "FROM knowledge_publications ORDER BY published_at DESC,id");
     while (s.step()) {
@@ -4233,7 +4252,8 @@ std::vector<std::string> words(const std::string& norm) { return split(norm, ' '
 
 }  // namespace
 
-long long KgStore::resolve_entity(const std::string& type, const std::string& name_in, const std::string& email_in, long long now, bool create_new) {
+long long KgStore::resolve_entity(const std::string& type, const std::string& name_in, const std::string& email_in, long long now, bool create_new,
+                                  bool vouched) {
     const std::lock_guard lock(db_->mutex());
     const std::string email = to_lower(trim(email_in));
     std::string name = trim(name_in);
@@ -4263,9 +4283,12 @@ long long KgStore::resolve_entity(const std::string& type, const std::string& na
     if (type == "Person") {
         if (!email.empty()) {
             if (long long id = by_key("person:" + email)) {
-                add_alias(id);
+                if (vouched) add_alias(id);
                 return id;
             }
+            // A name from outside is not proof of who someone is: the address gets its own Person
+            // (add-knowledge-trust design D6).
+            if (!vouched) return create("person:" + email);
             // A Person first seen by name only takes the address when the name matches one person unambiguously.
             auto s = db_->prepare(
                 "SELECT DISTINCT e.id FROM entities e JOIN entity_aliases a ON a.entity_id=e.id WHERE e.type='Person' AND e.email='' AND a.norm=?1");
@@ -4302,7 +4325,7 @@ long long KgStore::resolve_entity(const std::string& type, const std::string& na
             }
         }
         if (hits.size() == 1) {
-            add_alias(*hits.begin());
+            if (vouched) add_alias(*hits.begin());
             return *hits.begin();
         }
         if (long long id = by_key("person-name:" + norm)) return id;
@@ -4446,8 +4469,12 @@ long long KgStore::add_relation(long long subject, const std::string& predicate,
     const auto write = [&]() -> Status {
         // The rating columns exist from the salience schema on; an older database keeps the original columns only.
         const bool rating_columns = db_->user_version() >= kKgSalienceSchemaVersion;
+        const bool validity_column = db_->user_version() >= kKgValiditySchemaVersion;
         auto s = db_->prepare(
-            rating_columns
+            validity_column
+                ? "INSERT INTO relations(subject, predicate, object, confidence, valid_from, valid_to, chunk_id, salience, durability, "
+                  "statement, scored, validity) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)"
+            : rating_columns
                 ? "INSERT INTO relations(subject, predicate, object, confidence, valid_from, valid_to, chunk_id, salience, durability, "
                   "statement, scored) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)"
                 : "INSERT INTO relations(subject, predicate, object, confidence, valid_from, valid_to, chunk_id) "
@@ -4460,6 +4487,7 @@ long long KgStore::add_relation(long long subject, const std::string& predicate,
                 .bind(9, normalize_durability(rating.durability))
                 .bind(10, utf8_truncate(rating.statement, kMaxStatementBytes))
                 .bind(11, static_cast<long long>(rating.scored ? 1 : 0));
+        if (validity_column) s.bind(12, normalize_validity(rating.validity));
         if (Status st = s.run(); !st) return st;
         id = db_->last_insert_id();
         // A relation without a passage (directory enrichment) has no item evidence to record.
@@ -4478,10 +4506,15 @@ long long KgStore::add_relation(long long subject, const std::string& predicate,
 }
 
 namespace {
-constexpr const char* kRelationSelect =
-    "SELECT r.id, r.subject, r.object, ifnull(r.chunk_id, 0), r.predicate, r.valid_from, r.valid_to, r.confidence, s.name, o.name, "
-    "r.salience, r.durability, r.statement, r.scored "
-    "FROM relations r JOIN entities s ON s.id=r.subject JOIN entities o ON o.id=r.object ";
+// The relation columns a database has: one that could not migrate reads the rating and validity defaults.
+std::string relation_select(Database& db) {
+    const int version = db.user_version();
+    return std::string("SELECT r.id, r.subject, r.object, ifnull(r.chunk_id, 0), r.predicate, r.valid_from, r.valid_to, r.confidence, "
+                       "s.name, o.name, ") +
+           (version >= kKgSalienceSchemaVersion ? "r.salience, r.durability, r.statement, r.scored, " : "0.5, 'lasting', '', 0, ") +
+           (version >= kKgValiditySchemaVersion ? "r.validity " : "'unchecked' ") +
+           "FROM relations r JOIN entities s ON s.id=r.subject JOIN entities o ON o.id=r.object ";
+}
 RelationRow read_relation(const Statement& s) {
     RelationRow r;
     r.id = s.col_int(0);
@@ -4498,13 +4531,14 @@ RelationRow read_relation(const Statement& s) {
     r.durability = s.col_text(11);
     r.statement = s.col_text(12);
     r.scored = s.col_int(13) != 0;
+    r.validity = normalize_validity(s.col_text(14));
     return r;
 }
 }  // namespace
 
 std::vector<RelationRow> KgStore::relations_of(long long entity_id, int limit) {
     const std::lock_guard lock(db_->mutex());
-    auto s = db_->prepare(std::string(kRelationSelect) + "WHERE r.subject=?1 OR r.object=?1 ORDER BY r.valid_from DESC, r.id DESC LIMIT ?2");
+    auto s = db_->prepare(relation_select(*db_) + "WHERE r.subject=?1 OR r.object=?1 ORDER BY r.valid_from DESC, r.id DESC LIMIT ?2");
     s.bind(1, entity_id).bind(2, limit);
     std::vector<RelationRow> out;
     while (s.step()) out.push_back(read_relation(s));
@@ -4513,7 +4547,7 @@ std::vector<RelationRow> KgStore::relations_of(long long entity_id, int limit) {
 
 std::optional<RelationRow> KgStore::relation(long long id) {
     const std::lock_guard lock(db_->mutex());
-    auto s = db_->prepare(std::string(kRelationSelect) + "WHERE r.id=?1");
+    auto s = db_->prepare(relation_select(*db_) + "WHERE r.id=?1");
     s.bind(1, id);
     if (!s.step()) return std::nullopt;
     return read_relation(s);
@@ -4551,7 +4585,7 @@ Status KgStore::set_importance(long long relation_id, int mark) {
     return db_->transaction([&]() -> Status {
         RelationRow row;
         {
-            auto r = db_->prepare(std::string(kRelationSelect) + "WHERE r.id=?1");
+            auto r = db_->prepare(relation_select(*db_) + "WHERE r.id=?1");
             r.bind(1, relation_id);
             if (!r.step()) return make_error("not_found", "This fact is no longer in your knowledge.");
             row = read_relation(r);
@@ -4575,14 +4609,22 @@ Status KgStore::set_importance(long long relation_id, int mark) {
             .bind(3, row.subject)
             .bind(4, row.predicate)
             .bind(5, row.object);
-        return up.run();
+        if (Status s = up.run(); !s || mark != 1 || db_->user_version() < kKgValiditySchemaVersion) return s;
+        // Marking a set-aside fact important restores it: the user says that it makes sense (add-knowledge-trust D3).
+        auto restore = db_->prepare("UPDATE relations SET validity='stated' WHERE subject=?1 AND predicate=?2 AND object=?3 "
+                                    "AND validity='implausible'");
+        restore.bind(1, row.subject).bind(2, row.predicate).bind(3, row.object);
+        return restore.run();
     });
 }
 
 void KgStore::set_relation_rating(long long relation_id, const RelationRating& rating) {
     const std::lock_guard lock(db_->mutex());
     if (db_->user_version() < kKgSalienceSchemaVersion) return;
-    auto s = db_->prepare("UPDATE relations SET salience=?2, durability=?3, statement=?4, scored=?5 WHERE id=?1");
+    const bool validity_column = db_->user_version() >= kKgValiditySchemaVersion;
+    auto s = db_->prepare(validity_column ? "UPDATE relations SET salience=?2, durability=?3, statement=?4, scored=?5, validity=?6 WHERE id=?1"
+                                          : "UPDATE relations SET salience=?2, durability=?3, statement=?4, scored=?5 WHERE id=?1");
+    if (validity_column) s.bind(6, normalize_validity(rating.validity));
     s.bind(1, relation_id)
         .bind(2, rating_salience(rating.salience))
         .bind(3, normalize_durability(rating.durability))
@@ -4677,7 +4719,7 @@ std::vector<RelationRow> KgStore::unscored_relations(int limit) {
     const std::lock_guard lock(db_->mutex());
     std::vector<RelationRow> out;
     if (limit <= 0 || db_->user_version() < kKgSalienceSchemaVersion) return out;
-    auto s = db_->prepare(std::string(kRelationSelect) +
+    auto s = db_->prepare(relation_select(*db_) +
                           "JOIN chunks c ON c.id=r.chunk_id JOIN items i ON i.id=c.item_id "
                           "WHERE r.scored=0 AND r.chunk_id IS NOT NULL ORDER BY i.updated_at DESC, r.id DESC LIMIT ?1");
     s.bind(1, limit);
@@ -4685,12 +4727,76 @@ std::vector<RelationRow> KgStore::unscored_relations(int limit) {
     return out;
 }
 
+namespace {
+// Leaves set-aside claims out of ranking and statements (add-knowledge-trust design D4).
+const char* sensible_claims(Database& db) {
+    return db.user_version() >= kKgValiditySchemaVersion ? " AND validity<>'implausible'" : "";
+}
+}  // namespace
+
+std::vector<RelationRow> KgStore::relations_of_chunks(const std::vector<long long>& chunk_ids) {
+    const std::lock_guard lock(db_->mutex());
+    std::vector<RelationRow> out;
+    if (chunk_ids.empty()) return out;
+    auto s = db_->prepare(relation_select(*db_) + "WHERE r.chunk_id IN (" + id_list(chunk_ids) + ") ORDER BY r.id");
+    while (s.step()) out.push_back(read_relation(s));
+    return out;
+}
+
+std::vector<RelationRow> KgStore::relations_claiming(long long subject, const std::string& predicate, long long object, int limit) {
+    const std::lock_guard lock(db_->mutex());
+    std::vector<RelationRow> out;
+    auto s = db_->prepare(relation_select(*db_) + "WHERE r.subject=?1 AND r.predicate=?2 AND r.object=?3 ORDER BY r.id DESC LIMIT ?4");
+    s.bind(1, subject).bind(2, predicate).bind(3, object).bind(4, limit);
+    while (s.step()) out.push_back(read_relation(s));
+    return out;
+}
+
+std::vector<ItemRow> KgStore::items_of_source(const std::string& source, long long after_id, int limit) {
+    const std::lock_guard lock(db_->mutex());
+    std::vector<ItemRow> out;
+    auto s = db_->prepare(std::string("SELECT ") + kItemColumns + " FROM items WHERE source=?1 AND id>?2 ORDER BY id LIMIT ?3");
+    s.bind(1, source).bind(2, after_id).bind(3, limit);
+    while (s.step()) out.push_back(read_item(s));
+    return out;
+}
+
+std::set<std::string> KgStore::items_without_heading(const std::string& source) {
+    const std::lock_guard lock(db_->mutex());
+    std::set<std::string> out;
+    auto s = db_->prepare("SELECT DISTINCT i.ext_id FROM items i JOIN chunks c ON c.item_id=i.id WHERE i.source=?1 AND c.heading=''");
+    s.bind(1, source);
+    while (s.step()) out.insert(s.col_text(0));
+    return out;
+}
+
+bool KgStore::contexts_writable() {
+    const std::lock_guard lock(db_->mutex());
+    return !db_->read_only() && db_->user_version() >= kKgSalienceSchemaVersion;
+}
+
+Status KgStore::set_item_contexts(const std::vector<std::pair<long long, std::string>>& contexts, const std::string& meta_key,
+                                  const std::string& meta_value) {
+    const std::lock_guard lock(db_->mutex());
+    if (db_->user_version() < kKgSalienceSchemaVersion) return {};
+    return db_->transaction([&]() -> Status {
+        for (const auto& [id, context] : contexts) {
+            auto s = db_->prepare("UPDATE items SET context=?2 WHERE id=?1 AND context<>?2");
+            s.bind(1, id).bind(2, context);
+            if (Status st = s.run(); !st) return st;
+        }
+        auto m = db_->prepare("INSERT OR REPLACE INTO meta(key, value) VALUES(?1, ?2)");
+        m.bind(1, meta_key).bind(2, meta_value);
+        return m.run();
+    });
+}
+
 std::map<long long, double> KgStore::chunk_salience(const std::vector<long long>& chunk_ids) {
     const std::lock_guard lock(db_->mutex());
     std::map<long long, double> out;
     if (chunk_ids.empty() || db_->user_version() < kKgSalienceSchemaVersion) return out;
-    auto s = db_->prepare("SELECT chunk_id, max(salience) FROM relations WHERE chunk_id IN (" + id_list(chunk_ids) +
-                          ") GROUP BY chunk_id");
+    auto s = db_->prepare("SELECT chunk_id, max(salience) FROM relations WHERE chunk_id IN (" + id_list(chunk_ids) + ")" +
+                          sensible_claims(*db_) + " GROUP BY chunk_id");
     while (s.step()) out[s.col_int(0)] = s.col_double(1);
     return out;
 }
@@ -4700,7 +4806,7 @@ std::map<long long, std::string> KgStore::chunk_statements(const std::vector<lon
     std::map<long long, std::string> out;
     if (chunk_ids.empty() || db_->user_version() < kKgSalienceSchemaVersion) return out;
     auto s = db_->prepare("SELECT chunk_id, statement FROM relations WHERE chunk_id IN (" + id_list(chunk_ids) +
-                          ") AND statement<>'' ORDER BY chunk_id, salience DESC, id");
+                          ") AND statement<>''" + sensible_claims(*db_) + " ORDER BY chunk_id, salience DESC, id");
     while (s.step()) out.emplace(s.col_int(0), s.col_text(1));  // emplace keeps the first, the most important
     return out;
 }
@@ -4738,7 +4844,7 @@ void KgStore::add_dropped_candidates(const std::string& day, const std::string& 
 std::optional<RelationRow> KgStore::relation_of_fact(long long fact_id) {
     const std::lock_guard lock(db_->mutex());
     if (db_->user_version() < kKgSalienceSchemaVersion) return std::nullopt;
-    auto s = db_->prepare(std::string(kRelationSelect) +
+    auto s = db_->prepare(relation_select(*db_) +
                           "JOIN knowledge_facts f ON f.subject=r.subject AND f.predicate=r.predicate AND f.object=r.object "
                           "AND f.valid_from=r.valid_from AND f.valid_to=r.valid_to AND f.unit='' AND f.scope='' "
                           "WHERE f.id=?1 AND r.chunk_id IS NOT NULL ORDER BY r.id DESC LIMIT 1");
@@ -4749,7 +4855,7 @@ std::optional<RelationRow> KgStore::relation_of_fact(long long fact_id) {
 
 std::vector<RelationRow> KgStore::relations_of_item(long long item_id) {
     const std::lock_guard lock(db_->mutex());
-    auto s = db_->prepare(std::string(kRelationSelect) + "WHERE r.chunk_id IN (SELECT id FROM chunks WHERE item_id=?1) ORDER BY r.id");
+    auto s = db_->prepare(relation_select(*db_) + "WHERE r.chunk_id IN (SELECT id FROM chunks WHERE item_id=?1) ORDER BY r.id");
     s.bind(1, item_id);
     std::vector<RelationRow> out;
     while (s.step()) out.push_back(read_relation(s));
@@ -4822,8 +4928,9 @@ std::vector<long long> KgStore::neighbours(const std::vector<long long>& entity_
     if (entity_ids.empty()) return out;
     const std::lock_guard lock(db_->mutex());
     const std::string ids = id_list(entity_ids);
-    auto s = db_->prepare("SELECT n, count(*) AS k FROM (SELECT object AS n FROM relations WHERE subject IN (" + ids +
-                          ") UNION ALL SELECT subject AS n FROM relations WHERE object IN (" + ids + ")) WHERE n NOT IN (" + ids +
+    const std::string sensible = sensible_claims(*db_);
+    auto s = db_->prepare("SELECT n, count(*) AS k FROM (SELECT object AS n FROM relations WHERE subject IN (" + ids + ")" + sensible +
+                          " UNION ALL SELECT subject AS n FROM relations WHERE object IN (" + ids + ")" + sensible + ") WHERE n NOT IN (" + ids +
                           ") GROUP BY n ORDER BY k DESC LIMIT ?1");
     s.bind(1, limit);
     while (s.step()) out.push_back(s.col_int(0));

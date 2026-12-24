@@ -33,6 +33,7 @@ ToolDecision HookRegistry::decide(ToolCallInfo& call, const std::function<void(T
     // The policy handler is first, so a denial stops the chain before any other handler sees the call.
     for (const auto& h : hooks_) {
         ToolDecision d;
+        call.needs_approval = approval;
         try {
             d = h->before_tool_call(call);
         } catch (const std::exception& e) {

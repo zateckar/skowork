@@ -297,6 +297,17 @@ std::vector<StoredMessage> MailStore::messages_between(long long from, long long
     return out;
 }
 
+std::vector<StoredMessage> MailStore::conversation(const std::string& conversation_id) {
+    std::vector<StoredMessage> out;
+    if (conversation_id.empty()) return out;
+    const std::lock_guard lock(db_.mutex());
+    auto s = db_.prepare(std::string("SELECT ") + kMessageColumns + " FROM mail_messages WHERE conversation_id=?1 ORDER BY received_at DESC, id LIMIT 100");
+    s.bind(1, conversation_id);
+    while (s.step()) out.push_back(read_message(s));
+    std::reverse(out.begin(), out.end());
+    return out;
+}
+
 bool MailStore::user_replied(const std::string& conversation_id, long long after_ms) {
     if (conversation_id.empty()) return false;
     const std::lock_guard lock(db_.mutex());

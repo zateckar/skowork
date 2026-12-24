@@ -44,7 +44,7 @@ runtime::ToolDef skill_save_tool(std::function<skills::AgentSkillEnv()> env_of) 
 
     // The approval shows what the save changes, next to the arguments (which carry the full text): findings, files,
     // and for an update the changed lines (design D4, D8).
-    t.approval_preview = [env_of](const json& args) -> json {
+    t.approval_preview = [env_of](const std::string&, const json& args) -> json {
         auto a = skills::parse_agent_args(args);
         if (!a) return {{"error", a.error().message}};
         auto p = skills::prepare_agent_save(env_of(), *a);

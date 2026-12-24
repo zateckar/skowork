@@ -42,6 +42,8 @@ enum class OriginKind { user_message, trigger_occurrence, remote_task };
 // The origin ref of an automatic preparation Run (client/event-triage): until the user answers its question it gets
 // only reading tools and no App, browser or file tools (improve-item-preparation D3).
 inline constexpr const char* kPreparationOriginRef = "triage_prep";
+// The Tool that sends mail (client/mail-calendar Send Always Requires Approval).
+inline constexpr const char* kMailSend = "mail.send";
 
 const char* to_string(OriginKind k);
 std::optional<OriginKind> parse_origin(std::string_view s);

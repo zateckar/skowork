@@ -127,7 +127,21 @@ public:
         Disposition d = Disposition::include;
         auto m = parse_message(item, rules, folder_names(jstr(item, "parentFolderId")), &d);
         if (!m || d == Disposition::excluded) return std::nullopt;
-        return message_json(*m, with_body);
+        return with_origin(*m, with_body);
+    }
+
+    // The message with the origin and Standing of its author, apart from its text.
+    json with_origin(const StoredMessage& m, bool with_body) {
+        json j = message_json(m, with_body);
+        if (m.withheld || !svc_.env().message_origin) return j;
+        const auto f = svc_.store().folder(m.folder_id);
+        j.update(svc_.env().message_origin(m, f ? to_lower(f->well_known) : std::string{}));
+        return j;
+    }
+    json with_origin(const StoredEvent& e, bool with_body) {
+        json j = event_json(e, with_body);
+        if (!e.withheld && !e.masked && svc_.env().event_origin) j.update(svc_.env().event_origin(e));
+        return j;
     }
 
     // ---- mail.search ----
@@ -177,7 +191,7 @@ public:
             sq.until = until.value_or(0);
             sq.has_attachments = has_att;
             sq.limit = limit;
-            for (const auto& m : svc_.store().search(sq)) results.push_back(message_json(m, false));
+            for (const auto& m : svc_.store().search(sq)) results.push_back(with_origin(m, false));
             const long long last = svc_.store().last_sync();
             json out = {{"offline", true},
                         {"note", "Microsoft Graph is unreachable; these results come from the local copy and may be stale."},
@@ -223,7 +237,7 @@ public:
             auto m = svc_.store().message(id);
             if (!m) return fail(item.error());
             if (m->withheld) return ToolOutput::success(message_json(*m, false).dump());
-            json out = message_json(*m, true);
+            json out = with_origin(*m, true);
             out["offline"] = true;
             const long long last = svc_.store().last_sync();
             out["note"] = "Microsoft Graph is unreachable; this is the local copy as of " + (last ? iso(last) : std::string("the last sync")) + ".";
@@ -257,6 +271,9 @@ public:
             if (cut) text = utf8_truncate(text, kMaxAttachmentText);
             json out = {{"message_id", id}, {"attachment", {{"id", aid}, {"name", name}, {"content_type", jstr(*att, "contentType")}}}, {"text", text}};
             if (cut) out["truncated"] = true;
+            // An attachment is as reliable as who sent it, and its recipients have it.
+            for (const char* k : {"origin", "standing", "from", "to", "cc", "conversation_id"})
+                if (shown->contains(k)) out[k] = (*shown)[k];
             ToolOutput o = ToolOutput::success(out.dump());
             o.provenance = mail_provenance(id + "/" + aid);
             return o;
@@ -381,7 +398,7 @@ public:
         Disposition d = Disposition::include;
         auto e = parse_event(item, rules, &d);
         if (!e || d == Disposition::excluded) return std::nullopt;
-        return event_json(*e, with_body);
+        return with_origin(*e, with_body);
     }
 
     ToolOutput list_events(ToolContext& ctx, const json& a) {
@@ -400,7 +417,7 @@ public:
         if (!items) {
             if (items.error().code != "offline") return fail(items.error());
             for (const auto& e : svc_.store().events_between(from, to))
-                if (static_cast<int>(events.size()) < limit) events.push_back(event_json(e, false));
+                if (static_cast<int>(events.size()) < limit) events.push_back(with_origin(e, false));
             const long long last = svc_.store().last_sync();
             ToolOutput o = ToolOutput::success(json{{"offline", true}, {"last_sync", last ? iso(last) : "never"}, {"events", events}}.dump());
             o.provenance = mail_provenance("calendar");
@@ -424,7 +441,7 @@ public:
             if (item.error().code != "offline") return fail(item.error());
             auto e = svc_.store().event(id);
             if (!e) return fail(item.error());
-            json out = event_json(*e, true);
+            json out = with_origin(*e, true);
             out["offline"] = true;
             ToolOutput o = ToolOutput::success(out.dump());
             o.provenance = mail_provenance(id);
@@ -618,16 +635,32 @@ std::vector<ToolDef> MailService::tools() {
                 {"body", {{"type", "string"}, {"description", "Plain text"}}}}),
         [](Tools& x, ToolContext& c, const json& a) { return x.draft(c, a); });
     add("mail.send",
-        "Send an email. The user always sees and approves the exact recipients, subject and body first. reply_to keeps the "
-        "message in the conversation of the message replied to.",
+        "Send an email. Unless the organization and the user allow otherwise, the user sees and approves the exact recipients, "
+        "subject and body first. The client compares dates, times, amounts, figures, links and recipients with what the user "
+        "said and what the tools returned in this Thread, and reports what it does not find. reply_to keeps the message in the "
+        "conversation of the message replied to.",
         Risk::external,
         schema({{"to", kAddresses},
                 {"cc", kAddresses},
                 {"subject", {{"type", "string"}}},
                 {"body", {{"type", "string"}, {"description", "Plain text, exactly as it will be sent"}}},
-                {"reply_to", {{"type", "string"}, {"description", "Message id this replies to"}}}},
+                {"reply_to", {{"type", "string"}, {"description", "Message id this replies to"}}},
+                {"basis",
+                 {{"type", "array"},
+                  {"maxItems", 20},
+                  {"items", schema({{"claim", {{"type", "string"}, {"description", "A statement in the mail"}}},
+                                    {"source", {{"type", "string"}, {"description", "The id, ref or title of the result it rests on, or \"user\""}}}},
+                                   {"claim", "source"})},
+                  {"description", "What the mail's statements rest on. For the user, never part of the mail"}}},
+                {"open_points",
+                 {{"type", "array"},
+                  {"maxItems", 10},
+                  {"items", {{"type", "string"}}},
+                  {"description", "What you could not confirm. For the user, never part of the mail"}}}},
                {"to", "subject", "body"}),
         [](Tools& x, ToolContext& c, const json& a) { return x.send(c, a); });
+    out.back().precheck = env_.check_before_send;
+    out.back().approval_preview = env_.check_preview;
     add("mail.move", "Move a message to another folder.", Risk::destructive,
         schema({{"id", {{"type", "string"}}}, {"folder", {{"type", "string"}, {"description", "Folder name or well-known name"}}}}, {"id", "folder"}),
         [](Tools& x, ToolContext& c, const json& a) { return x.move(c, jstr(a, "id"), jstr(a, "folder")); });

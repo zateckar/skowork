@@ -73,7 +73,7 @@ struct Sched {
         e.start_run = [this](const std::string& thread, const std::string& text, const StartOptions& o) -> Result<std::string> {
             {
                 const std::lock_guard lock(mx);
-                texts.push_back(text);
+                texts.push_back(text + o.event_detail);
             }
             return env.rt->start_run(thread, text, o);
         };

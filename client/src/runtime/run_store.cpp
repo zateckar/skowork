@@ -549,6 +549,91 @@ std::optional<OperationRecord> RunStore::operation_by_action(const std::string& 
     return read_operation(st);
 }
 
+std::vector<OperationRecord> RunStore::operations_of_tool(const std::string& tool, const std::string& from, const std::string& to) {
+    const std::lock_guard lock(db_.mutex());
+    std::vector<OperationRecord> out;
+    auto st = db_.prepare(std::string("SELECT ") + kOperationColumns + " FROM tool_operations WHERE tool=?1 AND created_at>=?2 AND created_at<=?3 "
+                          "AND state<>'abandoned' AND NOT (state='completed' AND ok=0) ORDER BY created_at, rowid");
+    st.bind(1, tool).bind(2, from).bind(3, to);
+    while (st.step()) out.push_back(*read_operation(st));
+    return out;
+}
+
+std::string sent_mail_mark(const std::string& subject, const std::string& recipient) {
+    return hex_encode(sha256(to_lower(trim(subject)) + "\n" + to_lower(trim(recipient))));
+}
+
+json sent_mail_args(json args, const std::string& content) {
+    if (!args.is_object()) args = json::object();
+    const bool people = !jstrings(args, "to").empty() || !jstrings(args, "cc").empty();
+    if (people && !jstr(args, "subject").empty()) return args;
+    // A reply draft takes its subject and its recipients from the mail it answers: the result names them.
+    if (const auto made = parse_json(content); made && made->is_object()) {
+        if (jstr(args, "subject").empty() && !jstr(*made, "subject").empty()) args["subject"] = (*made)["subject"];
+        if (!people)
+            for (const char* key : {"to", "cc"})
+                if (!jstrings(*made, key).empty()) args[key] = (*made)[key];
+    }
+    return args;
+}
+
+namespace {
+bool has_sent_mail_marks(Database& db) {  // an older client's database lacks the table
+    auto st = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sent_mail_marks'");
+    return st.step();
+}
+Status insert_sent_mail_marks(Database& db, const std::string& id, const json& args, const std::string& at, bool approved, bool draft) {
+    for (const char* key : {"to", "cc"})
+        for (const auto& a : jstrings(args, key)) {
+            auto st = db.prepare("INSERT OR IGNORE INTO sent_mail_marks(id,mark,at,reply_to,approved,draft) VALUES(?1,?2,?3,?4,?5,?6)");
+            st.bind(1, id).bind(2, sent_mail_mark(jstr(args, "subject"), a)).bind(3, at).bind(4, jstr(args, "reply_to"));
+            st.bind(5, approved ? 1 : 0).bind(6, draft ? 1 : 0);
+            if (Status s = st.run(); !s) return s;
+        }
+    return {};
+}
+}  // namespace
+
+Status keep_sent_mail_marks(Database& db, const std::string& thread_id) {
+    const std::lock_guard lock(db.mutex());
+    if (!has_sent_mail_marks(db)) return {};
+    struct Row {
+        std::string id, args, at;
+        bool approved, draft;
+        std::string content;
+    };
+    std::vector<Row> rows;
+    auto st = db.prepare("SELECT o.id, o.args, o.created_at, o.tool='mail.draft' OR EXISTS(SELECT 1 FROM action_items a WHERE a.run_id=o.run_id AND "
+                         "a.call_id=o.call_id AND a.kind='approval'), o.tool='mail.draft', o.content FROM tool_operations o WHERE o.thread_id=?1 AND "
+                         "o.tool IN ('mail.send','mail.draft') AND o.state<>'abandoned' AND NOT (o.state='completed' AND o.ok=0)");
+    st.bind(1, thread_id);
+    while (st.step()) rows.push_back({st.col_text(0), st.col_text(1), st.col_text(2), st.col_int(3) != 0, st.col_int(4) != 0, st.col_text(5)});
+    for (const auto& r : rows)
+        if (const auto args = parse_json(r.args); args && args->is_object())
+            if (Status s = insert_sent_mail_marks(db, r.id, sent_mail_args(*args, r.content), r.at, r.approved, r.draft); !s) return s;
+    return {};
+}
+
+Status RunStore::record_sent_mail(const std::string& id, const json& args, bool draft) {
+    const std::lock_guard lock(db_.mutex());
+    if (!has_sent_mail_marks(db_)) return {};
+    return insert_sent_mail_marks(db_, id, args, now(), true, draft);
+}
+
+std::vector<SentMailMark> RunStore::sent_mail_marks(const std::string& from, const std::string& to) {
+    const std::lock_guard lock(db_.mutex());
+    std::vector<SentMailMark> out;
+    if (!has_sent_mail_marks(db_)) return out;
+    auto st = db_.prepare("SELECT id,mark,at,reply_to,approved,draft FROM sent_mail_marks WHERE at>=?1 AND at<=?2 ORDER BY at, id");
+    st.bind(1, from).bind(2, to);
+    while (st.step()) {
+        if (out.empty() || out.back().id != st.col_text(0))
+            out.push_back({st.col_text(0), {}, st.col_text(2), st.col_text(3), st.col_int(4) != 0, st.col_int(5) != 0});
+        out.back().marks.push_back(st.col_text(1));
+    }
+    return out;
+}
+
 std::vector<OperationRecord> RunStore::operations_of_run(const std::string& run_id) {
     const std::lock_guard lock(db_.mutex());
     std::vector<OperationRecord> out;

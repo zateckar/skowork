@@ -41,10 +41,12 @@ struct DigestEvent {
 struct DigestMail {
     std::string id, subject, from, received, preview;
     bool is_read = false, has_attachments = false, to_user = false;
+    std::string origin = {};  // the knowledge origin of the author (Origins In The Daily Report)
 };
 struct DigestChat {
     std::string conversation_id, message_id, conversation, from, sent, text;
     bool addressed = false;
+    std::string origin = {};
 };
 struct DigestAgenda {
     std::string id, title, due;

@@ -22,11 +22,13 @@ struct CollectMail {
     long long received_at = 0;
     bool is_read = false, has_attachments = false, withheld = false, is_draft = false;
     bool own_folder = false;  // in one of the user's own folders (sent items, drafts, outbox)
+    std::string origin = {};       // the knowledge origin of the author
 };
 struct CollectChat {
     std::string conversation_id, message_id, conversation, conversation_type, sender, text;
     long long at_ms = 0;
     bool mentions_me = false;
+    std::string origin = {};
 };
 
 // A day's bounds and the end of "due within two working days" (local time): until the end of the second working day

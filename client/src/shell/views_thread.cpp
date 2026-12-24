@@ -236,6 +236,35 @@ void ThreadPane::rebuild() {
         suggestion_thread_.clear();
         suggestion_data_ = nullptr;
     }
+    // Mail Sent Without Approval (client/daily-report): the client's own list, above the report the model wrote.
+    if (const json* sent = e && jbool(e->origin_ref, "daily_report") ? jarr(e->origin_ref, "sent_without_approval") : nullptr; sent && !sent->empty()) {
+        ui::Ui& u = shell_.ui();
+        auto* inset = emplace<Node>();  // in line with the feed below
+        inset->padding = ui::Insets{20, 16, 20, 0};
+        auto* box = inset->emplace<ui::Box>("report-sent", Paint::surface_alt, 6, Paint::border);
+        box->role = ui::Role::group;
+        box->name = shell_.t("daily_report.sent.title");
+        box->padding = ui::Insets::all(12);
+        box->gap = 4;
+        box->emplace<ui::Label>(u, shell_.t("daily_report.sent.title"), TextStyle::body_strong)->role = ui::Role::heading;
+        auto* list = box->emplace<Node>("report-sent-list");
+        list->role = ui::Role::list;
+        list->name = shell_.t("daily_report.sent.title");
+        list->gap = 2;
+        size_t i = 0;
+        for (const json& m : *sent) {
+            std::string to;
+            for (const auto& a : jstrings(m, "to")) to += (to.empty() ? "" : ", ") + a;
+            const std::string subject = jstr(m, "subject");
+            auto* b = list->emplace<ui::Button>(u, "report-sent-" + std::to_string(i++),
+                                                shell_.t("daily_report.sent.row", {{"to", ui::to_utf16(to)},
+                                                                                   {"subject", subject.empty() ? shell_.t("daily_report.sent.no_subject") : ui::to_utf16(subject)}}),
+                                                ui::Button::Kind::subtle);
+            b->width = Sizing::fit;
+            b->role = ui::Role::link;
+            b->on_click = [this, thread = jstr(m, "thread_id")] { shell_.navigate("#/threads/" + thread); };
+        }
+    }
     banner_ = emplace<Node>("thread-banner");
     rebuild_banner();
 

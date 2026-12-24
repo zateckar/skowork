@@ -318,3 +318,22 @@ TEST(DailyReportCollect, ChatsAndTriage) {
     ASSERT_EQ(d.triage_action.size(), 1u);
     EXPECT_EQ(d.triage_action[0].thread_id, "t1");
 }
+
+// add-knowledge-trust, Origins In The Daily Report: the model is told whose word each entry is.
+TEST(DailyReportCore, EntriesCarryTheirOrigin) {
+    Digest d;
+    d.date = "2026-11-24";
+    DigestMail m;
+    m.id = "M1";
+    m.origin = "external";
+    d.mail = {m, DigestMail{}};
+    DigestChat c;
+    c.origin = "colleague";
+    d.chats = {c};
+    const auto j = parse_json(render_digest(d));
+    ASSERT_TRUE(j);
+    EXPECT_EQ(jstr((*j)["mail"][0], "origin"), "external");
+    EXPECT_FALSE((*j)["mail"][1].contains("origin"));
+    EXPECT_EQ(j->dump().find("\"origin\":\"colleague\"") != std::string::npos, true);
+    EXPECT_NE(instructions().find("origin says whose word"), std::string::npos);
+}

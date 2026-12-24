@@ -51,6 +51,7 @@ struct TriageChat {
     bool mine = false, system = false;
     std::string kind;        // chat | group | meeting | channel (improve-triage-judgement D1)
     bool mentions = false;   // the message mentions the user
+    std::string address = {};  // the sender's mail address, when Teams has it
 };
 
 struct TriageEnv {
@@ -85,6 +86,9 @@ struct TriageEnv {
     std::function<bool(const std::string& conversation_id, const std::string& message_id)> teams_replied;
     // The user's mail addresses, lower case, to say how a mail addressed them (improve-triage-judgement D1).
     std::function<std::vector<std::string>()> user_emails;
+    // Who an address belongs to, from metadata ("a colleague", "outside the organization"; client/knowledge-graph
+    // Internal Addresses): Sender Origin In Triage. Unset or empty: not said.
+    std::function<std::string(const std::string& address)> author;
     // Settings, status or a suggestion changed (the UI reloads).
     std::function<void()> changed;
     // The user decision log (client/evaluation); null: decisions are not logged.
@@ -98,10 +102,12 @@ struct MailContext {
     std::string to_you;  // directly | in Cc | not by name
     int recipients = 0;  // To plus Cc
     bool replied = false;
+    std::string author;  // whose address it is (add-knowledge-trust design D12); empty: not said
 };
 struct TeamsContext {
     std::string kind;  // one-to-one chat | group chat | meeting chat | channel
     bool mentions = false;
+    std::string author;
 };
 // "directly" when one of the user's addresses is in To, "in Cc" when in Cc, else "not by name". Case does not matter.
 std::string mail_addressing(const std::vector<mail::Person>& to, const std::vector<mail::Person>& cc,
@@ -118,7 +124,8 @@ std::string mail_event_text(const mail::Person& from, const std::string& subject
 std::string teams_event_text(const std::string& sender, const std::string& conversation, long long at_ms, const std::string& body,
                              size_t limit, const TeamsContext* context = nullptr);
 std::string calendar_event_text(const std::string& subject, const mail::Person& organizer, long long start_at, long long end_at,
-                                const std::string& location, bool cancelled, const std::string& body, size_t limit);
+                                const std::string& location, bool cancelled, const std::string& body, size_t limit,
+                                const std::string& author = {});
 
 // A mail as triage reads it: from the local copy (live) or from an export record (replay).
 struct MailItem {
@@ -128,6 +135,7 @@ struct MailItem {
     std::string body, preview;  // a mail synced without its body has only the preview
     std::vector<mail::Person> to, cc;
     bool replied = false;
+    std::string author;
 };
 // The one text triage classifies for a mail, live and in a replay: the addressing context and the body, or the preview
 // when the body is empty.
@@ -154,6 +162,8 @@ public:
     // {"enabled", "calendar", "folders": [names], "responsibilities"}; any subset. Enabling or changing the scope starts
     // a baseline; disabling stops new requests and discards in-flight results.
     Status configure(const json& params);
+    // Sending Routine Replies: the user lets a preparation send without asking, where policy allows it.
+    [[nodiscard]] bool routine_replies() { return settings().routine_replies; }
     // The user saw the gap; once capacity is free, a fresh baseline starts. Fails with "full" while 1,000 are pending.
     Status acknowledge_gap();
     // Deletes pending events and suggestions; Threads where work started stay, without their triage link.
@@ -212,7 +222,10 @@ public:
     void leave_inbox(const std::string& thread_id);
     bool archive_set_aside_once();
     // The series, earlier occurrences and the user's role, for the preparation Run (improve-item-preparation D1).
-    std::string preparation_context(const std::string& scope, const std::string& item_id);
+    // last_choice: what the user chose for the previous occurrence. The labels were written by a model that had read the
+    // item, so the caller sends them as untrusted data, never in the preamble (add-knowledge-trust design D12).
+    std::string preparation_context(const std::string& scope, const std::string& item_id, std::string* last_choice = nullptr);
+    std::string preparation_text(const std::string& scope, const std::string& item_id, const std::string& last_choice);
     // When the item was received or sent; a calendar event's end. 0 when unknown (improve-triage-judgement D3, D5).
     long long source_time(const std::string& scope, const std::string& item_id);
 
@@ -222,6 +235,7 @@ private:
     bool cleanup_lapsed();
     struct Settings {
         bool enabled = false, calendar = false, teams = false, auto_prepare = true;
+        bool routine_replies = false;  // Sending Routine Replies: off until the user turns it on
         std::vector<std::string> folders;
         std::string responsibilities;
     };

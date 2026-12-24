@@ -235,6 +235,17 @@
       "default": 2000
     },
     {
+      "path": "knowledge.internal_domains",
+      "owner": "client/knowledge-graph",
+      "type": {
+        "kind": "list",
+        "item": {
+          "kind": "string"
+        }
+      },
+      "default": []
+    },
+    {
       "path": "knowledge.max_file_mb",
       "owner": "client/knowledge-graph",
       "type": {
@@ -1730,6 +1741,16 @@
             "x-merge": "scalar",
             "default": 2000,
             "x-guardrail": "cap"
+          },
+          "internal_domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "x-owner": "client/knowledge-graph",
+            "x-merge": "union",
+            "default": [],
+            "x-guardrail": "restrict"
           },
           "max_file_mb": {
             "type": "integer",

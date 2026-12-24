@@ -612,14 +612,12 @@ void Scheduler::emit(const std::string& occurrence_id) {
 
 // ---- execution ---------------------------------------------------------------------------------------------------
 
-std::string Scheduler::run_text(const TriggerRow& t, const json& detail) {
-    std::string text = t.skill.empty() ? t.prompt : "/" + t.skill + " " + t.prompt;
-    if (const std::string path = jstr(detail, "path"); !path.empty()) {
-        text += "\n\nFile: " + path;
-    } else if (detail.is_object() && !detail.empty() && !detail.contains("event")) {
-        text += "\n\nTrigger event: " + detail.dump();
-    }
-    return text;
+std::string Scheduler::run_text(const TriggerRow& t) { return t.skill.empty() ? t.prompt : "/" + t.skill + " " + t.prompt; }
+
+std::string Scheduler::event_text(const json& detail) {
+    if (const std::string path = jstr(detail, "path"); !path.empty()) return "\n\nFile: " + path;
+    if (detail.is_object() && !detail.empty() && !detail.contains("event")) return "\n\nTrigger event: " + detail.dump();
+    return {};
 }
 
 int Scheduler::active_runs() {
@@ -720,8 +718,9 @@ bool Scheduler::begin_attempt(const std::string& occurrence_id, long long t_now)
     }
 
     if (run_id.empty()) {
-        const std::string text = t ? run_text(*t, detail) : jstr(detail, "text");
+        const std::string text = t ? run_text(*t) : jstr(detail, "text");
         runtime::StartOptions options;
+        if (t) options.event_detail = event_text(detail);
         options.origin = origin;
         options.unattended = true;
         if (!t) {  // a Remote task's request is untrusted content from its issuer

@@ -39,6 +39,7 @@
 #include "mail/graph_parse.h"
 #include "mail/mail_service.h"
 #include "mail/com_outlook_session.h"
+#include "app/mail_trust.h"
 #include "report/collect.h"
 #include "report/daily_report.h"
 #include "base/source_ref.h"
@@ -186,6 +187,7 @@ struct App {
     model::WinHttpTransport llm_transport;
     std::unique_ptr<model::TokenManagerAuth> llm_auth;
     std::unique_ptr<model::ModelClient> model;
+    std::unique_ptr<MailTrust> mail_trust;  // before agent: the hook and the tools hold a reference to it
     std::unique_ptr<AgentService> agent;
     // Policy enforcement (add-policy-and-sandbox)
     std::unique_ptr<policy::PolicyManager> policy;
@@ -277,6 +279,7 @@ struct App {
     std::atomic<bool> agenda_ticking{false};
     void start_agenda();
     agenda::Identity agenda_identity();
+    void make_mail_trust();
     void agenda_mail_event(const mail::MailEvent& e);
     void mail_sent(const std::string& conversation, long long sent_at);
     void agenda_chat_message(const json& payload);
@@ -677,6 +680,7 @@ void App::register_rpc() {
         re.responsibilities = [this] { return triage_svc ? jstr(triage_svc->status(), "responsibilities") : std::string{}; };
         re.identity = [this] { return agenda_identity(); };
         re.tz_offset_min = [](long long ms) { return local_offset_at(ms); };
+        re.author = [this](const std::string& address) { return mail_trust ? mail_trust->author_phrase(address) : std::string{}; };
         re.user_name = [this] { return agenda_identity().name; };
         re.now = [] { return system_clock().unix_millis(); };
         re.speech = [this](const json& request) -> Result<json> {
@@ -1578,7 +1582,10 @@ void App::start_agent() {
     auto agenda_hook = std::make_shared<AgendaReadOnly>();
     agenda_hook->live = &agenda_live;
     agenda_hook->report = &report_live;
-    auto svc = AgentService::create(store->db(), *model, std::move(rc), enforcer, {run_end, collector, agenda_hook});
+    // After the policy and the read-only rules: it can only add an Approval (add-knowledge-trust design D9, D11).
+    make_mail_trust();
+    auto trust_hook = std::make_shared<MailTrustHook>(*mail_trust);
+    auto svc = AgentService::create(store->db(), *model, std::move(rc), enforcer, {run_end, collector, agenda_hook, trust_hook});
     if (!svc) {
         log::error(kLog, "agent runtime: " + svc.error().message);
         return;
@@ -1644,6 +1651,39 @@ int local_offset_at(long long ms) {
     return static_cast<int>((static_cast<long long>(l.QuadPart) - static_cast<long long>(u.QuadPart)) / 600'000'000LL);
 }
 }  // namespace
+
+// What the client knows about the trust of mail; it reads the services when asked, so it can exist before them.
+void App::make_mail_trust() {
+    MailTrustEnv e;
+    e.runs = [this]() -> runtime::RunStore* { return agent ? &agent->runtime().store() : nullptr; };
+    e.mail = [this]() -> mail::MailStore* { return mail_svc && mail_svc->available() ? &mail_svc->store() : nullptr; };
+    e.account = [this] {
+        const auto me = agenda_identity().emails;
+        return me.empty() ? std::string{} : me.front();
+    };
+    e.addresses = [this] { return agenda_identity().emails; };
+    e.internal_domains = [this] {
+        const auto p = policy ? policy->current() : nullptr;
+        const json* v = p && p->is_set("knowledge.internal_domains") ? p->find("knowledge.internal_domains") : nullptr;
+        std::vector<std::string> out;
+        if (v && v->is_array())
+            for (const auto& x : *v)
+                if (x.is_string()) out.push_back(x.get<std::string>());
+        return out;
+    };
+    e.origins_current = [this] {
+        auto* k = knowledge_live.load();
+        return !k || k->origins_current();  // without knowledge nothing old can support a mail
+    };
+    e.routine_replies = [this] {
+        auto* t = triage_live.load();
+        return t && t->routine_replies();
+    };
+    e.model = [this]() -> model::IChatModel* { return model.get(); };
+    e.now = [] { return system_clock().unix_millis(); };
+    e.tz_offset_min = [](long long ms) { return local_offset_at(ms); };
+    mail_trust = std::make_unique<MailTrust>(std::move(e));
+}
 
 agenda::Identity App::agenda_identity() {
     agenda::Identity me;
@@ -1778,6 +1818,19 @@ void App::start_agenda() {
         auto* t = teams_live.load();
         return t && t->user_replied(conversation_id, message_id);
     };
+    ae.source_author = [this](const agenda::ItemSource& s) -> std::string {
+        if (s.kind == "mail" && mail_svc) {
+            if (const auto m = mail_svc->store().message(s.source_id)) return mail_trust->author_phrase(m->from.address);
+        } else if (s.kind == "calendar" && mail_svc) {
+            if (const auto e = mail_svc->store().event(s.source_id)) return mail_trust->author_phrase(e->organizer.address);
+        } else if (s.kind == "teams") {
+            auto* t = teams_live.load();
+            const auto id = split_teams_item_id(s.source_id);
+            if (t && id)
+                if (const auto m = t->message(id->conversation, id->part)) return m->mine ? "the user" : mail_trust->author_phrase(m->sender_email);
+        }
+        return {};
+    };
     ae.close_preparation = [this](const std::string& thread_id, const std::string& run_id) {
         if (!agent || !inbox) return;
         if (const auto run = agent->runtime().store().active_run(thread_id); run && (run_id.empty() || run->id == run_id))
@@ -1816,6 +1869,7 @@ void App::start_teams() {
     te.account = [this] { return mail_svc ? mail_svc->account() : std::string{}; };
     te.paused = [this] { return gate.paused(); };
     te.changed = [this] { notify_ui("teams.changed"); };
+    te.sender_origin = [this](const std::string& name, const std::string& address, bool mine) { return mail_trust->sender_origin(name, address, mine); };
     teams_svc = std::make_unique<teams::TeamsService>(std::move(te));
     for (auto& t : teams_svc->tools())
         if (Status s = agent->runtime().add_tool(std::move(t)); !s) log::warn(kLog, "teams tool: " + s.error().message);
@@ -1878,21 +1932,24 @@ report::Digest App::collect_digest(long long since, long long now) {
             std::vector<report::CollectMail> out;
             for (const auto& m : mail_svc->store().search(q)) {
                 report::CollectMail x{m.id, m.subject, m.from.name, m.from.address, m.body, m.preview, {}, m.received_at,
-                                      m.is_read, m.has_attachments, m.withheld, m.is_draft, false};
+                                      m.is_read, m.has_attachments, m.withheld, m.is_draft, false, {}};
                 for (const auto& p : m.to) x.to.push_back(p.address);
-                if (const auto f = mail_svc->store().folder(m.folder_id)) x.own_folder = mail::own_mail_folder(*f);
+                const auto f = mail_svc->store().folder(m.folder_id);
+                if (f) x.own_folder = mail::own_mail_folder(*f);
+                if (mail_trust) x.origin = jstr(mail_trust->message_origin(m, f ? to_lower(f->well_known) : std::string{}), "origin");
                 out.push_back(std::move(x));
             }
             return out;
         };
     }
     if (auto* t = teams_live.load(); t && t->enabled())
-        src.chats = [t](long long since_ms, long long floor_ms, size_t limit) {
+        src.chats = [this, t](long long since_ms, long long floor_ms, size_t limit) {
             std::vector<report::CollectChat> out;
             for (const auto& m : t->relevant_since(since_ms, floor_ms, limit)) {
                 const auto c = t->conversation(m.conversation_id);
                 out.push_back({m.conversation_id, m.id, c ? t->display_name(*c) : std::string("Teams"), c ? c->type : std::string{},
-                               m.sender_name, m.text, m.at_ms, m.mentions_me});
+                               m.sender_name, m.text, m.at_ms, m.mentions_me,
+                               mail_trust ? jstr(mail_trust->sender_origin(m.sender_name, m.sender_email, m.mine), "origin") : std::string{}});
             }
             return out;
         };
@@ -1939,7 +1996,21 @@ void App::start_report() {
         if (!agent || !inbox) return make_error("unavailable", "The agent is not running.");
         auto t = agent->runtime().create_thread(title);
         if (!t) return t.error();
-        if (Status s = inbox->store().set_origin(*t, "system", json{{"daily_report", true}, {"title", title}}); !s) return s.error();
+        json ref = {{"daily_report", true}, {"title", title}};
+        // Mail Sent Without Approval: from the client's records, never from the model's answer. The time of the last list
+        // is kept, so that a mail is listed once and none is missed.
+        const long long listed_until = system_clock().unix_millis();
+        if (mail_trust) {
+            const long long now = listed_until;
+            const auto raw = store->setting("daily_report.unapproved_until");
+            const long long from = raw && !raw->empty() ? std::strtoll(raw->c_str(), nullptr, 10) : now - 30LL * 86'400'000;
+            json sent = json::array();
+            for (const auto& m : mail_trust->sent_without_approval(from + 1, now)) {
+                if (sent.size() < 100) sent.push_back({{"to", m.to}, {"subject", m.subject}, {"thread_id", m.thread_id}, {"at", iso8601_utc_ms(m.at_ms)}});
+            }
+            if (!sent.empty()) ref["sent_without_approval"] = std::move(sent);
+        }
+        if (Status s = inbox->store().set_origin(*t, "system", ref); !s) return s.error();
         (void)inbox->store().set_unread(*t, true);
         inbox->thread_changed(*t);
         // Registered as a report Thread before the Run starts, so its very first tool call is already read-only.
@@ -1955,6 +2026,7 @@ void App::start_report() {
         o.preamble = preamble;
         auto run = agent->runtime().start_run(*t, message + "\n\n" + digest, o);
         if (!run) return run.error();
+        if (mail_trust) (void)store->set_setting("daily_report.unapproved_until", std::to_string(listed_until));
         if (triage_svc) {
             // The information items in this report are not listed again (improve-triage-results D3).
             const std::lock_guard lock(report_info_mx);
@@ -2144,6 +2216,8 @@ void App::register_local_sources_rpc() {
         };
         out["outlook"] = mail_svc && mail_svc->connection() && mail_svc->connection()->local() && permitted("mail.draft");
         out["can_send"] = mail_svc && mail_svc->available() && permitted("mail.send");
+        // Evidence In Prepared Drafts: what the preparation's evidence does not carry, above Send.
+        if (mail_trust && !thread.empty() && !jstr(out, "body").empty()) out["mail_check"] = mail_trust->check_json(thread, out, false);
         return out;
     });
     const auto mail_tool = [this](const std::string& id) -> std::optional<runtime::ToolDef> {
@@ -2180,7 +2254,7 @@ void App::register_local_sources_rpc() {
         return args;
     };
     // The user's Send, with the whole message on screen, is the approval mail.send requires; no Run is involved.
-    rpc.add("agenda.send_draft", RpcExposure::ui, [mail_tool, policy_check, reply_args](const json& p) -> Result<json> {
+    rpc.add("agenda.send_draft", RpcExposure::ui, [this, mail_tool, policy_check, reply_args](const json& p) -> Result<json> {
         auto send = mail_tool("mail.send");
         if (!send) return make_error("unavailable", "Mail is not available.");
         auto built = reply_args(p);
@@ -2190,6 +2264,8 @@ void App::register_local_sources_rpc() {
         ctx.call_id = "agenda-send-" + std::to_string(system_clock().unix_millis());
         if (Status s = policy_check(*send, args, ctx.call_id); !s) return s.error();
         const auto r = send->run(ctx, args);
+        // Skowork wrote it and the user approved it: not the user's own words (client/knowledge-graph Knowledge Origin).
+        if (agent && (r.ok || r.outcome_unknown)) (void)agent->runtime().store().record_sent_mail(ctx.call_id, args, false);
         // Started but not confirmed: the form closes, so a second press cannot send it twice.
         if (r.outcome_unknown)
             return json{{"sent", false},
@@ -2209,6 +2285,7 @@ void App::register_local_sources_rpc() {
         if (Status s = policy_check(*draft, args, ctx.call_id); !s) return s.error();
         const auto r = draft->run(ctx, args);
         if (!r.ok) return make_error("draft_failed", r.content);
+        if (agent) (void)agent->runtime().store().record_sent_mail(ctx.call_id, args, true);
         const auto j = parse_json(r.content);
         const std::string id = j ? jstr(*j, "draft_id") : std::string{};
         if (Status s = mail_svc->open_in_outlook(id); !s) return s.error();
@@ -2311,6 +2388,10 @@ void App::start_mail() {
         });
         notify_ui("mail.changed");
     };
+    me.message_origin = [this](const mail::StoredMessage& m, const std::string& folder) { return mail_trust->message_origin(m, folder); };
+    me.event_origin = [this](const mail::StoredEvent& e) { return mail_trust->event_origin(e); };
+    me.check_before_send = [this](const std::string& run, const json& args) { return mail_trust->correct(run, args); };
+    me.check_preview = [this](const std::string& run, const json& args) { return mail_trust->preview(run, args); };
     mail_svc = std::make_unique<mail::MailService>(std::move(me));
     inbox->register_capability("mail", [this](const runtime::ActionItem&, const std::string& answer) {
         if (answer == "Connect") pool.post([this] { if (mail_svc) (void)mail_svc->connect(); });
@@ -2382,6 +2463,7 @@ void App::start_triage() {
         triage::TriageChat out;
         out.conversation = t->display_name(*c);
         out.sender = m->sender_name.empty() ? m->sender_email : m->sender_name;
+        out.address = m->sender_email;
         out.text = m->text;
         out.at_ms = m->at_ms;
         out.addressed = c->type == "chat" || m->mentions_me;
@@ -2392,6 +2474,7 @@ void App::start_triage() {
         return out;
     };
     te.user_emails = [this] { return agenda_identity().emails; };
+    te.author = [this](const std::string& address) { return mail_trust->author_phrase(address); };
     te.model = model.get();
     te.background_paused = [this] { return gate.paused(); };
     te.create_thread = [this](const std::string& title, const json& ref) -> Result<std::string> {
@@ -2540,7 +2623,7 @@ void App::start_knowledge() {
             return t ? t->knowledge_item(id) : std::nullopt;
         }
         if (!mail_svc || !mail_svc->connected()) return std::nullopt;
-        return knowledge_mail_item(mail_svc->store(), kind, id);
+        return knowledge_mail_item(mail_svc->store(), kind, id, agent ? &agent->runtime().store() : nullptr);
     };
     ke.mail_ids = [this](const std::string& kind) {
         if (kind == "teams") {

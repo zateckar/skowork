@@ -1,8 +1,8 @@
 # client/mail-calendar (add-mail-calendar, add-local-outlook-and-teams). wb_mail_core is portable (configuration, label
-# and exclusion rules, the Graph JSON parsers, the Outlook-to-Graph adapter) so the fuzz job builds it; wb_mail is the
+# and exclusion rules, the Graph JSON parsers, the Outlook-to-Graph adapter, the mail check) so the fuzz job builds it; wb_mail is the
 # Windows part (OAuth, the HTTP layer, the store, sync, tools, the Outlook object-model session).
-add_library(wb_mail_core STATIC mail_config.cpp filter.cpp graph_parse.cpp outlook_graph.cpp)
-target_link_libraries(wb_mail_core PUBLIC wb_base)
+add_library(wb_mail_core STATIC mail_config.cpp filter.cpp graph_parse.cpp outlook_graph.cpp grounding.cpp)
+target_link_libraries(wb_mail_core PUBLIC wb_knowledge_core wb_base)
 skowork_warnings(wb_mail_core)
 
 if(WIN32)

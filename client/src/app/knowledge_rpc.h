@@ -22,8 +22,15 @@ void register_knowledge_rpc(RpcRegistry& rpc, std::function<knowledge::Knowledge
                             std::function<Status(const std::string& path)> open_file = {});
 
 // A message (kind mail) or calendar event (kind calendar) of the mail-calendar local copy for the knowledge connectors:
-// {title, body, at, ref, location, withheld, people}. Private events keep only their times and are reported withheld.
-std::optional<json> knowledge_mail_item(mail::MailStore& store, const std::string& kind, const std::string& id);
+// {title, body, at, ref, location, withheld, people, origin}. Private events keep only their times and are reported
+// withheld. origin is what only the mailbox and the Run records know (add-knowledge-trust design D1): {sent, junk,
+// written_by, organizer}; `runs` finds who wrote a sent mail and may be null.
+std::optional<json> knowledge_mail_item(mail::MailStore& store, const std::string& kind, const std::string& id, runtime::RunStore* runs = nullptr);
+// Whether Skowork wrote a mail in Sent Items: skowork (sent without approval), skowork_approved, or empty. A stored
+// mail.send call with the same subject and a common recipient within 15 minutes counts.
+std::string mail_written_by(runtime::RunStore& runs, const mail::StoredMessage& message);
+// "Re: x", "AW: x", "Odp: x": the subject of a reply or a forward, which its sender did not write.
+bool reply_subject(std::string_view subject);
 std::vector<std::string> knowledge_mail_ids(mail::MailStore& store, const std::string& kind);
 // A message with its header for Save as note (add-save-as-note): {subject, from, to, cc, at, body, withheld}.
 std::optional<json> knowledge_mail_message(mail::MailStore& store, const std::string& id);

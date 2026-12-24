@@ -2570,6 +2570,80 @@ TEST(ShellActions, ApprovalCardShowsProvenanceAndEditThenApprove) {
     EXPECT_TRUE(edited);
 }
 
+// add-knowledge-trust, Mail Check On The Approval Card: findings and sources before the message, the agent's basis not
+// listed as an argument, and a note while the user edits.
+TEST(ShellActions, ApprovalCardShowsTheMailCheck) {
+    Fixture f([](Inbox& in) {
+        ToolDef send = mail_tool(in.env);
+        send.core = true;
+        send.parameters = json{{"type", "object"}};
+        send.approval_preview = [](const std::string&, const json&) {
+            return json{{"mail_check",
+                         {{"hold", "routine_off"},
+                          {"compared", 2},
+                          {"omitted", 3},
+                          {"findings", {{{"code", "unsupported"}, {"value", "17.5.2027"}},
+                                        {{"code", "weak_source"}, {"value", "45 000"}, {"source", "Sales <sales@supplier-test.example>"}},
+                                        {{"code", "future_code"}, {"value", "x"}}}},
+                          {"sources", {{{"author", "Eva Malá"}, {"title", "Workshop"}, {"origin", "colleague"}, {"standing", "usable"}},
+                                       {{"origin", "user_stated"}, {"standing", "strong"}}}}}}};
+        };
+        in.env.add_tool(send);
+        in.env.policy->approvals = {"mail.send"};
+    });
+    const auto t = f.in.env.thread();
+    ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
+    f.attach(w);
+    w.run([&] { w.main().open("#/threads/" + t); });
+    f.in.env.model.push_calls({{"c1", "mail.send", {{"to", "eva@firma-test.example"}, {"body", "On 17.5.2027."},
+                                                     {"basis", json::array({{{"claim", "a"}, {"source", "b"}}})}, {"open_points", json::array({"price"})}, {"rationale", "Answer the question."}}}});
+    const auto run = f.in.env.run(t, "answer it");
+    ASSERT_TRUE(f.in.env.wait(run, RunState::interrupted));
+    const std::string card = "approval-" + open_action(f, t);
+    ASSERT_TRUE(w.until([&] { return w.exists(card + "-approve"); }));
+    Uia uia;
+    auto m = uia.by_id(w.hwnd());
+    EXPECT_EQ(m[wide(card + "-check-finding-0")].name, L"\u201C17.5.2027\u201D is not in anything you wrote or Skowork read.");
+    EXPECT_NE(m[wide(card + "-check-finding-1")].name.find(L"sales@supplier-test.example"), std::wstring::npos);
+    EXPECT_FALSE(has(m, wide(card + "-check-finding-2")));  // a code this version does not know
+    EXPECT_NE(m[wide(card + "-check-hold")].name.find(L"turned off"), std::wstring::npos);
+    EXPECT_EQ(m[wide(card + "-check-omitted")].name, L"3 more points are not listed here.");
+    EXPECT_EQ(m[wide(card + "-check-source-0")].name, L"Eva Mal\u00E1: Workshop \u00B7 Usable, name the source");
+    EXPECT_EQ(m[wide(card + "-check-source-1")].name, L"You \u00B7 Reliable");
+    EXPECT_TRUE(has(m, wide(card + "-arg-body")));
+    EXPECT_FALSE(has(m, wide(card + "-arg-basis")));
+    EXPECT_FALSE(has(m, wide(card + "-arg-open_points")));
+    EXPECT_FALSE(has(m, wide(card + "-check-edited")));
+    std::vector<std::string> problems;
+    w.run([&] { problems = ui::a11y_problems(w.main().window()->tree()); });
+    EXPECT_TRUE(problems.empty()) << problems.front();
+    EXPECT_TRUE(w.invoke(card + "-edit"));
+    ASSERT_TRUE(w.until([&] { return w.exists(card + "-check-edited"); }));
+}
+
+// client/daily-report Mail Sent Without Approval: the client's list, each mail with a link to its Thread.
+TEST(ShellActions, TheReportListsMailSentWithoutApproval) {
+    Fixture f;
+    const auto report = f.in.env.thread(), source = f.in.env.thread();
+    ASSERT_TRUE(f.in.svc->store().set_origin(report, "system",
+                                             {{"daily_report", true}, {"title", "Daily report"},
+                                              {"sent_without_approval", {{{"to", json::array({"eva@firma-test.example"})}, {"subject", "Re: Workshop"},
+                                                                          {"thread_id", source}, {"at", "2026-12-24T09:30:00Z"}},
+                                                                         {{"to", json::array({"petr@firma-test.example"})}, {"subject", ""},
+                                                                          {"thread_id", source}, {"at", "2026-12-24T09:31:00Z"}}}}}));
+    ShellThread w(f.rpc, 1300, [&f] { return f.now(); });
+    f.attach(w);
+    w.run([&] { w.main().open("#/threads/" + report); });
+    ASSERT_TRUE(w.until([&] { return w.exists("report-sent-1"); }));
+    Uia uia;
+    auto m = uia.by_id(w.hwnd());
+    EXPECT_NE(m[L"report-sent-0"].name.find(L"eva@firma-test.example"), std::wstring::npos);
+    EXPECT_NE(m[L"report-sent-0"].name.find(L"Re: Workshop"), std::wstring::npos);
+    EXPECT_FALSE(m[L"report-sent-1"].name.empty());
+    EXPECT_TRUE(w.invoke("report-sent-0"));
+    EXPECT_TRUE(w.until([&] { return !w.exists("report-sent"); }));  // the mail's own Thread is open
+}
+
 TEST(ShellActions, ApprovalRejectAndRespondInstead) {
     Fixture f([](Inbox& in) {
         ToolDef send = mail_tool(in.env);
@@ -5395,6 +5469,9 @@ TEST(ShellKnowledge, LowImportanceListRestoresAndForgetsFacts) {
                 d["relation_id"] = 70;
                 d["importance"] = "low";
                 d["statement"] = "Jana likes pizza.";
+                d["standing"] = "weak";
+                d["standing_reasons"] = {"outside", "disputed", "a_later_reason"};
+                d["author"] = "Sales <sales@supplier-test.example>";
                 d["citations"] = json::array();
                 return d;
             }
@@ -5425,6 +5502,9 @@ TEST(ShellKnowledge, LowImportanceListRestoresAndForgetsFacts) {
     Uia uia;
     auto m = uia.by_id(w.hwnd());
     EXPECT_EQ(m[L"knowledge-fact-importance"].name, L"Low importance");
+    // Standing In The Knowledge View: words, with the reasons this version knows.
+    EXPECT_EQ(m[L"knowledge-fact-standing"].name, L"Not confirmed \u00B7 from outside your organization \u00B7 another source disagrees");
+    EXPECT_EQ(m[L"knowledge-fact-author"].name, L"Said by Sales <sales@supplier-test.example>");
     EXPECT_NE(m[L"knowledge-fact-mark-important"].name.find(L"important"), std::wstring::npos);
     EXPECT_NE(m[L"knowledge-fact-mark-important"].name, L"Mark important");  // names the fact
     EXPECT_NE(m[L"knowledge-fact-forget"].name.find(L"Forget"), std::wstring::npos);

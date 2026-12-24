@@ -164,7 +164,8 @@ private:
     void end_dead(const std::string& occurrence_id, const std::string& why, long long now);
     void finish(const std::string& occurrence_id, const std::string& state, const std::string& outcome, long long now);
     void emit(const std::string& occurrence_id);
-    std::string run_text(const TriggerRow& t, const json& detail);
+    std::string run_text(const TriggerRow& t);          // the user's prompt
+    static std::string event_text(const json& detail);  // what the event adds to it
     std::string local_text(const TriggerRow& t, long long at);
     long long policy_int(const std::string& key, long long fallback) const;
     void prune(long long now);

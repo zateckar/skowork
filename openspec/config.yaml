@@ -118,6 +118,9 @@ context: |
   - Run plan: the ordered steps, each pending, running, done, failed or skipped, that the agent last published
     for a top-level Run with update_plan (client/agent-runtime Run Plan Tool).
   - Passage: a chunk of knowledge returned by knowledge.search.
+  - Standing: how far a Passage or fact may be relied on: strong, usable, weak or set aside. The client derives it
+    from the knowledge origin and validity (client/knowledge-graph). It is never a permission.
+  - Knowledge origin: who a Passage or fact comes from. It is not a Run's origin.
   - Citation: a numbered source listed under an answer, for a Passage the answer refers to.
   - Generated surface: a versioned JSON block (fence skowork-ui) in an assistant message that the Thread renders
     with native components (client/work-inbox).
@@ -254,6 +257,7 @@ context: |
   64 fix-cited-source-links           [Productivity]
   65 improve-client-internals        [Hardening]
   66 restructure-client-composition  [Hardening]
+  68 add-knowledge-trust             [Knowledge, Productivity]
 
 rules:
   proposal:

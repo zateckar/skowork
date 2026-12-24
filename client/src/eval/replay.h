@@ -34,6 +34,7 @@ struct ReplayEnv {
     std::function<std::string()> responsibilities;           // triage's user setting
     std::function<agenda::Identity()> identity;              // the user, for Agenda detection
     std::function<int(long long)> tz_offset_min;
+    std::function<std::string(const std::string& address)> author;  // as in live triage (Sender Origin In Triage)
     // The speech worker: {kind: transcribe|diarize, tracks: [wav paths], language?, settings: {...}} -> {language, segments}
     std::function<Result<json>(const json& request)> speech;
     std::function<bool()> speech_busy;  // a capture or live transcription is running: speech replay pauses

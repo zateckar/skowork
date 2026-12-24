@@ -4,6 +4,7 @@
 #include "shell/shell.h"
 #include "platform/crypto.h"
 #include "shell/format.h"
+#include "shell/widgets.h"
 #include "ui/generated_save_queue.h"
 #include "ui/generated_surface.h"
 #include "ui/generated_surface_view.h"
@@ -336,6 +337,9 @@ private:
             auto* why = emplace<ui::Label>(u, ui::to_utf16(sentence), TextStyle::body, Paint::text, true, id("reason"));
             if (!rule.empty()) why->help = ui::to_utf16(rule);
         }
+        const json* preview = jobj(p, "preview");
+        const json* check = preview && preview->is_object() ? jobj(*preview, "mail_check") : nullptr;
+        if (check && check->is_object()) build_mail_check(shell_, *this, id("check"), *check, a_.open() && mode_ == Mode::edit);
         caption(shell_.t("approval.args"));
         const json args = p.contains("args") ? p["args"] : json::object();
         if (a_.open() && mode_ == Mode::edit) {
@@ -358,7 +362,8 @@ private:
             for (const char* k : {"to", "cc", "bcc", "subject", "body"})
                 if (args.contains(k)) keys.push_back(k);
             for (const auto& [k, v] : args.items())
-                if (std::find(keys.begin(), keys.end(), k) == keys.end()) keys.push_back(k);
+                // The agent's sources and open points are in the check above, not part of the message.
+                if (std::find(keys.begin(), keys.end(), k) == keys.end() && !(check && (k == "basis" || k == "open_points"))) keys.push_back(k);
             for (const std::string& key : keys) {
                 const json& value = args[key];
                 std::string shown = key;  // "reply_to" reads "Reply to"
@@ -1244,6 +1249,55 @@ std::unique_ptr<Node> FeedView::build(const FeedItem& it, Slot& slot) {
     }
     }
     return std::make_unique<Node>();
+}
+
+void build_mail_check(Shell& shell, ui::Node& parent, const std::string& id, const json& check, bool editing) {
+    ui::Ui& u = shell.ui();
+    auto* box = parent.emplace<ui::Node>(id);
+    box->role = ui::Role::group;
+    box->name = shell.t("mailcheck.title");
+    box->gap = 4;
+    box->emplace<ui::Label>(u, shell.t("mailcheck.title"), TextStyle::body_strong, Paint::text, true)->role = ui::Role::heading;
+    if (editing) add_text(*box, u, shell.t("mailcheck.edited"), Paint::text_secondary, id + "-edited");
+    const json* findings = jarr(check, "findings");
+    const bool listed = findings && !findings->empty();
+    if (const std::string hold = jstr(check, "hold"); !hold.empty() && (hold != "findings" || !listed))
+        add_text(*box, u, shell.t("mailcheck.hold." + (u.strings.has("mailcheck.hold." + hold) ? hold : std::string("failed"))), Paint::text, id + "-hold");
+    if (listed) {
+        auto* list = box->emplace<ui::Node>(id + "-findings");
+        list->role = ui::Role::list;
+        list->name = shell.t("mailcheck.title");
+        list->gap = 2;
+        size_t i = 0;
+        for (const json& f : *findings) {
+            const std::string key = "mailcheck.finding." + jstr(f, "code");
+            if (!u.strings.has(key)) continue;
+            std::u16string line = shell.t(key, {{"value", ui::to_utf16(jstr(f, "value"))}});
+            if (const std::string source = jstr(f, "source"); !source.empty()) line += u" " + shell.t("mailcheck.source", {{"source", ui::to_utf16(source)}});
+            list->emplace<ui::Label>(u, line, TextStyle::body, Paint::warning, true, id + "-finding-" + std::to_string(i++))->role = ui::Role::list_item;
+        }
+        if (const long long more = jint(check, "omitted"); more > 0)
+            add_text(*box, u, shell.t("mailcheck.omitted", {{"count", ui::to_utf16(std::to_string(more))}}), Paint::text, id + "-omitted");
+    } else if (jstr(check, "hold").empty()) {
+        // What was compared, never that the mail is correct.
+        add_text(*box, u, shell.t(jint(check, "compared") > 0 ? "mailcheck.compared" : "mailcheck.nothing_to_compare"), Paint::text_secondary, id + "-compared");
+    }
+    const json* sources = jarr(check, "sources");
+    if (!sources || sources->empty()) return;
+    box->emplace<ui::Label>(u, shell.t("mailcheck.sources"), TextStyle::body, Paint::text_secondary, true)->role = ui::Role::none;
+    auto* list = box->emplace<ui::Node>(id + "-sources");
+    list->role = ui::Role::list;
+    list->name = shell.t("mailcheck.sources");
+    list->gap = 2;
+    size_t i = 0;
+    for (const json& s : *sources) {
+        const std::string origin = jstr(s, "origin"), author = jstr(s, "author"), title = jstr(s, "title"), standing = jstr(s, "standing");
+        std::u16string line = !author.empty() ? ui::to_utf16(author)
+                              : u.strings.has("knowledge.origin." + origin) ? shell.t("knowledge.origin." + origin) : ui::to_utf16(origin);
+        if (!title.empty() && title != author) line += u": " + ui::to_utf16(title);
+        if (u.strings.has("knowledge.standing." + standing)) line += u" \u00B7 " + shell.t("knowledge.standing." + standing);
+        list->emplace<ui::Label>(u, line, TextStyle::body, Paint::text, true, id + "-source-" + std::to_string(i++))->role = ui::Role::list_item;
+    }
 }
 
 }  // namespace wb::shell

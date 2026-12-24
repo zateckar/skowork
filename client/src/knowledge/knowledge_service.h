@@ -11,6 +11,7 @@
 #include "base/result.h"
 #include "base/time.h"
 #include "knowledge/kg_store.h"
+#include "knowledge/standing.h"
 #include "model/model_client.h"
 #include "runtime/tools.h"
 
@@ -45,6 +46,7 @@ struct KnowledgeConfig {
     int max_threads = 2;
     std::vector<std::string> exclusions;  // knowledge.exclusions (globs)
     bool save_as_note = true;             // knowledge.save_as_note (add-save-as-note design D5)
+    std::vector<std::string> internal_domains;  // knowledge.internal_domains (add-knowledge-trust design D1)
 
     static KnowledgeConfig from(const PolicyLookup& policy);
 };
@@ -67,6 +69,8 @@ struct KnowledgeEnv {
     std::function<bool(const std::string& path)> read_permitted;
     // The mail-calendar local copy: an item as the connector indexes it, or nullopt when it is gone or excluded
     // ({title, body, at, ref, withheld, people: [{name, address}]}), and the ids it holds. kind: mail | calendar.
+    // An optional "origin" object says what only the Source knows (add-knowledge-trust design D1): {sent, junk,
+    // written_by, organizer, speakers: [{name, address, mine}]}. It is not part of the item's version.
     std::function<std::optional<json>(const std::string& kind, const std::string& id)> mail_item;
     std::function<std::vector<std::string>(const std::string& kind)> mail_ids;
     // Save as note (add-save-as-note): a mail message with its header ({subject, from: {name, address}, to, cc, at,
@@ -135,6 +139,11 @@ struct Passage {
     std::vector<std::string> groups;
     // The most important fact extracted from the passage, as one sentence (add-knowledge-salience); may be empty.
     std::string statement;
+    // add-knowledge-trust design D7: origin, Standing with its reasons, the author as results name them, and the claims
+    // of the passage that are set aside.
+    Assessment trust = {};
+    std::string author = {};
+    std::vector<std::string> set_aside = {};
 };
 
 struct SearchResult {
@@ -209,6 +218,20 @@ public:
     // Facts about the entity that are no longer current knowledge, labeled with their state and cited with the
     // retained excerpts and revision numbers of permitted items (an explicit history request).
     json fact_history(long long entity_id, const KnowledgeFilter& filter, int limit);
+    // ---- Standing Of Knowledge (add-knowledge-trust design D3) ----
+    // The Standing of a claim from every relation that makes it and whose Source the user may read, and of its
+    // unresolved disagreements. `author` is set to the author of the support the Standing rests on.
+    Assessment relation_standing(const RelationRow& relation, std::string* author = nullptr, bool with_disputes = true);
+    // A passage with its origin, author, Standing and set-aside claims, as search returns it.
+    Passage passage_standing(const ChunkRow& chunk, const ItemRow& item);
+    // The Standing of a fact the user stated: strong; "check" is set when it cannot be right.
+    static json user_fact_standing(const FactRow& fact);
+    // Origin, author, Standing and reasons as results show them: {origin, author, standing, standing_reasons}.
+    static json standing_json(const Assessment& a, const std::string& author);
+    // Whether an address is inside the organization, and the origin of an item's text by its Source metadata.
+    bool internal(std::string_view address) const;
+    // The correction of stored origins is complete (Standing Of Existing Knowledge).
+    bool origins_current();
     // The categories a filter can name: [{id, name}], then Uncategorized.
     json categories();
 
@@ -480,6 +503,12 @@ private:
     std::vector<long long> store_extraction(const std::vector<ChunkRow>& batch, const Extraction& x);
     // The Source context of each passage of a batch (add-knowledge-salience design D1), from its item.
     std::vector<SourceContext> passage_contexts(const std::vector<ChunkRow>& batch);
+    // The Source context of a mail, calendar or Teams item, and of a note (add-knowledge-trust design D1).
+    SourceContext mail_context(const std::string& kind, const json& item, const std::string& previous = {});
+    SourceContext note_context(const NoteRow& note);
+    // Corrects stored contexts without a model call (design D13): one page of one Source; false when complete.
+    bool refresh_contexts_step();
+    std::string context_version();
     // Background rating of existing facts (design D7): one bounded batch, within the scoring share of the budget.
     bool score_step();
     // The signed-in user as knowledge names them (add-common-sense-knowledge-triage design D5): the Person name to store,
@@ -539,6 +568,8 @@ private:
     long long consistency_skip_since_ = 0;
 
     std::thread thread_;
+    std::map<std::string, long long> incomplete_checked_;  // by Source: when an incomplete correction was last looked at
+    const std::chrono::steady_clock::time_point started_at_ = std::chrono::steady_clock::now();
     std::condition_variable wake_;
     bool wake_now_ = false;
     std::atomic<bool> stop_{false};

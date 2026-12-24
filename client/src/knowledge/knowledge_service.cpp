@@ -47,6 +47,7 @@ namespace {
 constexpr char kLog[] = "knowledge";
 constexpr int kEmbedBatch = 16;        // design D2
 constexpr int kExtractBatch = 8;       // design D4
+constexpr int kOriginWindow = 8;       // batches looked at to fill one with passages of one origin (add-knowledge-trust D5)
 constexpr int kCategorizeBatch = 8;    // facts per categorization request (design D7)
 constexpr int kTasksPerStep = 8;
 constexpr long long kEnrichMaxAgeMs = 7ll * 86'400'000;  // design D5: directory results are cached for 7 days
@@ -92,6 +93,9 @@ SourceContext own_context(const std::string& source, const std::string& title, c
     c.title = title;
     c.author = user.first.empty() ? user.second : user.first;
     c.author_is_user = !user.second.empty();
+    c.author_address = user.second;
+    c.author_internal = "yes";
+    c.own_message = true;
     c.recipients = 1;
     c.breadth = addressing_breadth(source, c.recipients);
     return c;
@@ -242,6 +246,10 @@ KnowledgeConfig KnowledgeConfig::from(const PolicyLookup& p) {
         if (const auto v = p("knowledge.exclusions"); v && v->is_array())
             for (const auto& x : *v)
                 if (x.is_string() && !x.get<std::string>().empty()) c.exclusions.push_back(x.get<std::string>());
+    if (p)
+        if (const auto v = p("knowledge.internal_domains"); v && v->is_array())
+            for (const auto& x : *v)
+                if (x.is_string() && !trim(x.get<std::string>()).empty()) c.internal_domains.push_back(x.get<std::string>());
     return c;
 }
 
@@ -421,7 +429,7 @@ void KnowledgeService::index_note(const std::string& id, int priority) {
     for (auto& c : chunks) c.at = n->updated_at;
     if (chunks.empty()) chunks.push_back({{}, title, n->updated_at});
     ItemInput in{"notes", id, title, "skowork://note/" + id, hash, n->created_at, n->updated_at, priority, std::move(chunks), true};
-    in.context = source_context_json(own_context("notes", title, env_.user ? env_.user() : std::pair<std::string, std::string>{})).dump();
+    in.context = source_context_json(note_context(*n)).dump();
     {
         // A note can be edited, excluded or deleted while its chunks are being prepared.
         const std::lock_guard lock(store_->db().mutex());
@@ -456,7 +464,9 @@ void KnowledgeService::index_thread(const std::string& id, int priority) {
         store_->remove_item("threads", id);
         return;
     }
-    const std::string hash = content_hash(turns.dump());
+    // The version names the passage layout: one speaker per passage since add-knowledge-trust (design D13). The version
+    // before keeps the facts the user deleted from an unchanged Thread deleted.
+    const std::string before = content_hash(turns.dump()), hash = content_hash("speakers\n" + turns.dump());
     if (store_->item_hash("threads", id) == hash) return;
     auto r = env_.index("index.chunk", {{"kind", "messages"}, {"turns", turns}});
     if (!r) {
@@ -466,8 +476,23 @@ void KnowledgeService::index_thread(const std::string& id, int priority) {
     ItemInput in{"threads", id, jstr(*data, "title", "Thread"), "skowork://thread/" + id, hash, first, last, priority,
                  chunks_from_json(r->value("chunks", json::array())), true};
     in.context = source_context_json(own_context("threads", in.title, env_.user ? env_.user() : std::pair<std::string, std::string>{})).dump();
+    in.legacy_tombstone_hash = before;
     put_eligible(in);
 }
+
+namespace {
+// A mail the user sent whose subject is the other person's (a reply or a forward): the item's text has no subject.
+bool subject_left_out(const json& item) {
+    const json* origin = jobj(item, "origin");
+    return origin && jbool(*origin, "subject_left_out");
+}
+// The version of a mail, calendar or Teams item. The origin metadata is not part of it: a corrected origin indexes
+// nothing again.
+std::string mail_version(json item) {
+    item.erase("origin");
+    return content_hash(item.dump());
+}
+}  // namespace
 
 void KnowledgeService::index_mail(const std::string& kind, const std::string& id, int priority) {
     if (!env_.mail_item || !env_.index) return;
@@ -477,8 +502,9 @@ void KnowledgeService::index_mail(const std::string& kind, const std::string& id
         store_->remove_item(kind, id);
         return;
     }
-    const std::string hash = content_hash(item->dump());
+    const std::string hash = mail_version(*item);
     if (store_->item_hash(kind, id) == hash) return;
+    const bool no_subject = subject_left_out(*item);
     const long long at = jint(*item, "at");
     std::string text = jstr(*item, "body");
     if (kind == "calendar") {
@@ -497,40 +523,262 @@ void KnowledgeService::index_mail(const std::string& kind, const std::string& id
     }
     auto chunks = chunks_from_json(r->value("chunks", json::array()));
     for (auto& c : chunks) c.at = at;
-    if (chunks.empty()) chunks.push_back({{}, jstr(*item, "title"), at});
+    // Without text of its own the mail is found by its title, but not a forward: that title is somebody else's text.
+    if (chunks.empty()) chunks.push_back({{}, no_subject ? text.substr(0, text.find('\n')) : jstr(*item, "title"), at});
     ItemInput in{kind, id, jstr(*item, "title"), jstr(*item, "ref"), hash, at, at, priority, std::move(chunks), true};
-    {
-        // The sender (mail) or organizer (calendar) is the first person of the item; the others are its recipients or
-        // attendees. Both come from the item's metadata, never from the text (design D1).
-        const auto user = env_.user ? env_.user() : std::pair<std::string, std::string>{};
-        const std::string user_address = to_lower(user.second);
-        const auto people = item->value("people", json::array());
-        SourceContext c;
-        c.source = kind;
-        c.title = jstr(*item, "title");
-        if (!people.empty()) {
-            const std::string address = to_lower(jstr(people[0], "address"));
-            c.author = jstr(people[0], "name").empty() ? address : jstr(people[0], "name");
-            c.author_is_user = !user_address.empty() && address == user_address;
-            const size_t at_sign = address.rfind('@'), user_at = user_address.rfind('@');
-            c.organization_sender = at_sign != std::string::npos && user_at != std::string::npos &&
-                                    address.substr(at_sign) == user_address.substr(user_at);
-        }
-        c.recipients = std::max(0, static_cast<int>(people.size()) - 1);
-        c.breadth = addressing_breadth(kind, c.recipients);
-        in.context = source_context_json(c).dump();
+    if (no_subject) {
+        // Before add-knowledge-trust the text held the subject; the facts the user deleted from it stay deleted.
+        json before = *item;
+        std::string body = jstr(*item, "body");
+        body.insert(std::min(body.find('\n'), body.size()), "\nSubject: " + jstr(*item, "title"));
+        before["body"] = std::move(body);
+        in.legacy_tombstone_hash = mail_version(std::move(before));
     }
+    std::string previous;
+    if (const auto stored = store_->item(kind, id)) previous = store_->item_context(stored->id);
+    const SourceContext context = mail_context(kind, *item, previous);
+    in.context = source_context_json(context).dump();
+    const Origin origin = origin_of(context);
+    const bool inside = origin != Origin::external && origin != Origin::unknown;
     put_eligible(in, [&](long long written) {
-        // The people of the item are Person entities keyed by address (design D5), mentioned in each of its chunks.
+        // The people of the item are Person entities keyed by address (design D5), mentioned in each of its chunks. A
+        // name takes an address only when both come from inside the organization (add-knowledge-trust design D6).
         const auto rows = store_->chunks_of_item(written);
         for (const auto& p : item->value("people", json::array())) {
             const std::string address = to_lower(jstr(p, "address"));
             if (address.find('@') == std::string::npos) continue;
-            const long long e = store_->resolve_entity("Person", jstr(p, "name"), address, now_ms());
+            const long long e = store_->resolve_entity("Person", safe_label(jstr(p, "name")), address, now_ms(), true,
+                                                       inside && internal(address));
             if (!e) continue;
             for (const auto& c : rows) store_->add_mention(c.id, e, jstr(p, "name").empty() ? address : jstr(p, "name"));
         }
     });
+}
+
+bool KnowledgeService::internal(std::string_view address) const {
+    const auto user = env_.user ? env_.user() : std::pair<std::string, std::string>{};
+    return internal_address(address, user.second, config().internal_domains);
+}
+
+SourceContext KnowledgeService::mail_context(const std::string& kind, const json& item, const std::string& previous) {
+    // The sender (mail) or organizer (calendar) is the first person of the item; the others are its recipients or
+    // attendees. Both come from the item's metadata, never from the text (add-knowledge-salience design D1).
+    const auto user = env_.user ? env_.user() : std::pair<std::string, std::string>{};
+    const std::string user_address = to_lower(trim(user.second));
+    const auto people = item.value("people", json::array());
+    const json origin = item.value("origin", json::object());
+    SourceContext c;
+    c.source = kind;
+    c.title = safe_label(jstr(item, "title"), 300);
+    c.junk = jbool(origin, "junk");
+    if (kind == "teams") {
+        // A day holds several speakers: it takes the least reliable of them (add-knowledge-trust design D1). A speaker
+        // without an address counts as a colleague, one known outside address makes the day external.
+        const json* speakers = jarr(origin, "speakers");
+        const json& list = speakers ? *speakers : people;
+        bool all_mine = !list.empty(), outside = false;
+        for (const auto& s : list) {
+            const std::string address = to_lower(trim(jstr(s, "address")));
+            const bool mine = speakers ? jbool(s, "mine") : !user_address.empty() && address == user_address;
+            all_mine = all_mine && mine;
+            if (mine || address.empty() || internal(address)) continue;
+            outside = true;
+            if (c.author_address.empty()) {
+                c.author = safe_label(jstr(s, "name"));
+                c.author_address = address;
+            }
+        }
+        c.own_message = all_mine;
+        c.author_is_user = all_mine;
+        c.author_internal = outside ? "no" : "yes";
+        c.organization_sender = !outside && !list.empty();
+        if (c.author.empty()) {
+            for (const auto& s : list) {
+                if (const std::string name = safe_label(jstr(s, "name", jstr(s, "address"))); !name.empty()) c.author += (c.author.empty() ? "" : ", ") + name;
+                if (c.author.size() > 200) break;
+            }
+            if (list.size() == 1) c.author_address = to_lower(trim(jstr(list[0], "address")));
+        }
+    } else if (!people.empty()) {
+        const std::string address = to_lower(trim(jstr(people[0], "address")));
+        const std::string name = safe_label(jstr(people[0], "name"));
+        c.author = name.empty() ? address : name;
+        c.author_address = address;
+        const bool is_user = !user_address.empty() && address == user_address;
+        // The user's address is as easy to forge as any other: only what is in Sent Items is the user's own message.
+        c.own_message = is_user && (kind == "mail" ? jbool(origin, "sent") : jbool(origin, "organizer"));
+        c.author_is_user = c.own_message;
+        c.author_internal = address.empty() ? "" : internal(address) ? "yes" : "no";
+        c.organization_sender = c.author_internal == "yes";
+        // Who wrote a sent mail is found while the Run that sent it is still stored; the mark stays after that.
+        if (c.own_message) {
+            c.written_by = jstr(origin, "written_by");
+            if (c.written_by.empty())
+                if (const auto old = parse_json(previous); old && old->is_object()) c.written_by = source_context_from_json(*old).written_by;
+        }
+    }
+    c.recipients = std::max(0, static_cast<int>(people.size()) - 1);
+    c.breadth = addressing_breadth(kind, c.recipients);
+    return c;
+}
+
+SourceContext KnowledgeService::note_context(const NoteRow& n) {
+    SourceContext c = own_context("notes", note_title(n), env_.user ? env_.user() : std::pair<std::string, std::string>{});
+    if (n.origin_kind.empty()) return c;
+    // A note saved from mail or a Chat holds other people's words (add-knowledge-trust design D1).
+    c.own_message = c.author_is_user = false;
+    c.author.clear();
+    c.author_address.clear();
+    c.author_internal.clear();
+    if (n.origin_kind == "chat") {
+        c.author = safe_label(n.origin_title);
+        c.author_internal = "yes";
+    } else if (const auto m = env_.mail_message ? env_.mail_message(n.origin_ref) : std::nullopt) {
+        const json from = m->value("from", json::object());
+        c.author_address = to_lower(trim(jstr(from, "address")));
+        c.author = safe_label(jstr(from, "name"));
+        if (c.author.empty()) c.author = c.author_address;
+        if (!c.author_address.empty()) c.author_internal = internal(c.author_address) ? "yes" : "no";
+    }
+    return c;
+}
+
+namespace {
+constexpr int kContextPage = 200;         // items corrected per step (add-knowledge-trust design D13)
+constexpr const char* kContextVersion = "1";
+constexpr auto kSourceWait = std::chrono::minutes(10);  // for a Source to have its local copy after the start
+constexpr long long kIncompleteRetryMs = 10 * kMinute;  // between looks at a Source whose correction is incomplete
+const std::vector<std::string>& corrected_sources() {
+    static const std::vector<std::string> kinds = {"mail", "calendar", "teams", "notes"};
+    return kinds;
+}
+}  // namespace
+
+// What the stored origins depend on besides the items: who the user is and which domains are internal. A change of either
+// corrects them again.
+std::string KnowledgeService::context_version() {
+    const auto user = env_.user ? env_.user() : std::pair<std::string, std::string>{};
+    std::set<std::string> domains;
+    for (const auto& d : config().internal_domains) domains.insert(to_lower(trim(d)));
+    std::string inputs = to_lower(trim(user.second));
+    for (const auto& d : domains) inputs += "\n" + d;
+    return kContextVersion + ("." + content_hash(inputs).substr(0, 16));
+}
+
+bool KnowledgeService::origins_current() {
+    const std::string version = context_version();
+    const auto done = [&](const std::string& kind) {
+        const std::string at = store_->meta("origins." + kind);
+        return at == version || at == "unread:" + version || at == "paused:" + version || store_->items_of_source(kind, 0, 1).empty();
+    };
+    return std::all_of(corrected_sources().begin(), corrected_sources().end(), done) &&
+           std::atoi(store_->meta("triage.rules").c_str()) >= kTriageRules;
+}
+
+bool KnowledgeService::refresh_contexts_step() {
+    if (!store_->contexts_writable()) return false;  // a database that could not be upgraded stays as it is
+    const std::string version = context_version();
+    const auto readable = [&](const std::string& kind) { return env_.mail_item && env_.mail_ids && !env_.mail_ids(kind).empty(); };
+    const auto recheck = [&](const std::string& kind) {  // reading the list of a whole mailbox is not for every step
+        long long& at = incomplete_checked_[kind];
+        if (at && now_ms() - at < kIncompleteRetryMs) return false;
+        at = now_ms();
+        return true;
+    };
+    for (const auto& kind : corrected_sources()) {
+        const std::string key = "origins." + kind;
+        // The stored value is the finished version, "unread:" or "paused:" before it when some items could not be corrected,
+        // or how far a pass is: "after+<marks>+<version>:<item id>".
+        const std::string progress = store_->meta(key);
+        if (progress == version) continue;
+        // Before the client knows whose mailbox it is, no mail could be told to be the user's own.
+        if (kind != "notes" && !(env_.user && !trim(env_.user().second).empty())) continue;
+        const bool unread_before = progress == "unread:" + version, paused_before = progress == "paused:" + version;
+        const std::string from_mail = kind == "notes" ? "mail" : kind;  // a note saved from mail has its author there
+        if (paused_before && !(source_active(kind) && recheck(kind) && readable(kind))) continue;
+        if (unread_before && !(recheck(kind) && readable(from_mail))) continue;
+        std::string marks;
+        long long after = 0;
+        if (progress.rfind("after+", 0) == 0) {
+            const size_t plus = progress.find('+', 6), colon = progress.find(':');
+            marks = progress.substr(6, plus - 6);
+            // The inputs changed during the pass: it starts again.
+            if (plus != std::string::npos && colon != std::string::npos && plus < colon && progress.substr(plus + 1, colon - plus - 1) == version)
+                after = std::atoll(progress.c_str() + colon + 1);
+        } else if (progress.rfind(kContextVersion, 0) == 0) {
+            marks = "r";  // every item was corrected before; only the internal addresses may have changed
+        }
+        const auto mark = [&](char m) {
+            if (marks.find(m) == std::string::npos) marks += m;
+        };
+        const bool repeat = marks.find('r') != std::string::npos;
+        const auto rows = store_->items_of_source(kind, after, kContextPage);
+        // A Source that cannot be read (mail not connected yet) is tried later, also a paused one. When it is off, or still
+        // has nothing long after the start, nobody can say who wrote its items: their origin becomes unknown until it can
+        // be read again.
+        const bool needs_mail = kind != "notes" || std::any_of(rows.begin(), rows.end(), [&](const ItemRow& r) {
+            const auto n = store_->note(std::atoll(r.ext_id.c_str()));
+            return n && !n->origin_kind.empty() && n->origin_kind != "chat";
+        });
+        const bool unreadable = needs_mail && !rows.empty() && !readable(from_mail);
+        const bool off = !store_->source(from_mail).user_enabled || !config().source_policy.at(from_mail);
+        if (unreadable && !off && std::chrono::steady_clock::now() - started_at_ < kSourceWait) continue;
+        std::vector<std::pair<long long, std::string>> contexts;
+        const auto stored = [&](const ItemRow& row) {
+            const auto old = parse_json(store_->item_context(row.id));
+            SourceContext c = old && old->is_object() ? source_context_from_json(*old) : SourceContext{};
+            c.source = kind;
+            return c;
+        };
+        for (const auto& row : rows) {
+            if (deferred()) return false;
+            const auto note = kind == "notes" ? store_->note(std::atoll(row.ext_id.c_str())) : std::nullopt;
+            if (kind == "notes" && !note) continue;
+            const bool own_note = note && (note->origin_kind.empty() || note->origin_kind == "chat");
+            const auto again = [&] {  // from the stored address, when the item itself cannot be read
+                SourceContext c = stored(row);
+                if (c.author_address.empty()) return;
+                c.author_internal = internal(c.author_address) ? "yes" : "no";
+                c.organization_sender = c.author_internal == "yes";
+                contexts.emplace_back(row.id, source_context_json(c).dump());
+            };
+            if (unreadable && !own_note) {
+                if (repeat) {
+                    again();
+                    continue;
+                }
+                mark('u');
+                SourceContext c = stored(row);
+                c.junk = true;  // origin unknown, Standing weak
+                contexts.emplace_back(row.id, source_context_json(c).dump());
+            } else if (note) {
+                contexts.emplace_back(row.id, source_context_json(note_context(*note)).dump());
+            } else if (const auto item = env_.mail_item(kind, row.ext_id); item && !jbool(*item, "withheld")) {
+                if (subject_left_out(*item) && store_->item_hash(kind, row.ext_id) != mail_version(*item)) {
+                    // Indexed when the subject still counted as the user's words: the passages are made again, locally.
+                    index_mail(kind, row.ext_id, 0);
+                    if (store_->item_hash(kind, row.ext_id) == mail_version(*item)) continue;
+                    mark('p');
+                    SourceContext c = mail_context(kind, *item, store_->item_context(row.id));
+                    c.junk = true;
+                    contexts.emplace_back(row.id, source_context_json(c).dump());
+                    continue;
+                }
+                contexts.emplace_back(row.id, source_context_json(mail_context(kind, *item, store_->item_context(row.id))).dump());
+            } else if (repeat) {
+                again();
+            }
+        }
+        std::string next;
+        if (rows.size() == static_cast<size_t>(kContextPage)) next = "after+" + marks + "+" + version + ":" + std::to_string(rows.back().id);
+        else next = (marks.find('u') != std::string::npos ? "unread:" : marks.find('p') != std::string::npos ? "paused:" : "") + version;
+        if (Status s = store_->set_item_contexts(contexts, key, next); !s) {
+            log::warn(kLog, "Could not correct knowledge origins: " + s.error().message);
+            continue;
+        }
+        if (!rows.empty()) return true;
+    }
+    return false;
 }
 
 void KnowledgeService::file_error(const std::string& path, const std::string& error, long long updated) {
@@ -901,8 +1149,10 @@ void KnowledgeService::reconcile() {
         if (!cfg.source_policy.at(k) && !store_->item_ids(k).empty()) store_->remove_source(k);
     if (auto s = apply_exclusions(); !s) log::error(kLog, "Cannot apply knowledge exclusions: " + s.error().message);
     if (source_active("threads") && env_.thread_ids) {
+        // A passage without a speaker is from before add-knowledge-trust. Asking for it here survives a restart and a pause.
+        const auto unsplit = store_->items_without_heading("threads");
         for (const auto& id : env_.thread_ids())
-            if (!store_->item_hash("threads", id)) enqueue({"upsert", "threads", id, 0, nullptr});
+            if (unsplit.count(id) || !store_->item_hash("threads", id)) enqueue({"upsert", "threads", id, 0, nullptr});
     }
     for (const std::string kind : {"mail", "calendar", "teams"}) {
         if (!source_active(kind) || !env_.mail_ids) continue;
@@ -1039,6 +1289,14 @@ std::optional<RelationRating> triage_relation(const ExtractedRelation& r, double
     rating.salience = r.salience;
     rating.durability = r.durability;
     rating.statement = r.statement;
+    // What cannot be right is set aside whoever wrote it, and kept so that a search can warn about it
+    // (add-knowledge-trust design D2, D4). The user's "important" says that it does make sense.
+    rating.validity = claim_defect(r.subject + " " + r.object + " " + r.statement, r.valid_from, r.valid_to).empty() ? r.validity : "implausible";
+    if (mark && *mark == 1 && rating.validity == "implausible") rating.validity = "stated";
+    if (rating.validity == "implausible") {
+        if (rating.durability == "trivial") rating.durability = "lasting";
+        return rating;
+    }
     if (mark) {
         rating.salience = *mark == 1 ? 1.0 : *mark == -1 ? 0.1 : r.salience;
         if (rating.durability == "trivial") rating.durability = "lasting";
@@ -1075,9 +1333,24 @@ bool KnowledgeService::extract_step() {
         }
         if (extraction_deferred_.empty() && !isolate_extraction_) last_extract_error_.clear();
     }
-    const auto batch = store_->extract_batch(isolate_extraction_ ? 1 : kExtractBatch, deferred);
+    // One knowledge origin per request: the model says which passage a claim comes from, so a passage from outside must
+    // not share a request with the user's own words (add-knowledge-trust design D5).
+    auto batch = store_->extract_batch(isolate_extraction_ ? 1 : kExtractBatch * kOriginWindow, deferred);
     if (batch.empty()) return false;
-    model::ChatRequest req = extraction_request(batch, passage_contexts(batch));
+    auto contexts = passage_contexts(batch);
+    if (batch.size() > 1) {
+        const Origin origin = origin_of(contexts[0], batch[0].heading);
+        std::vector<ChunkRow> same;
+        std::vector<SourceContext> same_contexts;
+        for (size_t i = 0; i < batch.size() && same.size() < static_cast<size_t>(kExtractBatch); ++i) {
+            if (origin_of(contexts[i], batch[i].heading) != origin) continue;
+            same.push_back(std::move(batch[i]));
+            same_contexts.push_back(std::move(contexts[i]));
+        }
+        batch = std::move(same);
+        contexts = std::move(same_contexts);
+    }
+    model::ChatRequest req = extraction_request(batch, contexts);
     store_->add_used(day, "extract_calls", 1);
     auto r = env_.chat(req);
     std::vector<long long> ids;
@@ -1174,6 +1447,11 @@ std::vector<SourceContext> KnowledgeService::passage_contexts(const std::vector<
             it = by_item.emplace(c.item_id, std::move(context)).first;
         }
         out.push_back(it->second);
+        // A Thread passage has one speaker: Skowork's answers are not the user's words (add-knowledge-trust design D1).
+        if (auto& context = out.back(); context.source == "threads" && !c.heading.empty() && c.heading != "User") {
+            context.author = "Skowork";
+            context.author_is_user = false;
+        }
     }
     return out;
 }
@@ -1224,24 +1502,69 @@ std::vector<long long> KnowledgeService::store_extraction(const std::vector<Chun
     // "Me" and the user's own names in the user's meeting captures, Threads and notes are the signed-in user
     // (add-common-sense-knowledge-triage design D5).
     Extraction x = extracted;
+    const auto contexts = passage_contexts(batch);
+    // A batch has one origin (design D5): what comes from outside never adds an address or a name to a known Person.
+    const Origin origin = batch.empty() ? Origin::unknown : origin_of(contexts[0], batch[0].heading);
+    const bool inside = origin != Origin::external && origin != Origin::unknown;
     if (const auto me = user_identity(); !me.name.empty()) {
         const auto own = [&](int c) {
             const std::string s = source_of(c);
             return s == "meetings" || s == "threads" || s == "notes";
         };
         const auto is_user = [&](const std::string& name) { return self_reference_name(name) || me.keys.count(normalize_name(name)) > 0; };
-        std::set<std::string> people;  // names the extraction typed Person
-        for (auto& e : x.entities) {
+        // Who "Me" and "I" are in a passage: the user in what the user wrote or captured, the named author in someone
+        // else's mail, and nobody known otherwise (First Person In Mail, add-knowledge-trust design D6).
+        struct Speaker {
+            std::string name, email;
+        };
+        const auto speaker = [&](int c) -> std::optional<Speaker> {
+            const auto& context = contexts[static_cast<size_t>(c)];
+            if (context.source == "meetings" || context.author_is_user) return Speaker{me.name, me.email};
+            if ((context.source == "mail" || context.source == "notes") && context.author_address.find('@') != std::string::npos)
+                return Speaker{context.author.empty() ? context.author_address : context.author, context.author_address};
+            return std::nullopt;
+        };
+        // The entity of a speaker in this answer; two authors with one display name stay two people.
+        const auto ensure = [&](const Speaker& s, int c) -> std::string {
+            std::string name = s.name;
+            for (int attempt = 0; attempt < 2; ++attempt) {
+                const auto found = std::find_if(x.entities.begin(), x.entities.end(),
+                                                [&](const auto& e) { return normalize_name(e.name) == normalize_name(name); });
+                if (found == x.entities.end()) {
+                    x.entities.push_back({name, "Person", s.email, {c}});
+                    return name;
+                }
+                if (found->type == "Person" && (found->email.empty() || found->email == s.email)) {
+                    found->email = s.email;
+                    if (std::find(found->chunks.begin(), found->chunks.end(), c) == found->chunks.end()) found->chunks.push_back(c);
+                    return found->name;
+                }
+                name = s.name + " <" + s.email + ">";
+            }
+            return {};
+        };
+        const auto original = x.entities;
+        std::set<std::string> people;  // names of the user the extraction typed Person
+        for (const auto& e : original) {
             if (e.type != "Person" || !is_user(e.name)) continue;
-            if (!e.chunks.empty() && std::none_of(e.chunks.begin(), e.chunks.end(), own)) continue;
+            const bool first_person = self_reference_name(e.name);
+            // The user's own name is the user in the user's captures, Threads and notes; "Me" depends on the passage.
+            if (!first_person && !e.chunks.empty() && std::none_of(e.chunks.begin(), e.chunks.end(), own)) continue;
             people.insert(e.name);
-            e.name = me.name;
-            if (!me.email.empty()) e.email = me.email;
         }
+        x.entities.erase(std::remove_if(x.entities.begin(), x.entities.end(), [&](const auto& e) { return people.count(e.name) > 0; }), x.entities.end());
+        const auto stands_for = [&](const std::string& name, int c) -> std::string {
+            if (!people.count(name)) return name;
+            const auto who = self_reference_name(name) ? speaker(c) : std::optional<Speaker>(Speaker{me.name, me.email});
+            const std::string known = who ? ensure(*who, c) : std::string{};
+            return known.empty() ? name : known;  // an unknown "Me" is left for the gates to reject
+        };
+        for (const auto& e : original)
+            if (people.count(e.name))
+                for (const int c : e.chunks) (void)stands_for(e.name, c);
         for (auto& r : x.relations) {
-            if (!own(r.chunk)) continue;
-            if (people.count(r.subject)) r.subject = me.name;
-            if (people.count(r.object)) r.object = me.name;
+            r.subject = stands_for(r.subject, r.chunk);
+            r.object = stands_for(r.object, r.chunk);
         }
     }
     for (const auto& r : x.relations) {
@@ -1268,7 +1591,7 @@ std::vector<long long> KnowledgeService::store_extraction(const std::vector<Chun
         if (!named.count(normalize_name(e.name)) &&
             std::any_of(e.chunks.begin(), e.chunks.end(), [&](int c) { return !common_sense_reject_name(e.name, source_of(c), apps).empty(); }))
             continue;
-        const long long id = store_->resolve_entity(e.type, e.name, e.email, now);
+        const long long id = store_->resolve_entity(e.type, e.name, e.email, now, true, inside && (e.email.empty() || internal(e.email)));
         if (!id) continue;
         ids[e.name] = id;
         for (int c : e.chunks) store_->add_mention(batch[static_cast<size_t>(c)].id, id, e.name);
@@ -1287,13 +1610,14 @@ std::vector<long long> KnowledgeService::store_extraction(const std::vector<Chun
         long long passage_ms = chunk.at;
         if (!passage_ms)
             if (const auto& it = item_of(chunk.item_id)) passage_ms = it->updated_at;
-        std::string from = r.valid_from;
+        // A date that is not in the calendar is not stored as a date; the statement keeps it.
+        std::string from = claim_defect({}, r.valid_from) == "impossible_date" ? std::string{} : r.valid_from;
         if (from.empty()) {
             if (!chunk.at) item_dated.push_back(chunk.id);
             from = iso_day(passage_ms);
         }
         // A temporary fact without an end date stays current for kTemporaryDays after its passage (design D4).
-        std::string valid_to = r.valid_to;
+        std::string valid_to = claim_defect({}, {}, r.valid_to) == "impossible_date" ? std::string{} : r.valid_to;
         if (rating.durability == "temporary" && valid_to.empty())
             valid_to = iso_day((passage_ms ? passage_ms : now) + static_cast<long long>(kTemporaryDays) * 86'400'000LL);
         store_->add_relation(s->second, r.predicate, o->second, r.confidence, from, valid_to, chunk.id, rating);
@@ -1380,6 +1704,15 @@ bool KnowledgeService::score_step() {
         rating.salience = s.salience;
         rating.durability = s.durability;
         rating.statement = rows[static_cast<size_t>(s.index)].statement;
+        const auto& row = rows[static_cast<size_t>(s.index)];
+        // A start the client filled in from the passage's date says nothing about the claim: "led it until 2025".
+        const auto& passage = passages[static_cast<size_t>(s.index)];
+        long long passage_ms = passage.at;
+        if (!passage_ms)
+            if (const auto it = store_->item(passage.item_id)) passage_ms = it->updated_at;
+        const std::string start = passage_ms && row.valid_from == iso_day(passage_ms) ? std::string{} : row.valid_from;
+        rating.validity = claim_defect(row.subject_name + " " + row.object_name + " " + row.statement, start, row.valid_to).empty()
+                              ? s.validity : "implausible";
         store_->set_relation_rating(rows[static_cast<size_t>(s.index)].id, rating);
     }
     for (size_t i = 0; i < rows.size(); ++i) {
@@ -1389,6 +1722,7 @@ bool KnowledgeService::score_step() {
         rating.salience = rows[i].salience;
         rating.durability = rows[i].durability;
         rating.statement = rows[i].statement;
+        rating.validity = rows[i].validity;
         store_->set_relation_rating(rows[i].id, rating);
     }
     return true;
@@ -1415,8 +1749,12 @@ int KnowledgeService::merge_user_entities() {
     const auto me = user_identity();
     if (me.name.empty()) return 0;
     std::vector<long long> merge;
-    for (const auto& [id, name] : store_->entity_names("Person"))
-        if (self_reference_name(name) || me.keys.count(normalize_name(name))) merge.push_back(id);
+    for (const auto& [id, name] : store_->entity_names("Person")) {
+        if (!self_reference_name(name) && !me.keys.count(normalize_name(name))) continue;
+        // Someone else's address with the user's display name is not the user (add-knowledge-trust design D6).
+        if (const auto e = store_->entity(id); e && !e->email.empty() && !me.email.empty() && e->email != me.email) continue;
+        merge.push_back(id);
+    }
     if (merge.empty()) return 0;
     const long long user = store_->resolve_entity("Person", me.name, me.email, now_ms());
     if (!user) return 0;
@@ -1443,8 +1781,10 @@ bool KnowledgeService::resolve_step() {
     if (fresh.empty()) return false;
     const auto all = store_->entity_briefs(5000);
     const auto user_split = [](const KgStore::EntityBrief& e) { return e.key.find("-split:") != std::string::npos; };
-    const auto compatible = [](const KgStore::EntityBrief& a, const KgStore::EntityBrief& b) {
+    const auto compatible = [&](const KgStore::EntityBrief& a, const KgStore::EntityBrief& b) {
         if ((a.type == "Person") != (b.type == "Person")) return false;
+        // A Person known only by name does not gain an address from outside (add-knowledge-trust design D6).
+        if (a.type == "Person" && a.email.empty() != b.email.empty() && !internal(a.email.empty() ? b.email : a.email)) return false;
         return a.email.empty() || b.email.empty() || a.email == b.email;
     };
     // The names to ask about: each new entity with the existing ones whose names are similar.
@@ -1534,20 +1874,39 @@ void KnowledgeService::apply_salience_weights(std::vector<Passage>& candidates) 
     if (candidates.empty()) return;
     std::vector<long long> chunk_ids;
     std::vector<ChunkRow> rows;
-    for (const auto& p : candidates) {
+    for (auto& p : candidates) {
         // Team passages belong to another store: their ids are not local passages, so they keep their own order.
         if (p.source != "team") chunk_ids.push_back(p.chunk_id);
-        rows.push_back({p.source == "team" ? 0 : p.chunk_id, p.source == "team" ? 0 : p.item_id, {}, {}, 0});
+        rows.push_back({p.source == "team" ? 0 : p.chunk_id, p.source == "team" ? 0 : p.item_id, p.heading, {}, 0});
     }
     const auto salience = store_->chunk_salience(chunk_ids);
     const auto statements = store_->chunk_statements(chunk_ids);
     const auto contexts = passage_contexts(rows);
+    std::map<long long, std::vector<RelationRow>> claims;
+    for (auto& r : store_->relations_of_chunks(chunk_ids)) claims[r.chunk_id].push_back(std::move(r));
     for (size_t i = 0; i < candidates.size(); ++i) {
         auto& p = candidates[i];
-        if (p.source == "team") continue;
+        if (p.source == "team") {
+            // A colleague shared it: usable, like anything one colleague says.
+            p.trust = assess_passage(Origin::colleague, {}, p.date, now_ms());
+            p.author = safe_label(p.owner);
+            continue;
+        }
         const auto s = salience.find(p.chunk_id);
         const double rated = s == salience.end() ? kDefaultSalience : s->second;
         p.score = weighted_score(p.score, salience_weight(rated, contexts[i], contexts[i].organization_sender));
+        // Origin and validity weigh separately (add-knowledge-trust design D7). Nonsense in a passage does not hide the
+        // passage; it is listed next to it.
+        std::vector<Validity> judged;
+        for (const auto& r : claims[p.chunk_id]) {
+            const Validity v = parse_validity(r.validity);
+            judged.push_back(v);
+            if (v == Validity::implausible && p.set_aside.size() < 5)
+                p.set_aside.push_back(r.statement.empty() ? fact_text(r) : r.statement);
+        }
+        p.trust = assess_passage(origin_of(contexts[i], p.heading), judged, p.date, now_ms());
+        p.author = p.trust.origin == Origin::document ? std::string{} : author_label(contexts[i]);
+        p.score = weighted_score(p.score, standing_factor(p.trust.standing));
         if (const auto st = statements.find(p.chunk_id); st != statements.end()) p.statement = st->second;
     }
     std::stable_sort(candidates.begin(), candidates.end(), [](const Passage& a, const Passage& b) { return a.score > b.score; });
@@ -2003,6 +2362,8 @@ bool KnowledgeService::step() {
             did = true;
         }
     }
+    // Origins stored before add-knowledge-trust are corrected before anything is extracted or rated with them.
+    if (!deferred() && refresh_contexts_step()) did = true;
     bool extracted = false;
     // An import preview the user is looking at is analyzed before the background backlog.
     for (bool (KnowledgeService::*batch)() : {&KnowledgeService::embed_step, &KnowledgeService::preview_analysis_step, &KnowledgeService::extract_step,
@@ -2284,6 +2645,10 @@ Result<json> KnowledgeService::fact_detail(long long fact_id) {
         out["relation_id"] = rel->id;
         out["importance"] = importance_level(rel->salience);
         if (!rel->statement.empty()) out["statement"] = rel->statement;
+        std::string author;
+        const Assessment trust = relation_standing(*rel, &author);
+        out.update(standing_json(trust, author));
+        out["sources"] = trust.sources;
     }
     return out;
 }
@@ -2458,11 +2823,19 @@ json KnowledgeService::facts_page(std::optional<long long> category, long long b
             for (const auto& c : state->citations)
                 if (const auto it = store_->item(c.item_id); it && item_visible(*it)) visible = true;
             if (!visible) continue;  // knowledge only from items the user may not read now is not listed
-            if (low_importance) {
-                const auto rel = store_->relation_of_fact(id);
-                if (!rel || !(importance_level(rel->salience) == "low" || (rel->scored && rel->salience < min_salience))) continue;
-            }
+            // Set-aside facts are listed only with the low-importance ones, where the user can restore or forget them
+            // (Set-Aside Claims).
+            const auto rel = store_->relation_of_fact(id);
+            std::string author;
+            const auto trust = rel ? std::optional<Assessment>(relation_standing(*rel, &author)) : std::nullopt;
+            const bool aside = trust && trust->standing == Standing::set_aside;
+            if (low_importance ? !rel || !(aside || importance_level(rel->salience) == "low" || (rel->scored && rel->salience < min_salience)) : aside)
+                continue;
             json j = fact_row_json(state->fact);
+            if (trust) {
+                j.update(standing_json(*trust, author));
+                j["relation_id"] = rel->id;
+            }
             j["state"] = state->state;
             j["categories"] = category_names(state->categories);
             facts.push_back(std::move(j));
@@ -2527,10 +2900,14 @@ json KnowledgeService::current_relation(const RelationRow& r, const KnowledgeFil
     if (!r.statement.empty()) rel["statement"] = r.statement;
     const bool expired = r.durability == "temporary" && !r.valid_to.empty() && r.valid_to < today();
     const bool low = r.scored && r.salience < config().min_salience;
-    if (expired || low) {
+    std::string author;
+    const Assessment trust = relation_standing(r, &author);
+    rel.update(standing_json(trust, author));
+    const bool aside = trust.standing == Standing::set_aside;  // Set-Aside Claims: not a current answer
+    if (expired || low || aside) {
         if (!filter.history) return nullptr;
         rel["state"] = "historical";
-        rel["historical_reason"] = expired ? "expired" : "low_importance";
+        rel["historical_reason"] = aside ? "set_aside" : expired ? "expired" : "low_importance";
         return rel;
     }
     if (!r.chunk_id) {
@@ -2563,6 +2940,16 @@ json KnowledgeService::current_relation(const RelationRow& r, const KnowledgeFil
                       {"other", fact_row_json(d.other)}, {"other_citation", std::move(other)}};
             if (d.own)
                 if (json own = citation_json(*this, *d.own); !own.is_null()) x["own_citation"] = std::move(own);
+            // Both sides with their Standing, the higher first; which one is right is for the user to say.
+            if (const auto against = store_->relation_of_fact(d.other.id)) {
+                std::string who, other_who;
+                const Assessment mine = relation_standing(r, &who, false), theirs = relation_standing(*against, &other_who, false);
+                if (theirs.standing == Standing::set_aside) continue;
+                json left = standing_json(mine, who), right = standing_json(theirs, other_who);
+                left["fact"] = fact_text(r);
+                right["fact"] = fact_row_text(d.other);
+                x["sides"] = mine.standing >= theirs.standing ? json::array({left, right}) : json::array({right, left});
+            }
             disputes.push_back(std::move(x));
         }
         if (!disputes.empty()) {
@@ -2576,6 +2963,88 @@ json KnowledgeService::current_relation(const RelationRow& r, const KnowledgeFil
             rel["provenance"] = provenance_json(passage_provenance(it->source, it->ref));
         }
     return rel;
+}
+
+Passage KnowledgeService::passage_standing(const ChunkRow& c, const ItemRow& item) {
+    std::vector<Passage> one(1);
+    one[0].chunk_id = c.id;
+    one[0].item_id = item.id;
+    one[0].source = item.source;
+    one[0].heading = c.heading;
+    one[0].date = c.at ? c.at : item.updated_at;
+    apply_salience_weights(one);
+    return std::move(one[0]);
+}
+
+json KnowledgeService::standing_json(const Assessment& a, const std::string& author) {
+    json j = {{"origin", to_string(a.origin)}, {"standing", to_string(a.standing)}, {"standing_reasons", a.reasons}};
+    if (!author.empty()) j["author"] = author;
+    return j;
+}
+
+json KnowledgeService::user_fact_standing(const FactRow& f) {
+    // The user's word is never set aside; one that cannot be right is returned with a note, so the agent asks.
+    Support s;
+    s.origin = Origin::user_stated;
+    s.validity = Validity::stated;
+    json j = standing_json(assess({s}, 0), {});
+    if (!claim_defect(f.text).empty())
+        j["check"] = "This cannot be right as it stands (a date in it does not exist). Ask the user before relying on it.";
+    return j;
+}
+
+Assessment KnowledgeService::relation_standing(const RelationRow& r, std::string* author, bool with_disputes) {
+    const long long now = now_ms();
+    if (!r.chunk_id) {
+        Support s;
+        s.origin = Origin::directory;
+        s.validity = Validity::stated;
+        return assess({s}, now);
+    }
+    // Every passage that makes the same claim, whatever its dates; a hidden Source supports nothing.
+    std::vector<Support> supports;
+    std::vector<SourceContext> from;
+    auto rows = store_->relations_claiming(r.subject, r.predicate, r.object, 50);
+    if (std::none_of(rows.begin(), rows.end(), [&](const auto& x) { return x.id == r.id; })) rows.push_back(r);
+    std::vector<long long> ids;
+    for (const auto& x : rows)
+        if (x.chunk_id) ids.push_back(x.chunk_id);
+    std::map<long long, ChunkRow> chunks;
+    for (auto& c : store_->chunks(ids)) chunks.emplace(c.id, std::move(c));
+    const std::string day = today();
+    for (const auto& x : rows) {
+        const auto c = chunks.find(x.chunk_id);
+        if (!x.chunk_id || c == chunks.end()) continue;
+        const auto item = store_->item(c->second.item_id);
+        if (!item || !item_visible(*item)) continue;
+        const SourceContext context = passage_contexts({c->second}).front();
+        Support s;
+        s.origin = origin_of(context, c->second.heading);
+        s.validity = parse_validity(x.validity);
+        s.item_id = item->id;
+        s.author = context.source == "files" || context.source == "meetings" ? context.source + ":" + item->ext_id
+                   : !context.author_address.empty()                          ? context.author_address
+                                                                              : context.author;
+        s.text = c->second.text;
+        s.by_skowork = !context.written_by.empty();
+        s.ended = !x.valid_to.empty() && x.valid_to < day;
+        s.at_ms = c->second.at ? c->second.at : item->updated_at;
+        supports.push_back(std::move(s));
+        from.push_back(context);
+    }
+    std::optional<Standing> against;
+    if (with_disputes)
+        if (const auto fact = store_->fact_of_relation(r))
+            if (const auto state = store_->fact_state(*fact, false))
+                for (const auto& d : state->disputes) {
+                    const auto other = store_->relation_of_fact(d.other.id);
+                    if (!other || !relation_visible(*other)) continue;
+                    const Standing side = relation_standing(*other, nullptr, false).standing;
+                    if (!against || side > *against) against = side;
+                }
+    const Assessment a = assess(supports, now, against);
+    if (author && a.support < from.size() && a.origin != Origin::document) *author = author_label(from[a.support]);
+    return a;
 }
 
 json KnowledgeService::fact_history(long long entity_id, const KnowledgeFilter& filter, int limit) {
@@ -2642,6 +3111,7 @@ SearchResult KnowledgeService::search(const std::string& query, const SearchOpti
             std::map<long long, int> counts;
             for (const auto id : ids) {
                 for (const auto& relation : store_->relations_of(id, 2000)) {
+                    if (relation.validity == "implausible") continue;
                     const auto other = relation.subject == id ? relation.object : relation.subject;
                     if (from.count(other)) continue;
                     if (relation.chunk_id) {
@@ -3395,7 +3865,7 @@ bool KnowledgeService::preview_analysis_step() {
                 // Only what extraction would keep is previewed (design D2).
                 const auto mark = store_->importance_mark(rel.subject, rel.predicate, rel.object);
                 if (!mark && !common_sense_reject(rel.subject, rel.predicate, rel.object, "files").empty()) continue;
-                if (!triage_relation(rel, cfg.min_salience, mark)) continue;
+                if (const auto kept = triage_relation(rel, cfg.min_salience, mark); !kept || kept->validity == "implausible") continue;
                 const std::string sname = jstr(s->second, "shown"), oname = jstr(o->second, "shown");
                 if (store_->tombstoned("files", path, p->content_hash, fact_key(sname, rel.predicate, oname))) continue;
                 const auto& row = rows[static_cast<size_t>(rel.chunk)];
@@ -3987,6 +4457,7 @@ json KnowledgeService::entity_profile(long long id, const KnowledgeFilter& filte
                      {"text", f.text},
                      {"stated", iso(f.created_at)},
                      {"provenance", {{"source_kind", "user"}, {"source_id", f.thread_id.empty() ? "" : "skowork://thread/" + f.thread_id}, {"trusted", true}}}};
+        fact.update(user_fact_standing(f));
         // A corrected fact names the item it was corrected in (design D5).
         if (!f.item_source.empty())
             if (const auto it = store_->item(f.item_source, f.item_ext_id))
@@ -4513,7 +4984,7 @@ json KnowledgeService::item_detail(long long id, const KnowledgeFilter& filter) 
         if (stated.is_null()) continue;
         json fact = {{"kind", "relation"}, {"id", r.id}, {"text", fact_text(r)}, {"entity_id", r.subject}, {"valid_from", r.valid_from},
                      {"state", stated["state"]}, {"categories", stated["categories"]}};
-        for (const char* k : {"fact_id", "citations", "disputes"})
+        for (const char* k : {"fact_id", "citations", "disputes", "origin", "author", "standing", "standing_reasons"})
             if (stated.contains(k)) fact[k] = stated[k];
         if (const auto found = chunks_by_id.find(r.chunk_id); found != chunks_by_id.end()) {
             // This is the passage sent for extraction, not an exact quoted evidence span or an earlier revision.

@@ -6,7 +6,7 @@
 // 1600 agent-created-skills, 1700 improve-meeting-capture-quality, 1800 improve-skowork-and-knowledge-control,
 // 1900 agenda, 2000-2001 proactive durable work and event-triage, 2100 meeting transcription progress and language,
 // 2200 seen file content, 2300 teams-chats, 2400 teams triage, 2500 full-text keys, 2600-2700 triage results,
-// 2800-2899 evaluation export, 2900 close-replied-work.
+// 2800-2899 evaluation export, 2900 close-replied-work, 3100 add-knowledge-trust (3000 is taken by add-app-specifications).
 #include "storage/app_store.h"
 
 namespace wb {
@@ -806,6 +806,20 @@ DROP TABLE triage_items;
 ALTER TABLE triage_items_new RENAME TO triage_items;
 CREATE INDEX triage_items_pending ON triage_items(state, queued_at);
 CREATE INDEX triage_items_thread ON triage_items(thread_id);
+)sql"},
+        // Mail Skowork wrote (add-knowledge-trust D1, D11): a mark that outlives the Thread, so that such a mail is never
+        // taken for the user's own words. It holds no text: `mark` is a hash of the subject and one recipient.
+        {3100, R"sql(
+CREATE INDEX tool_operations_tool ON tool_operations(tool, created_at);
+CREATE TABLE sent_mail_marks(
+  id TEXT NOT NULL,
+  mark TEXT NOT NULL,
+  at TEXT NOT NULL,
+  reply_to TEXT NOT NULL DEFAULT '',
+  approved INTEGER NOT NULL,
+  draft INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(id, mark));
+CREATE INDEX sent_mail_marks_at ON sent_mail_marks(at);
 )sql"},
     };
     return migrations;

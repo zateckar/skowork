@@ -6,6 +6,7 @@
 #include "base/time.h"
 #include "shell/format.h"
 #include "shell/shell.h"
+#include "shell/widgets.h"
 #include "ui/canvas.h"
 #include "ui/text16.h"
 
@@ -754,6 +755,9 @@ void PagePane::build_draft(Node& parent) {
     field("agenda-draft-cc", shell_.t("agenda.draft.cc"), &draft_cc_, false);
     field("agenda-draft-subject", shell_.t("agenda.draft.subject"), &draft_subject_, false);
     field("agenda-draft-body", shell_.t("agenda.draft.body"), &draft_body_, true);
+    // Evidence In Prepared Drafts: above Send, about the text as the preparation wrote it.
+    if (const json* check = jobj(draft_, "mail_check"); check && check->is_object())
+        build_mail_check(shell_, *f, "agenda-draft-check", *check, draft_body_ != u16(jstr(draft_, "body")));
     const auto params = [this] {
         return json{{"to", split_addresses(draft_to_)}, {"cc", split_addresses(draft_cc_)}, {"subject", ui::to_utf8(draft_subject_)},
                     {"body", ui::to_utf8(draft_body_)}, {"reply_to", jstr(draft_, "reply_to")}};
