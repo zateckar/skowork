@@ -1,26 +1,26 @@
 {
   "schema": 1,
   "package": "skowork-speech",
-  "version": "1",
+  "version": "2",
   "architecture": "windows-x64",
   "engine": "sherpa-onnx-2.0.1",
   "files": [
     {
       "path": "models/stt/parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx",
-      "bytes": 652184281,
-      "sha256": "acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247",
+      "bytes": 653312951,
+      "sha256": "11c856ea0e80397aeff33bdb14ff80e7adf67d331da1797626a9c57b16aa1250",
       "source": "models"
     },
     {
       "path": "models/stt/parakeet-tdt-0.6b-v3-int8/decoder.int8.onnx",
-      "bytes": 11845275,
-      "sha256": "179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e",
+      "bytes": 11845274,
+      "sha256": "1fab98fe6c12aded87d2da66272cc9e148d0a0044ce3850a12fe56302ec4a922",
       "source": "models"
     },
     {
       "path": "models/stt/parakeet-tdt-0.6b-v3-int8/joiner.int8.onnx",
       "bytes": 6355277,
-      "sha256": "3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3",
+      "sha256": "8a71aaccfdba3d451775507a889afd2257d2e754463fd81095a8c8f290f924c2",
       "source": "models"
     },
     {

@@ -56,17 +56,20 @@ builds fall back to `client/models/stt`). Licences are those of the upstream mod
 
 | Archive (k2-fsa/sherpa-onnx releases) | Licence | Archive SHA-256 |
 |---|---|---|
-| asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2 | CC-BY-4.0 (NVIDIA Parakeet-TDT-0.6B-v3) | 5793D0FD397C5778D2CF2126994D58E9D56B1BE7C04D13C7A15BB1B4EAFB16BF |
+| asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8.tar.bz2 | CC-BY-4.0 (Moondream Parakeet Ultra, from NVIDIA Parakeet-TDT-0.6B-v3) | 146A05BEE1B4469581783AA27B6D24E0C6FE3DA95C7771BB869D84F3328A743D |
 | asr-models/sherpa-onnx-whisper-small.tar.bz2 | MIT (OpenAI Whisper) | 486A46AFBB7BA798507190FFE02FEA2DD726049AF212E774537EFAC6AFB210A6 |
 | asr-models/silero_vad.onnx | MIT (Silero VAD) | 9E2449E1087496D8D4CABA907F23E0BD3F78D91FA552479BB9C23AC09CBB1FD6 |
 | speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2 | MIT (pyannote segmentation-3.0) | 24615EE884C897D9D2BA09BB4D30DA6BB1B15E685065962DB5B02E76E4996488 |
 | speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx | CC-BY-4.0 (WeSpeaker VoxCeleb model; WeSpeaker code is Apache-2.0) | E9848563DA86F263117134DFD7AD63C92355B37DE492B55E325400C9D9C39012 |
 
+The `parakeet-tdt-0.6b-v3-int8` folder keeps its name so that installed clients accept the package; it holds Parakeet Ultra
+(improve-czech-recognition design D3).
+
 | File in client/models/stt | Size | SHA-256 |
 |---|---|---|
-| parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx | 622 MB | ACFC2B4456377E15D04F0243AF540B7FE7C992F8D898D751CF134C3A55FD2247 |
-| parakeet-tdt-0.6b-v3-int8/decoder.int8.onnx | 11.3 MB | 179E50C43D1A9DE79C8A24149A2F9BAC6EB5981823F2A2ED88D655B24248DB4E |
-| parakeet-tdt-0.6b-v3-int8/joiner.int8.onnx | 6.1 MB | 3164C13FC2821009440D20FCB5FDC78BFF28B4DB2F8D0F0B329101719C0948B3 |
+| parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx | 623 MB | 11C856EA0E80397AEFF33BDB14FF80E7ADF67D331DA1797626A9C57B16AA1250 |
+| parakeet-tdt-0.6b-v3-int8/decoder.int8.onnx | 11.3 MB | 1FAB98FE6C12ADED87D2DA66272CC9E148D0A0044CE3850A12FE56302EC4A922 |
+| parakeet-tdt-0.6b-v3-int8/joiner.int8.onnx | 6.1 MB | 8A71AACCFDBA3D451775507A889AFD2257D2E754463FD81095A8C8F290F924C2 |
 | parakeet-tdt-0.6b-v3-int8/tokens.txt | 0.1 MB | D58544679EA4BC6AC563D1F545EB7D474BD6CFA467F0A6E2C1DC1C7D37E3C35D |
 | whisper-small-int8/small-encoder.int8.onnx | 107.2 MB | 4CBE7B22FA9026B843B60A68640C747DE05BAFB1A11B57EDC0E66C232D9F33A9 |
 | whisper-small-int8/small-decoder.int8.onnx | 250.1 MB | ACAD50B5C782696E91B55914CC5AB4F756F1532F76E22AA6FC615F39FB69A8EE |

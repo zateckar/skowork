@@ -1,8 +1,10 @@
 Speech models distributed with Skowork
 
-NVIDIA Parakeet-TDT-0.6B-v3, converted to the sherpa-onnx int8 format:
+Moondream Parakeet Ultra, converted to the sherpa-onnx int8 format:
+https://huggingface.co/moondream/parakeet-ultra
+It is a further-trained version of NVIDIA Parakeet-TDT-0.6B-v3:
 https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
-Licensed by NVIDIA under Creative Commons Attribution 4.0 International:
+Licensed by Moondream and by NVIDIA under Creative Commons Attribution 4.0 International:
 https://creativecommons.org/licenses/by/4.0/
 The distributed ONNX files are quantized and converted versions of the model.
 

@@ -3357,12 +3357,12 @@ TEST(ShellPages, AboutListsThirdPartyNoticesWithTheSpeechModelAttribution) {
     std::wstring parakeet;
     for (int i = 0; i < 10; ++i) {
         const std::wstring id = L"about-notice-speech-to-text-" + std::to_wstring(i);
-        if (m[id].name.starts_with(L"Parakeet-TDT-0.6B-v3")) {
-            EXPECT_EQ(m[id].name, L"Parakeet-TDT-0.6B-v3 int8: CC-BY-4.0");
+        if (m[id].name.starts_with(L"Parakeet Ultra")) {
+            EXPECT_EQ(m[id].name, L"Parakeet Ultra int8: CC-BY-4.0");
             parakeet = m[id + L"-attribution"].name;
         }
     }
-    EXPECT_TRUE(parakeet.starts_with(L"Parakeet-TDT-0.6B-v3 by NVIDIA, licensed under CC BY 4.0")) << parakeet.size();
+    EXPECT_TRUE(parakeet.starts_with(L"Parakeet Ultra by Moondream, trained further from Parakeet-TDT-0.6B-v3 by NVIDIA; both licensed under CC BY 4.0")) << parakeet.size();
     std::vector<std::string> problems;
     w.run([&] { problems = ui::a11y_problems(w.main().window()->tree()); });
     EXPECT_TRUE(problems.empty()) << problems.front();

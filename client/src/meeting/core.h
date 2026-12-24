@@ -280,7 +280,7 @@ std::vector<std::string> split_by_time(const std::vector<std::pair<std::string, 
 
 // Languages transcription supports (Local CPU Transcription).
 bool supported_language(const std::string& code);
-// Languages Parakeet-TDT-0.6B-v3 transcribes (design D1); a supported language outside them goes to Whisper small.
+// Languages Parakeet transcribes (design D1); a supported language outside them goes to Whisper small.
 bool parakeet_language(const std::string& code);
 // The most frequent code among the votes (a tie goes to the one seen first); empty when there are none.
 std::string vote_language(const std::vector<std::string>& votes);

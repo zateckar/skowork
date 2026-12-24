@@ -843,7 +843,7 @@ TEST(MeetingSherpa, FixtureMeetingIsTranscribedDiarizedAndMerged) {
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     ASSERT_TRUE(out) << out.error().code << ": " << out.error().message;
     EXPECT_EQ(jstr(*out, "language"), "en");
-    EXPECT_EQ(jstr(*out, "asr"), "parakeet-tdt-0.6b-v3");
+    EXPECT_EQ(jstr(*out, "asr"), "parakeet-tdt-0.6b");
     EXPECT_EQ(jstr(*out, "engine").rfind("sherpa-onnx ", 0), 0u);
     auto segs = parse_segments(*out);
     ASSERT_TRUE(segs);
@@ -2864,7 +2864,8 @@ TEST(DictationSherpa, CzechSpeechBecomesText) {
 TEST(DictationSherpa, DISABLED_ImportedPackageWithPackagedWorker) {
     const char* archive = std::getenv("SKOWORK_QUAL_SPEECH_ARCHIVE");
     const char* worker_path = std::getenv("SKOWORK_QUAL_SPEECH_WORKER");
-    ASSERT_TRUE(archive && worker_path);
+    const char* digest = std::getenv("SKOWORK_QUAL_SPEECH_SHA256");
+    ASSERT_TRUE(archive && worker_path && digest);
     for (const auto* wav : {"parakeet-en.wav", "parakeet-de.wav", "parakeet-cs.wav"})
         ASSERT_TRUE(std::filesystem::exists(stt_fixtures() / wav));
     TempRoot scratch;
@@ -2874,9 +2875,9 @@ TEST(DictationSherpa, DISABLED_ImportedPackageWithPackagedWorker) {
     WorkerHost worker(options);
     SpeechInstaller::Env env;
     env.data_root = scratch.path;
-    env.source = [] {
+    env.source = [digest] {
         SpeechSource source;
-        source.sha256 = "7f68642e69f89792936be93cbb67d186f3e1815dcaed64d8965e1a7e20bfd814";
+        source.sha256 = digest;
         return source;
     };
     env.probe = [&worker](const std::filesystem::path& dir) -> Status {

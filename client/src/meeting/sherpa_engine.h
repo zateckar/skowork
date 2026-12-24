@@ -1,6 +1,6 @@
 #pragma once
 // The sherpa-onnx speech engine of the stt worker (add-meeting-capture design D1 and D4): Silero VAD per track, spoken
-// language identification with Whisper small, Parakeet-TDT-0.6B-v3 for the languages it covers and Whisper small for
+// language identification with Whisper small, Parakeet for the languages it covers and Whisper small for
 // the rest, and pyannote segmentation with WeSpeaker embeddings to split every track but the user's own into speakers.
 // sherpa-onnx-c-api.dll and onnxruntime.dll are loaded at run time from the speech package (client/speech-models), so
 // nothing else links them. The package folder is <data root>\speech\packages\<version>\models\stt; the desktop host
