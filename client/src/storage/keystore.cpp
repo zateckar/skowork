@@ -2,6 +2,7 @@
 
 #include "platform/crypto.h"
 #include "platform/dpapi.h"
+#include "platform/move_file.h"
 #include "platform/win.h"
 
 #include <cstring>
@@ -68,7 +69,7 @@ Status KeyStore::save() const {
         f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
         if (!f) return make_error("keystore", "keys.bin: write failed");
     }
-    if (!::MoveFileExW(tmp.c_str(), path_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    if (!move_file(tmp, path_, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         return make_error("keystore", "keys.bin: replace failed: " + error_text(::GetLastError()));
     return {};
 }

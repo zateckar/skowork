@@ -6,6 +6,7 @@ add_library(wb_platform STATIC
   websocket.cpp
   registry.cpp
   pipe.cpp
+  move_file.cpp
   log.cpp
   crash.cpp
   socket.cpp)

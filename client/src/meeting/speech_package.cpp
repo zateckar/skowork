@@ -5,6 +5,7 @@
 #include "base/strings.h"
 #include "platform/crypto.h"
 #include "platform/http.h"
+#include "platform/move_file.h"
 #include "platform/win.h"
 
 #include <miniz.h>
@@ -225,7 +226,8 @@ Result<std::string> install_speech_archive(const fs::path& data_root, const fs::
         if (out.fail()) return make_error("disk_full", "the speech package cannot be written; free disk space and try again");
         if (e.listed >= 0 && plan->manifest.files[static_cast<size_t>(e.listed)].sha256 != hex_encode(h.finish()))
             return make_error("speech_package", "a file does not match the manifest: " + e.name);
-    }    for (const char* req : kSpeechRequiredFiles)
+    }
+    for (const char* req : kSpeechRequiredFiles)
         if (!fs::is_regular_file(staging / L"models" / L"stt" / widen(req), ec))
             return make_error("speech_package", std::string("the package lacks ") + req);
 
@@ -245,14 +247,8 @@ Result<std::string> install_speech_archive(const fs::path& data_root, const fs::
     const fs::path final_dir = pkgs / widen(version);
     if (fs::is_regular_file(final_dir / L"complete.json", ec)) return version;  // already active; staging is removed
     fs::remove_all(final_dir, ec);  // an unfinished leftover of this version
-    // A scanner or the search indexer opens the newly extracted files for a moment (as in removal below): retry briefly.
-    for (int attempt = 0;; ++attempt) {
-        if (::MoveFileExW(staging.c_str(), final_dir.c_str(), 0)) break;
-        const DWORD e = ::GetLastError();
-        if (attempt == 39 || (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION))
-            return make_error("io", "the speech package cannot be activated: " + error_text(e));
-        ::Sleep(50);
-    }
+    if (!move_file(staging, final_dir, 0))
+        return make_error("io", "the speech package cannot be activated: " + error_text(::GetLastError()));
     scope.keep = true;
     return version;
 }
@@ -330,13 +326,8 @@ Result<bool> remove_speech_version(const fs::path& data_root, const std::string&
     const fs::path removing = speech_root(data_root) / L"removing";
     fs::create_directories(removing, ec);
     const fs::path moved = removing / widen(version + "-" + random_urlsafe(6));
-    // A scanner or the search indexer opens new files for a moment; a worker keeps its handle. Retry briefly, then defer.
-    for (int attempt = 0;; ++attempt) {
-        if (::MoveFileExW(dir.c_str(), moved.c_str(), 0)) break;
-        const DWORD e = ::GetLastError();
-        if (attempt == 39 || (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION)) return defer();
-        ::Sleep(50);
-    }
+    // A scanner lets go of the files within move_file's retries; a worker keeps its handle.
+    if (!move_file(dir, moved, 0)) return defer();
     fs::remove_all(moved, ec);  // anything left is deleted at the next start
     return true;
 }

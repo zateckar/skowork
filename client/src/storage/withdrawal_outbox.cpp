@@ -5,6 +5,7 @@
 #include "base/strings.h"
 #include "platform/crypto.h"
 #include "platform/dpapi.h"
+#include "platform/move_file.h"
 #include "platform/win.h"
 
 #include <algorithm>
@@ -143,7 +144,7 @@ Status WithdrawalOutbox::save(const WithdrawalState& state) const try {
         (void)::DeleteFileW(temporary.c_str());
         return make_error("outbox", "Cannot write pending remote removals (Windows error " + std::to_string(write_error) + ").");
     }
-    if (!::MoveFileExW(temporary.c_str(), file_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (!move_file(temporary, file_, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         const DWORD move_error = ::GetLastError();
         (void)::DeleteFileW(temporary.c_str());
         return make_error("outbox", "Cannot commit pending remote removals (Windows error " + std::to_string(move_error) + ").");

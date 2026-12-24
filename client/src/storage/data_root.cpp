@@ -4,6 +4,7 @@
 #include "base/json.h"
 #include "base/strings.h"
 #include "platform/crypto.h"
+#include "platform/move_file.h"
 #include "platform/win.h"
 #include "storage/withdrawal_outbox.h"
 
@@ -56,7 +57,7 @@ Status write_durable(const fs::path& p, const std::string& text) {
     const bool ok = ::WriteFile(file.get(), text.data(), static_cast<DWORD>(text.size()), &written, nullptr) &&
                     written == text.size() && ::FlushFileBuffers(file.get());
     file.reset();
-    if (!ok || !::MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (!ok || !move_file(tmp, p, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         const DWORD e = ::GetLastError();
         (void)::DeleteFileW(tmp.c_str());
         return make_error("data_root", "cannot write " + p.filename().string() + ": " + error_text(e));
@@ -261,7 +262,7 @@ Status roll_back(const RootLocations& at, Boot& boot) {
             const auto name = it->path().filename();
             if (from_anchor && is_anchor_file(name)) continue;
             if (exists_no_follow(t.to / name) && !exists_no_follow(t.staging / name) &&
-                !::MoveFileExW((t.to / name).c_str(), (t.staging / name).c_str(), MOVEFILE_WRITE_THROUGH))
+                !move_file(t.to / name, t.staging / name, MOVEFILE_WRITE_THROUGH))
                 return make_error("data_root", "cannot undo the data-root move of " + name.string() + ": " + error_text(::GetLastError()));
         }
         if (ec) return make_error("data_root", "cannot read the current data root: " + ec.message());
@@ -293,7 +294,7 @@ Status resume(const RootLocations& at, Boot& boot, const TransitionStop& stop) {
                 names.push_back(it->path().filename());
             if (ec) return make_error("data_root", "cannot read the transition staging folder: " + ec.message());
             for (const auto& n : names) {
-                if (!::MoveFileExW((t.staging / n).c_str(), (t.to / n).c_str(), MOVEFILE_WRITE_THROUGH))
+                if (!move_file(t.staging / n, t.to / n, MOVEFILE_WRITE_THROUGH))
                     return make_error("data_root", "cannot move " + n.string() + " into the new data root: " + error_text(::GetLastError()));
                 if (stop && stop(TransitionPoint::moved_one)) return interrupted();
             }
