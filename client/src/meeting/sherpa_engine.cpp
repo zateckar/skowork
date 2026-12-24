@@ -255,7 +255,8 @@ public:
         if (!supported_language(lang)) return out;  // the worker reports unsupported_language
         // 4. ASR in decoding units (Speech Decoded In Context).
         const bool parakeet = !force_whisper_ && parakeet_language(lang);
-        out["asr"] = parakeet ? "parakeet-tdt-0.6b-v3" : "whisper-small";
+        // Speech packages 1 and 2 hold different Parakeet models at the same paths (improve-czech-recognition D3).
+        out["asr"] = parakeet ? "parakeet-tdt-0.6b" : "whisper-small";
         auto texts = recognize(tracks, spans, parakeet, lang);
         if (!texts) return texts.error();
         // 5. Segments in another script, or short fragments in another language, are decoded again by Whisper small with

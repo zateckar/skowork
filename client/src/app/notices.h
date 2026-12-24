@@ -22,10 +22,10 @@ inline nlohmann::json third_party_notices() {
         entry("MD4C", "0.5.2", "MIT", "core"),
         entry("sherpa-onnx", "2.0.1", "Apache-2.0", "speech-to-text"),
         entry("ONNX Runtime", "as bundled by sherpa-onnx 2.0.1", "MIT", "speech-to-text"),
-        entry("Parakeet-TDT-0.6B-v3", "int8", "CC-BY-4.0", "speech-to-text",
-              "Parakeet-TDT-0.6B-v3 by NVIDIA, licensed under CC BY 4.0 "
-              "(https://creativecommons.org/licenses/by/4.0/). Converted to ONNX and quantized to int8 by the "
-              "sherpa-onnx project; not modified otherwise."),
+        entry("Parakeet Ultra", "int8", "CC-BY-4.0", "speech-to-text",
+              "Parakeet Ultra by Moondream, trained further from Parakeet-TDT-0.6B-v3 by NVIDIA; both licensed under "
+              "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Converted to ONNX and quantized to int8 by the "
+              "sherpa-onnx project; not modified otherwise. Speech package 1 holds Parakeet-TDT-0.6B-v3 itself."),
         entry("Whisper small", "int8", "MIT", "speech-to-text", "Whisper by OpenAI."),
         entry("Silero VAD", "", "MIT", "speech-to-text", "Silero VAD by Silero Team."),
         entry("pyannote segmentation 3.0", "int8", "MIT", "speech-to-text", "pyannote.audio by Hervé Bredin."),
