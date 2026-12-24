@@ -999,7 +999,7 @@ model::ChatMessage message_from_event(const json& p) {
     // Run Context: a Run's starting message carries the time it was written, always as the same first line.
     if (const std::string line = jstr(p, "time_line"); !line.empty() && m.role == "user") m.content = line + "\n" + m.content;
     m.tool_call_id = jstr(p, "tool_call_id");
-    if (const json* calls = jobj(p, "tool_calls"); calls && calls->is_array())
+    if (const json* calls = jarr(p, "tool_calls"))
         for (const auto& c : *calls) m.tool_calls.push_back({jstr(c, "id"), jstr(c, "tool"), jstr(c, "arguments", "{}")});
     return m;
 }

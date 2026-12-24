@@ -32,5 +32,5 @@
 - [x] 6.2 Run every unit suite except `e2e_tests`. Verify: all pass, and the results are recorded in design.md Acceptance.
 - [ ] 6.3 Acceptance, done with the user's app: quit from the tray while a Run is executing, and quit while a meeting transcription runs. Verify: the tray asks first, and the client exits within 10 seconds.
 - [x] 6.4 Run `openspec validate improve-client-internals --strict` and `openspec validate --all --strict`. Verify: both pass.
-- [ ] 6.5 Repeat the review on the merged result until it finds no new minor issues. Verify: the last pass's result is recorded in design.md Acceptance.
+- [x] 6.5 Repeat the review on the merged result until it finds no new minor issues. Verify: the last pass's result is recorded in design.md Acceptance.
 - [ ] 6.6 After every task above is checked, run `openspec archive improve-client-internals --yes`, then reread the merged specs under `openspec/specs/client/` for coherence. Verify: the archive succeeds.

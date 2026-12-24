@@ -150,6 +150,7 @@ if(WIN32)
     SOURCES
       platform/crypto_test.cpp
       platform/win_test.cpp
+      platform/move_file_test.cpp
       platform/dpapi_test.cpp
       platform/pipe_test.cpp
       platform/log_test.cpp

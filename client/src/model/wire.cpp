@@ -204,7 +204,7 @@ ChatAccumulator::Step ChatAccumulator::feed(std::string_view data) {
             response_.text += text;
             if (sink_.on_text) sink_.on_text(text);
         }
-        if (const json* tcs = jobj(*delta, "tool_calls"); tcs && tcs->is_array()) {
+        if (const json* tcs = jarr(*delta, "tool_calls")) {
             for (const auto& tc : *tcs) {
                 if (!tc.is_object()) continue;
                 const int index = static_cast<int>(jint(tc, "index", static_cast<long long>(calls_.size())));
@@ -257,7 +257,7 @@ ModelResult<ChatResponse> parse_chat_response(const json& body, const ToolNameMa
     if (const json* msg = jobj(choice, "message")) {
         r.text = jstr(*msg, "content");
         r.reasoning = reasoning_of(*msg);
-        if (const json* tcs = jobj(*msg, "tool_calls"); tcs && tcs->is_array()) {
+        if (const json* tcs = jarr(*msg, "tool_calls")) {
             size_t ordinal = 0;
             for (const auto& tc : *tcs) {
                 const json* fn = jobj(tc, "function");

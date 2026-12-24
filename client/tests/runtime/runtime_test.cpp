@@ -1086,7 +1086,7 @@ TEST(RuntimeLoop, ReplyCutAtTheOutputLimitIsContinuedWithARequestOnlyNote) {
     for (const auto& m : env.rt->conversation(thread)) EXPECT_EQ(m.content.find("output limit"), std::string::npos) << m.content;
     const auto next = env.run(thread, "again");
     ASSERT_TRUE(env.wait(next, RunState::succeeded));
-    for (const auto& m : env.model.requests().back().messages) EXPECT_EQ(m.content.find("output limit"), std::string::npos) << m.content;
+    for (const auto& m : std::vector(env.model.requests().back().messages)) EXPECT_EQ(m.content.find("output limit"), std::string::npos) << m.content;
 }
 
 TEST(RuntimeLoop, ThirdConsecutiveReplyAtTheOutputLimitFailsTheRun) {
@@ -2181,7 +2181,7 @@ TEST(RuntimeFindTools, WithheldToolsAreExplainedNotLoaded) {
     EXPECT_NE(direct.find("withheld by policy. Computer use (computer.*) is switched off"), std::string::npos) << direct;
 
     std::string offered;
-    for (const auto& t : env.model.requests().back().tools) offered += t.id + " ";
+    for (const auto& t : std::vector(env.model.requests().back().tools)) offered += t.id + " ";
     EXPECT_EQ(offered.find("computer."), std::string::npos) << offered;
     EXPECT_EQ(offered.find("calendar.delete"), std::string::npos) << offered;
 }
@@ -2276,7 +2276,7 @@ TEST(RuntimeFindTools, AToolLargerThanTheWholeBudgetIsNotLoadedAndNothingIsUnloa
     ASSERT_TRUE(env.wait(id, RunState::succeeded));
     EXPECT_NE(env.tool_content(id, "c2").find("not loaded"), std::string::npos);
     std::vector<std::string> offered;
-    for (const auto& t : env.model.requests().back().tools) offered.push_back(t.id);
+    for (const auto& t : std::vector(env.model.requests().back().tools)) offered.push_back(t.id);
     EXPECT_NE(std::find(offered.begin(), offered.end(), "calendar.list"), offered.end());
     EXPECT_EQ(std::find(offered.begin(), offered.end(), "giant.report"), offered.end());
 }
@@ -3261,7 +3261,7 @@ TEST(RuntimeLargeResults, ParallelResultsStayWithinHalfTheWindow) {
     // Two whole results (~13.6k tokens) plus two previews (~1.5k each) would pass the 16k cap: the previews count too.
     EXPECT_EQ(offloaded, 3);
     size_t sent = 0;
-    for (const auto& m : env.model.requests()[1].messages)
+    for (const auto& m : std::vector(env.model.requests()[1].messages))
         if (m.role == "tool") sent += estimate_context_tokens(m.content);
     EXPECT_LE(sent, 32768u / 2);
     // Results are still given to the model in the order of the calls.

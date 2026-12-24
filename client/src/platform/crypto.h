@@ -11,7 +11,7 @@
 
 namespace wb {
 
-bytes random_bytes(size_t n);                   // empty (and logged) when the system CSPRNG fails
+bytes random_bytes(size_t n);                   // from the system CSPRNG; logs and aborts if it fails
 std::string random_urlsafe(size_t n_bytes);  // base64url of n random bytes
 std::uint64_t random_u64();                    // from the system CSPRNG; thread-safe; logs and aborts if it fails
 int random_int(int lo, int hi);                // uniform in [lo, hi], lo <= hi

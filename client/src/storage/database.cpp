@@ -2,6 +2,7 @@
 
 #include "base/encoding.h"
 #include "platform/log.h"
+#include "platform/move_file.h"
 #include "platform/win.h"
 
 #include <sqlite3mc_amalgamation.h>
@@ -362,7 +363,7 @@ Result<std::unique_ptr<Database>> open_and_migrate_consistently(const std::files
             if (!check || (*check)->user_version() != outcome.from_version)
                 return make_error("backup", "the encrypted migration snapshot could not be verified");
             check->reset();
-            if (!MoveFileExW(staging.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            if (!move_file(staging, backup, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
                 return make_error("backup", "cannot replace the encrypted migration recovery copy");
         }
         for (const auto& m : ordered) {

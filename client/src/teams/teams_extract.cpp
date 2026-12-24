@@ -142,9 +142,7 @@ bool parse_message(const json& m, const json& chain, const std::string& map_key,
     const std::string content_type = to_lower(first_text(m, {"contentType", "contenttype"}));
     out.html = first_text(m, {"content", "body"});
     if (mt == "text" || content_type == "text") {  // plain text message: kept as is, only trimmed
-        const auto b = out.html.find_first_not_of(" \t\r\n");
-        const auto e = out.html.find_last_not_of(" \t\r\n");
-        out.text = b == std::string::npos ? std::string{} : sanitize_utf8(out.html.substr(b, e - b + 1));
+        out.text = sanitize_utf8(trim(out.html, " \t\r\n"));
     } else {
         out.text = html_to_text(out.html);
     }

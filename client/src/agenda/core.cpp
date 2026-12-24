@@ -64,8 +64,8 @@ std::string local_date_time(long long ms, int tz_offset_min) {
 }
 
 const char* weekday_name(long long local_day) {
-    static const char* names[] = {"Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"};
-    return names[((local_day % 7) + 7) % 7];
+    static const char* names[] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+    return names[weekday_mon0(local_day)];
 }
 
 // Weekday 0 = Monday ... 6 = Sunday named in a folded phrase, or -1. English, Czech (any case ending) and German.
@@ -394,7 +394,7 @@ std::optional<Due> resolve_due(const Candidate& c, long long source_ms, int tz_o
         } else if (contains_any(phrase, {"next week", "pristi tyden", "naechste woche", "nachste woche"})) {
             if (ahead < 1 || ahead > 13) return std::nullopt;
         } else if (wd >= 0) {
-            const int due_wd = static_cast<int>(((due_day + 3) % 7 + 7) % 7);  // 1970-01-01 was a Thursday (index 3)
+            const int due_wd = weekday_mon0(due_day);
             if (due_wd != wd || ahead < 0 || ahead > 13) return std::nullopt;
         }
     }

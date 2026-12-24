@@ -1302,7 +1302,7 @@ void App::sync_skills(const char* why) {
         if (r) {
             skills_synced_at = system_clock().unix_seconds();
             for (const char* k : {"installed", "updated", "offered", "removed", "refused"})
-                if (const json* a = jobj(*r, k); a && a->is_array() && !a->empty())
+                if (const json* a = jarr(*r, k); a && !a->empty())
                     log::info(kLog, std::string("skills ") + k + " (" + why + "): " + a->dump());
         } else {
             log::warn(kLog, std::string("skill sync (") + why + "): " + r.error().message);
@@ -1449,11 +1449,7 @@ void App::start_agent() {
         ye.install_from = [this] {
             std::vector<std::string> out = {"org", "group", "shared"};
             const auto p = policy ? policy->current() : nullptr;
-            if (const json* v = p ? p->find("skills.install_from") : nullptr; v && v->is_array()) {
-                out.clear();
-                for (const auto& x : *v)
-                    if (x.is_string()) out.push_back(x.get<std::string>());
-            }
+            if (const json* v = p ? p->find("skills.install_from") : nullptr; v && v->is_array()) out = json_strings(*v);
             return out;
         };
         ye.auto_update = [this] {
@@ -1487,9 +1483,7 @@ void App::start_agent() {
         se.locked = [this] {
             std::vector<std::string> out;
             const auto p = policy ? policy->current() : nullptr;
-            if (const json* v = p ? p->find("skills.locked") : nullptr; v && v->is_array())
-                for (const auto& x : *v)
-                    if (x.is_string()) out.push_back(x.get<std::string>());
+            if (const json* v = p ? p->find("skills.locked") : nullptr) out = json_strings(*v);
             return out;
         };
         se.mcp_unavailable = [this](const std::string& server) -> std::optional<std::string> {
@@ -2949,9 +2943,7 @@ void App::start_meetings() {
         s.url = p->string("speech.package.url");
         s.sha256 = to_lower(p->string("speech.package.sha256"));
         s.version = p->string("speech.package.version");
-        if (const json* h = p->find("speech.package.hosts"); h && h->is_array())
-            for (const auto& x : *h)
-                if (x.is_string()) s.hosts.push_back(x.get<std::string>());
+        if (const json* h = p->find("speech.package.hosts")) s.hosts = json_strings(*h);
         return s;
     };
     se.download_allowed = [this] {
@@ -3327,11 +3319,7 @@ void App::start_skill_authoring() {
     };
     const auto policy_list = [this](const char* key, std::vector<std::string> fallback) {
         const auto p = policy ? policy->current() : nullptr;
-        if (const json* v = p ? p->find(key) : nullptr; v && v->is_array()) {
-            fallback.clear();
-            for (const auto& x : *v)
-                if (x.is_string()) fallback.push_back(x.get<std::string>());
-        }
+        if (const json* v = p ? p->find(key) : nullptr; v && v->is_array()) fallback = json_strings(*v);
         return fallback;
     };
     env.publish_scopes = [policy_list] { return policy_list("skills.publish", {"shared"}); };

@@ -202,12 +202,7 @@ void register_knowledge_rpc(RpcRegistry& rpc, std::function<knowledge::Knowledge
     add("knowledge.fact.delete", [done](Svc& s, const json& p) { return done(s.delete_fact(jstr(p, "kind"), jint(p, "id"))); });
     add("knowledge.fact.importance", [done](Svc& s, const json& p) { return done(s.set_fact_importance(jint(p, "id"), jstr(p, "level"))); });
     add("knowledge.entity.rename", [done](Svc& s, const json& p) { return done(s.rename_entity(jint(p, "id"), jstr(p, "name"))); });
-    const auto groups_of = [](const json& p) {
-        std::vector<std::string> g;
-        for (const auto& x : p.value("groups", json::array()))
-            if (x.is_string()) g.push_back(x.get<std::string>());
-        return g;
-    };
+    const auto groups_of = [](const json& p) { return jstrings(p, "groups"); };
     // Category publications (task 10.2): options, the exact payload preview, its confirmation or cancellation, and the
     // publications made. UI only, never agent tools.
     add("knowledge.publication.options", [](Svc& s, const json&) { return s.publication_options(); });
