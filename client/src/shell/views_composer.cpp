@@ -121,7 +121,7 @@ ComposerView::ComposerView(Shell& shell, std::string thread_key)
 
     // Drafts survive restarts: they live in the host.
     std::weak_ptr<int> alive = alive_;
-    shell_.call("drafts.get", {{"thread_key", key_}}, [this, alive](Result<json> r) {
+    shell_.call(methods::drafts_get, {{"thread_key", key_}}, [this, alive](Result<json> r) {
         if (!alive.lock() || !r) return;
         if (!text_.empty() || !files_.empty()) return;  // the user started before the draft arrived
         text_ = ui::to_utf16(jstr(*r, "text"));
@@ -162,7 +162,7 @@ void ComposerView::save_soon() {
 void ComposerView::save_now() {
     if (!dirty_) return;
     dirty_ = false;
-    shell_.call("drafts.save", {{"thread_key", key_}, {"text", ui::to_utf8(text_)}});
+    shell_.call(methods::drafts_save, {{"thread_key", key_}, {"text", ui::to_utf8(text_)}});
 }
 
 // ---- keys ----------------------------------------------------------------------------------------------------------
@@ -220,7 +220,7 @@ void ComposerView::rebuild_skills() {
     if (!skill_list_) {
         skill_list_.emplace();
         std::weak_ptr<int> alive = alive_;
-        shell_.call("skills.list", json::object(), [this, alive](Result<json> r) {
+        shell_.call(methods::skills_list, json::object(), [this, alive](Result<json> r) {
             if (!alive.lock() || !r) return;
             skill_list_->clear();
             if (const json* a = jarr(*r, "skills"))
@@ -293,7 +293,7 @@ void ComposerView::attach(const std::vector<std::wstring>& paths) {
         }
         ++attaching_;
         const std::string b64 = base64_encode(reinterpret_cast<const std::uint8_t*>(data.data()), data.size());
-        shell_.call("drafts.attach", {{"thread_key", key_}, {"name", ui::to_utf8(name16)}, {"data", b64}},
+        shell_.call(methods::drafts_attach, {{"thread_key", key_}, {"name", ui::to_utf8(name16)}, {"data", b64}},
                     [this, alive](Result<json> r) {
                         if (!alive.lock()) return;
                         --attaching_;
@@ -327,7 +327,7 @@ void ComposerView::rebuild_attachments() {
         const std::string id = a.id;
         std::weak_ptr<int> alive = alive_;
         x->on_click = [this, alive, id] {
-            shell_.call("drafts.detach", {{"thread_key", key_}, {"id", id}}, [this, alive, id](Result<json> r) {
+            shell_.call(methods::drafts_detach, {{"thread_key", key_}, {"id", id}}, [this, alive, id](Result<json> r) {
                 if (!alive.lock()) return;
                 if (!r) return show_error(ui::to_utf16(r.error().message));
                 std::erase_if(files_, [&](const Attachment& f) { return f.id == id; });
@@ -353,7 +353,7 @@ void ComposerView::send(bool steer) {
     const auto& snap = shell_.feed();
     const bool running = key_ != "new" && snap && snap->entry.id == key_ && running_run(*snap);
     std::weak_ptr<int> alive = alive_;
-    shell_.call("inbox.send", {{"thread_key", key_}, {"text", ui::to_utf8(text_)}, {"mode", steer ? "steer_now" : "queue"}},
+    shell_.call(methods::inbox_send, {{"thread_key", key_}, {"text", ui::to_utf8(text_)}, {"mode", steer ? "steer_now" : "queue"}},
                 [this, alive, steer, running](Result<json> r) {
                     if (!alive.lock()) return;
                     busy_ = false;
@@ -384,7 +384,7 @@ void ComposerView::stop() {
     const RunInfo* active = snap && snap->entry.id == key_ ? active_run(*snap) : nullptr;
     if (!active) return;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("runs.cancel", {{"run_id", active->id}}, [this, alive](Result<json> r) {
+    shell_.call(methods::runs_cancel, {{"run_id", active->id}}, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         if (!r) return show_error(ui::to_utf16(r.error().message));
         shell_.announce(shell_.t("composer.stopping"));
@@ -396,7 +396,7 @@ void ComposerView::stop() {
 void ComposerView::record_meeting(bool choose, const ui::Rect& anchor) {
     show_error({});
     std::weak_ptr<int> alive = alive_;
-    shell_.call("meetings.sources", json::object(), [this, alive, choose, anchor](Result<json> r) {
+    shell_.call(methods::meetings_sources, json::object(), [this, alive, choose, anchor](Result<json> r) {
         if (!alive.lock()) return;
         if (!r) return show_error(ui::to_utf16(r.error().message));
         const std::string fallback = jstr(*r, "default");
@@ -420,7 +420,7 @@ void ComposerView::record_meeting(bool choose, const ui::Rect& anchor) {
             const std::u16string lang_name = shell_.t(l == "auto" ? std::string("settings.general.dictation_auto") : "settings.general.dictation_lang." + l);
             menu->add_item(shell_.ui(), "record-meeting-language-" + l, shell_.t("composer.record_meeting_language", {{"language", lang_name}}),
                            [this, alive, l, lang_name] {
-                               shell_.call("meetings.set_language", {{"language", l}}, [this, alive, lang_name](Result<json> res) {
+                               shell_.call(methods::meetings_set_language, {{"language", l}}, [this, alive, lang_name](Result<json> res) {
                                    if (!alive.lock()) return;
                                    if (!res) return show_error(ui::to_utf16(res.error().message));
                                    shell_.announce(shell_.t("composer.record_meeting_language_set", {{"language", lang_name}}));
@@ -437,7 +437,7 @@ void ComposerView::start_recording(const std::string& source) {
     recording_ = true;
     rebuild_bar();
     std::weak_ptr<int> alive = alive_;
-    shell_.call("meetings.capture", {{"source", source}}, [this, alive](Result<json> r) {
+    shell_.call(methods::meetings_capture, {{"source", source}}, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         recording_ = false;
         if (!r) {
@@ -525,7 +525,7 @@ void ComposerView::rebuild_queued() {
                 shell_.ask_text_value("queued-edit-dialog", shell_.t("composer.edit_queued_title"), shell_.t("composer.queued_text"),
                                       ui::to_utf16(text), [this, alive, id](const std::string& t) {
                                           if (!alive.lock()) return;
-                                          shell_.call("queue.edit", {{"id", id}, {"text", t}}, [this, alive](Result<json> r) {
+                                          shell_.call(methods::queue_edit, {{"id", id}, {"text", t}}, [this, alive](Result<json> r) {
                                               if (!alive.lock()) return;
                                               if (!r) return show_error(ui::to_utf16(r.error().message));
                                               shell_.announce(shell_.t("composer.edited"));
@@ -539,7 +539,7 @@ void ComposerView::rebuild_queued() {
             const long long id = q.id;
             std::weak_ptr<int> alive = alive_;
             b->on_click = [this, alive, id] {
-                shell_.call("queue.remove", {{"id", id}}, [this, alive](Result<json> r) {
+                shell_.call(methods::queue_remove, {{"id", id}}, [this, alive](Result<json> r) {
                     if (!alive.lock()) return;
                     if (!r) return show_error(ui::to_utf16(r.error().message));
                     shell_.announce(shell_.t("composer.removed"));

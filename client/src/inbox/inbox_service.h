@@ -5,6 +5,7 @@
 // threads never wait for it.
 #pragma once
 
+#include "contract/events.h"
 #include "host/rpc.h"
 #include "inbox/inbox_store.h"
 #include "runtime/runtime.h"
@@ -25,8 +26,8 @@ inline constexpr const char* kNotificationKinds[] = {"completed", "failed", "act
 
 struct InboxEnv {
     runtime::AgentRuntime* runtime = nullptr;
-    // Sends an event to the single-page app when the window is open (any thread).
-    std::function<void(const std::string& event, const json& data)> emit;
+    // Sends an event to the window when it is open (any thread).
+    std::function<void(contract::WindowEvent event, const json& data)> emit;
     // Shows a toast (any thread); clicking it opens the Thread.
     std::function<void(const std::string& title, const std::string& body, const std::string& thread_id)> notify;
     // The value the Policy bundle in force sets explicitly for `key`, if any (managed settings).

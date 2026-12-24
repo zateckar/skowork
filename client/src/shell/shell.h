@@ -16,6 +16,7 @@
 #include "shell/inbox_model.h"
 #include "shell/main_window.h"
 #include "shell/routes.h"
+#include "shell/window_events.h"
 #include "ui/elements.h"
 #include "ui/lifetime.h"
 #include "ui/generated_surface_state.h"
@@ -76,9 +77,10 @@ public:
 
     // --- host
     using Done = std::function<void(Result<json>)>;
-    void call(const std::string& method, const json& params, Done done = {});
-    std::shared_ptr<ui::GeneratedSaveQueue> generated_writer(const std::string& method, const json& identity);
-    void emit(const std::string& event, const json& data);
+    void call(contract::Method method, const json& params, Done done = {});
+    std::shared_ptr<ui::GeneratedSaveQueue> generated_writer(contract::Method method, const json& identity);
+    void emit(contract::WindowEvent event, const json& data);
+    WindowEvents& events() { return events_; }  // a view subscribes to the events it shows
 
     // --- state the views read
     const json& status() const { return status_; }
@@ -286,6 +288,9 @@ private:
     std::function<void()> on_closed_;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
     std::map<std::string, std::shared_ptr<ui::GeneratedSaveQueue>> generated_writers_;
+    void subscribe_events();
+    WindowEvents events_;  // before the window: its views hold subscriptions
+    std::vector<WindowEvents::Subscription> subscriptions_;
     std::unique_ptr<ui::Window> window_;
 
     Route route_;
@@ -572,6 +577,7 @@ private:
     ComposerView* composer_ = nullptr;
     std::unique_ptr<ComposerView> kept_composer_;
     std::string announced_;  // the failed Run whose banner was announced
+    std::vector<WindowEvents::Subscription> subscriptions_;
 };
 
 // The Activity rail: subagent Runs of the open Thread, grouped by the message that started them. An entry loads its
@@ -768,7 +774,7 @@ private:
     void open_review(long long review_id);
     void open_change(long long report_id);
     void open_cited(const json& citation);     // the item of an excerpt, with the excerpt shown
-    void load_detail(const std::string& method, const json& params, Reader mode, long long id);
+    void load_detail(contract::Method method, const json& params, Reader mode, long long id);
     void load_item_changes(long long item_id);
     void refresh_item(long long id);
     void ask_decision(long long review_id, const std::string& decision);
@@ -792,13 +798,13 @@ private:
                    std::function<void(const std::vector<std::string>&)> share, const std::u16string& copied = {});
     void ask_confirm(const std::string& id, const std::u16string& title, const std::u16string& body,
                      const std::u16string& action, std::function<void()> confirmed);
-    void act(const std::string& method, const json& params, std::function<void(const json&)> done = {},
+    void act(contract::Method method, const json& params, std::function<void(const json&)> done = {},
              std::function<bool()> current = {});
     // The impact preview dialog (client/knowledge-graph Knowledge Impact Preview; task 10.5): an import, update,
     // exclusion or forget is previewed by the host and confirmed, or cancelled, here.
     struct Preview {
         std::string id;      // the dialog: knowledge-import, knowledge-exclude or knowledge-forget
-        std::string method;  // the preview RPC, asked again when the confirmation is stale
+        contract::Method method = methods::knowledge_preview_import;  // the preview RPC, asked again when the confirmation is stale
         json params;
         std::u16string name;  // the item's title or the file's name
         json summary = nullptr;  // the preview RPC's answer
@@ -940,7 +946,6 @@ private:
 class ChatsView : public ui::Node {
 public:
     ChatsView(Shell& shell, std::string chat);
-    void changed(const json& data);  // messaging.changed: the status, and the open Chat when it is the one that changed
     const std::string& open_chat() const { return open_; }
 
 private:
@@ -951,7 +956,7 @@ private:
     void ask_add(const std::string& id, const json& members);  // Add members with the people picker
     void ask_leave(const std::string& id, const std::u16string& title);
     void ask_save_note(const std::string& id);  // Save as note with the period (add-save-as-note D3)
-    void act(const std::string& method, const json& params, std::function<void(const json&)> done = {});
+    void act(contract::Method method, const json& params, std::function<void(const json&)> done = {});
     void build_conversation(ui::Node& parent);
     std::u16string title_of(const json& chat) const;
     std::u16string presence_text(const std::string& presence);
@@ -969,6 +974,8 @@ private:
     bool save_as_note_ = false;                     // knowledge.save_as_note
     ActionRunner actions_{shell_, [this] { rebuild(); },
                           [this](const std::string&, std::optional<std::u16string> e) { error_ = e.value_or(u""); }};
+    void changed(const json& data);  // messaging.changed: the status, and the open Chat when it is the one that changed
+    WindowEvents::Subscription subscription_;
     ui::Lifetime alive_;
 };
 
@@ -1052,7 +1059,7 @@ private:
     void ask_delete_app(const std::string& id, const std::u16string& title);
     void ask_change_app(const std::string& id, const std::u16string& title);
     void open_entity(long long id);
-    void ask_forget(const std::string& id, const std::u16string& what, const std::string& method, const json& params,
+    void ask_forget(const std::string& id, const std::u16string& what, contract::Method method, const json& params,
                     std::function<void()> done = {});
     void build_automation();
     void build_telemetry();
@@ -1070,7 +1077,7 @@ private:
                 bool can_change);
     void setting_switch(ui::Node& parent, const std::string& id, const std::u16string& label, bool on, bool managed,
                         std::function<void(bool)> change);
-    void act(const std::string& id, const std::string& method, const json& params, std::function<void(const json&)> done = {});
+    void act(const std::string& id, contract::Method method, const json& params, std::function<void(const json&)> done = {});
     void error_line(ui::Node& parent, const std::string& id);
     // A section whose data has not come: "Loading" until it fails, then the failure of action `id`.
     void loading_or_error(ui::Node& parent, const std::string& id);
@@ -1143,6 +1150,7 @@ private:
     ui::Lifetime alive_;
     template <class F>
     auto guard(F fn) const { return alive_.guard(std::move(fn)); }
+    std::vector<WindowEvents::Subscription> subscriptions_;
 };
 
 class StatusBarView : public ui::Box {

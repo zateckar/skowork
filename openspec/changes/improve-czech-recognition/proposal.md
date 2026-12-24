@@ -30,6 +30,6 @@ Out of scope:
 
 ## Impact
 
-- Roadmap position 67 [Knowledge]. Depends on 13 add-meeting-capture and on improve-skowork-and-knowledge-control (speech package), pin-speech-build-assets (build inputs) and publish-pinned-packages-once (publishing).
+- Roadmap position 69 [Knowledge]. Depends on 13 add-meeting-capture and on improve-skowork-and-knowledge-control (speech package), pin-speech-build-assets (build inputs) and publish-pinned-packages-once (publishing).
 - Changes the speech manifest and pins, the notices, and the name the engine reports for its model.
 - Publishing needs two new releases (build inputs 2 and speech package 2). An administrator then points policy.speech.package.* at package 2. Until then nothing changes for users.

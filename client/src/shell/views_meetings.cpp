@@ -17,7 +17,7 @@ using ui::Paint;
 using ui::TextStyle;
 
 void PagePane::load_meetings() {
-    shell_.call("meetings.status", json::object(), guard([this](Result<json> res) {
+    shell_.call(methods::meetings_status, json::object(), guard([this](Result<json> res) {
         if (res) {
             meetings_ = *res;
             errors_.erase("meetings");
@@ -57,7 +57,7 @@ void PagePane::build_meetings(Node& c) {
         r->name = what;
         r->emplace<ui::Label>(shell_.ui(), what, TextStyle::body_strong, Paint::error, true);
         button(*r, "settings-meetings-stop", shell_.t("settings.meetings.stop"), [this] {
-            act("meetings", "meetings.stop", json::object(), [this](const json&) {
+            act("meetings", methods::meetings_stop, json::object(), [this](const json&) {
                 shell_.announce(shell_.t("settings.meetings.stopped"));
                 load_meetings();
             });
@@ -89,7 +89,7 @@ void PagePane::build_meetings(Node& c) {
                                              : source == "mic"  ? shell_.t("settings.meetings.source_mic")
                                                                 : shell_.t("settings.meetings.source_app", {{"name", u16(jstr(s, "name"))}});
                 auto* b = button(*list, "meetings-capture-" + source, label, [this, source] {
-                    act("meetings", "meetings.capture", {{"source", source}}, [this](const json&) { load_meetings(); });
+                    act("meetings", methods::meetings_capture, {{"source", source}}, [this](const json&) { load_meetings(); });
                 });
                 b->role = ui::Role::list_item;
                 b->enabled = !actions_.busy();
@@ -130,7 +130,7 @@ void PagePane::build_meetings(Node& c) {
             actions->gap = 8;
             if (jbool(m, "has_audio") && (state == "pending" || state == "failed" || state == "unsupported"))
                 button(*actions, "meeting-transcribe-" + id, shell_.t("settings.meetings.transcribe_now"), [this, id] {
-                    act("meetings", "meetings.transcribe_now", {{"id", id}}, [this](const json&) {
+                    act("meetings", methods::meetings_transcribe_now, {{"id", id}}, [this](const json&) {
                         shell_.announce(shell_.t("settings.meetings.transcribing"));
                         load_meetings();
                     });
@@ -147,7 +147,7 @@ void PagePane::build_meetings(Node& c) {
                        [this, thread] { shell_.navigate(thread_hash(thread)); }, ui::Button::Kind::subtle);
             // Forgetting cannot be undone: asked first, as for knowledge (Plain Information).
             button(*actions, "meeting-forget-" + id, shell_.t("settings.meetings.forget"), [this, id, title = u16(jstr(m, "title"))] {
-                ask_forget("meetings", title, "meetings.forget", {{"id", id}}, [this] { load_meetings(); });
+                ask_forget("meetings", title, methods::meetings_forget, {{"id", id}}, [this] { load_meetings(); });
             }, ui::Button::Kind::subtle)->enabled = !actions_.busy();
             // Echo Review: how many segments were left out, the list, and Restore.
             if (const json* echo = jarr(m, "echo"); echo && !echo->empty()) {
@@ -180,7 +180,7 @@ void PagePane::build_meetings(Node& c) {
                         row->name = line;
                         row->emplace<ui::Label>(shell_.ui(), line, TextStyle::body, Paint::text_secondary, true)->role = ui::Role::none;
                         button(*row, "meeting-echo-restore-" + key, shell_.t("settings.meetings.echo_restore"), [this, id, at] {
-                            act("meetings", "meetings.restore_echo", {{"id", id}, {"start_ms", at}}, [this](const json&) {
+                            act("meetings", methods::meetings_restore_echo, {{"id", id}, {"start_ms", at}}, [this](const json&) {
                                 shell_.announce(shell_.t("settings.meetings.echo_restored"));
                                 load_meetings();
                             });
@@ -205,7 +205,7 @@ void PagePane::build_meetings(Node& c) {
                     button(*r, "meeting-rename-" + key, shell_.t("settings.meetings.rename"), [this, id, speaker, key] {
                         const std::string typed = ui::to_utf8(speaker_drafts_[key]);
                         if (typed.find_first_not_of(" \t") == std::string::npos) return;
-                        act("meetings", "meetings.rename_speaker", {{"id", id}, {"speaker", speaker}, {"name", typed}}, [this, key](const json&) {
+                        act("meetings", methods::meetings_rename_speaker, {{"id", id}, {"speaker", speaker}, {"name", typed}}, [this, key](const json&) {
                             speaker_drafts_.erase(key);
                             shell_.announce(shell_.t("settings.meetings.renamed"));
                             load_meetings();
@@ -230,7 +230,7 @@ void PagePane::build_meetings(Node& c) {
         button(*add, "settings-meetings-term-add", shell_.t("settings.meetings.term_add"), [this] {
             const std::string typed = ui::to_utf8(term_draft_);
             if (typed.find_first_not_of(" \t") == std::string::npos) return;
-            act("meetings", "meetings.add_term", {{"term", typed}}, [this](const json&) {
+            act("meetings", methods::meetings_add_term, {{"term", typed}}, [this](const json&) {
                 term_draft_.clear();
                 shell_.announce(shell_.t("settings.meetings.term_added"));
                 load_meetings();
@@ -259,7 +259,7 @@ void PagePane::build_meetings(Node& c) {
                 l->padding.top = 6;  // fills the row, so the action sits at its end (Settings Row Layout); in line with the button's text
             }
             auto* rm = button(*item, "term-remove-" + n, shell_.t("settings.meetings.term_remove"), [this, term] {
-                act("meetings", "meetings.remove_term", {{"term", term}}, [this](const json&) { load_meetings(); });
+                act("meetings", methods::meetings_remove_term, {{"term", term}}, [this](const json&) { load_meetings(); });
             }, ui::Button::Kind::subtle);
             rm->name = shell_.t("settings.meetings.term_remove_named", {{"name", u16(term)}});
             rm->enabled = !actions_.busy();
@@ -288,7 +288,7 @@ void PagePane::build_meetings(Node& c) {
                 l->padding.top = 6;  // fills the row, so the action sits at its end (Settings Row Layout); in line with the button's text
             }
             auto* rm = button(*item, "series-remove-" + id, shell_.t("settings.meetings.remove_series"), [this, id] {
-                act("meetings", "meetings.remove_series", {{"id", id}}, [this](const json&) { load_meetings(); });
+                act("meetings", methods::meetings_remove_series, {{"id", id}}, [this](const json&) { load_meetings(); });
             }, ui::Button::Kind::subtle);
             rm->name = shell_.t("settings.meetings.remove_series_named", {{"name", series_title}});
             rm->enabled = !actions_.busy();

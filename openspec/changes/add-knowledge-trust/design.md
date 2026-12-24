@@ -122,6 +122,8 @@ A picked choice of a Question goes to the review as the user's decision. It supp
 
 Alternatives: a mandatory separate check Tool (rejected: an extra model turn for every mail, also a dictated one); trusting `basis` alone (rejected: the model could cite anything).
 
+The agent module owns the mail trust service and publishes it before the agent starts (restructure-client-composition D3, D4): its handler runs after the policy and read-only handlers, and the mail, Teams, triage, Agenda, report and evaluation modules read it from its slot.
+
 ### D11. Unattended sends
 
 A `before_tool_call` hook after the policy handler acts only on mail.send in Unattended runs and returns only allow or require_approval. HookRegistry keeps the strictest decision, so it cannot loosen one. An allowed call becomes an Approval when any of these holds:

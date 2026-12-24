@@ -25,24 +25,24 @@ void register_messaging_rpc(RpcRegistry& rpc, std::function<messaging::Messaging
         s["chats"] = m.chats();
         return s;
     };
-    rpc.add("messaging.status", RpcExposure::ui, [get](const json&) -> Result<json> {
+    rpc.add(methods::messaging_status, RpcExposure::ui, [get](const json&) -> Result<json> {
         auto m = get();
         if (!m) return m.error();
         return (*m)->status();
     });
-    rpc.add("messaging.chats", RpcExposure::ui, [get, listing](const json&) -> Result<json> {
+    rpc.add(methods::messaging_chats, RpcExposure::ui, [get, listing](const json&) -> Result<json> {
         auto m = get();
         if (!m) return m.error();
         return listing(**m);
     });
-    rpc.add("messaging.messages", RpcExposure::ui, [get](const json& p) -> Result<json> {
+    rpc.add(methods::messaging_messages, RpcExposure::ui, [get](const json& p) -> Result<json> {
         auto m = get();
         if (!m) return m.error();
         const std::string id = jstr(p, "chat");
         if (Status s = (*m)->open(id); !s) return s.error();
         return json{{"chat", (*m)->chat(id)}, {"messages", (*m)->messages(id)}};
     });
-    rpc.add("messaging.send", RpcExposure::ui, [get](const json& p) -> Result<json> {
+    rpc.add(methods::messaging_send, RpcExposure::ui, [get](const json& p) -> Result<json> {
         auto m = get();
         if (!m) return m.error();
         const std::string id = jstr(p, "chat");
@@ -50,34 +50,34 @@ void register_messaging_rpc(RpcRegistry& rpc, std::function<messaging::Messaging
         if (!r) return r.error();
         return json{{"sent", *r}, {"chat", (*m)->chat(id)}, {"messages", (*m)->messages(id)}};
     });
-    rpc.add("messaging.directory", RpcExposure::ui, [get](const json& p) -> Result<json> {
+    rpc.add(methods::messaging_directory, RpcExposure::ui, [get](const json& p) -> Result<json> {
         auto m = get();
         if (!m) return m.error();
         return (*m)->directory(jstr(p, "q"));
     });
-    rpc.add("messaging.create", RpcExposure::ui, [get](const json& p) -> Result<json> {
+    rpc.add(methods::messaging_create, RpcExposure::ui, [get](const json& p) -> Result<json> {
         auto m = get();
         if (!m) return m.error();
         if (jstr(p, "kind") == "team") return (*m)->create_team(jstr(p, "name"), names(p, "members"));
         return (*m)->create_direct(jstr(p, "user"));
     });
-    rpc.add("messaging.rename", RpcExposure::ui, [get](const json& p) -> Result<json> {
+    rpc.add(methods::messaging_rename, RpcExposure::ui, [get](const json& p) -> Result<json> {
         auto m = get();
         if (!m) return m.error();
         return (*m)->rename(jstr(p, "chat"), jstr(p, "name"));
     });
-    rpc.add("messaging.add_members", RpcExposure::ui, [get](const json& p) -> Result<json> {
+    rpc.add(methods::messaging_add_members, RpcExposure::ui, [get](const json& p) -> Result<json> {
         auto m = get();
         if (!m) return m.error();
         return (*m)->add_members(jstr(p, "chat"), names(p, "users"));
     });
-    rpc.add("messaging.leave", RpcExposure::ui, [get, listing](const json& p) -> Result<json> {
+    rpc.add(methods::messaging_leave, RpcExposure::ui, [get, listing](const json& p) -> Result<json> {
         auto m = get();
         if (!m) return m.error();
         if (Status s = (*m)->leave(jstr(p, "chat")); !s) return s.error();
         return listing(**m);
     });
-    rpc.add("messaging.busy", RpcExposure::ui, [get](const json& p) -> Result<json> {
+    rpc.add(methods::messaging_busy, RpcExposure::ui, [get](const json& p) -> Result<json> {
         auto m = get();
         if (!m) return m.error();
         if (Status s = (*m)->set_busy(jbool(p, "busy")); !s) return s.error();

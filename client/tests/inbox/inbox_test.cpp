@@ -187,7 +187,7 @@ TEST(InboxViews, ChangeEventsCarryTheEntryAndCounts) {
     const std::lock_guard lock(in.mx);
     ASSERT_FALSE(in.emitted.empty());
     const auto& [ev, data] = in.emitted.back();
-    EXPECT_EQ(ev, "inbox.changed");
+    EXPECT_EQ(ev.str(), "inbox.changed");
     EXPECT_EQ(jstr(data, "thread_id"), t);
     EXPECT_EQ(data["counts"]["unread"], 1);
     EXPECT_EQ(data["entry"]["id"], t);
@@ -205,7 +205,7 @@ TEST(InboxViews, RunningProgressIsReconstructedAndAnnouncedWithoutPayloadContent
     ASSERT_TRUE(in.env.wait_for([&] {
         const std::lock_guard lock(in.mx);
         for (const auto& [event, data] : in.emitted)
-            if (event == "inbox.changed" && jstr(data, "thread_id") == thread && data.contains("entry") &&
+            if (event == contract::events::inbox_changed && jstr(data, "thread_id") == thread && data.contains("entry") &&
                 jstr(data["entry"], "activity_phase") == "model") return true;
         return false;
     }));
@@ -715,7 +715,7 @@ TEST(InboxFolders, EveryFolderChangeIsAnnounced) {
     const auto folder_events = [&] {
         const std::lock_guard lock(in.mx);
         return std::count_if(in.emitted.begin(), in.emitted.end(),
-                             [](const auto& e) { return e.first == "inbox.changed" && jstr(e.second, "thread_id").empty(); });
+                             [](const auto& e) { return e.first == contract::events::inbox_changed && jstr(e.second, "thread_id").empty(); });
     };
     const std::string id = jstr(call(rpc, "folders.create", {{"name", "Brakes"}}), "id");
     EXPECT_EQ(folder_events(), 1);

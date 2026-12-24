@@ -224,21 +224,21 @@ void InboxService::changed(const std::string& thread_id) {
     if (!env_.emit) return;
     json j = {{"thread_id", thread_id}, {"counts", to_json(store_.counts())}};
     if (const auto e = store_.entry(thread_id)) j["entry"] = to_json(*e);
-    env_.emit("inbox.changed", j);
+    env_.emit(contract::events::inbox_changed, j);
 }
 
 void InboxService::chat_changed(const std::string& chat_id) {
     if (!env_.emit) return;
     // No Chat named (the list changed, or messaging was switched on or off): the views load again.
     if (chat_id.empty()) {
-        env_.emit("inbox.changed", {{"thread_id", ""}, {"counts", to_json(store_.counts())}});
+        env_.emit(contract::events::inbox_changed, {{"thread_id", ""}, {"counts", to_json(store_.counts())}});
         return;
     }
     const std::string id = std::string(kChatEntryPrefix) + chat_id;
     json j = {{"thread_id", id}, {"counts", to_json(store_.counts())}};
     if (const auto e = store_.entry(id)) j["entry"] = to_json(*e);
     else j["deleted"] = true;  // left, or no longer listed
-    env_.emit("inbox.changed", j);
+    env_.emit(contract::events::inbox_changed, j);
 }
 
 void InboxService::notify_outcome(const std::string& kind, const std::string& thread_id, const std::string& reason) {
@@ -432,24 +432,24 @@ bool InboxService::notification_enabled(const std::string& kind) {
 void InboxService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
     InboxStore& st = store_;
 
-    rpc.add("inbox.list", ex, [&st](const json& p) -> Result<json> {
+    rpc.add(methods::inbox_list, ex, [&st](const json& p) -> Result<json> {
         auto page = st.list(jstr(p, "view", "all"), jstr(p, "cursor"), static_cast<int>(jint(p, "limit", InboxStore::kPageSize)));
         if (!page) return page.error();
         json entries = json::array();
         for (const auto& e : page->entries) entries.push_back(to_json(e));
         return json{{"entries", entries}, {"next_cursor", page->next_cursor}, {"counts", to_json(st.counts())}};
     });
-    rpc.add("inbox.counts", ex, [&st](const json&) -> Result<json> { return to_json(st.counts()); });
-    rpc.add("inbox.entry", ex, [&st](const json& p) -> Result<json> {
+    rpc.add(methods::inbox_counts, ex, [&st](const json&) -> Result<json> { return to_json(st.counts()); });
+    rpc.add(methods::inbox_entry, ex, [&st](const json& p) -> Result<json> {
         const auto e = st.entry(jstr(p, "thread_id"));
         if (!e) return make_error("not_found", "no such Thread");
         return to_json(*e);
     });
-    rpc.add("inbox.focus", ex, [this](const json& p) -> Result<json> {
+    rpc.add(methods::inbox_focus, ex, [this](const json& p) -> Result<json> {
         set_focus(jstr(p, "thread_id"), jbool(p, "focused"));
         return json{{"ok", true}};
     });
-    rpc.add("threads.open", ex, [this, &st](const json& p) -> Result<json> {
+    rpc.add(methods::threads_open, ex, [this, &st](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         if (is_chat_entry(*id)) return make_error("invalid_params", "a Chat opens with messaging.messages");
@@ -457,42 +457,42 @@ void InboxService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         changed(*id);
         return to_json(*st.entry(*id));
     });
-    rpc.add("threads.mark_unread", ex, [this, &st](const json& p) -> Result<json> {
+    rpc.add(methods::threads_mark_unread, ex, [this, &st](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         if (Status s = st.set_unread(*id, jbool(p, "unread", true)); !s) return s.error();
         changed(*id);
         return json{{"ok", true}};
     });
-    rpc.add("threads.archive", ex, [this, &st](const json& p) -> Result<json> {
+    rpc.add(methods::threads_archive, ex, [this, &st](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         if (Status s = st.set_archived(*id, jbool(p, "archived", true)); !s) return s.error();
         changed(*id);
         return json{{"ok", true}};
     });
-    rpc.add("threads.pin", ex, [this, &st](const json& p) -> Result<json> {
+    rpc.add(methods::threads_pin, ex, [this, &st](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         if (Status s = st.set_pinned(*id, jbool(p, "pinned", true)); !s) return s.error();
         changed(*id);
         return json{{"ok", true}};
     });
-    rpc.add("threads.rename", ex, [this, &st](const json& p) -> Result<json> {
+    rpc.add(methods::threads_rename, ex, [this, &st](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         if (Status s = st.rename(*id, jstr(p, "title")); !s) return s.error();
         changed(*id);
         return json{{"ok", true}};
     });
-    rpc.add("threads.move", ex, [this, &st](const json& p) -> Result<json> {
+    rpc.add(methods::threads_move, ex, [this, &st](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         if (Status s = st.move(*id, jstr(p, "folder_id")); !s) return s.error();
         changed(*id);
         return json{{"ok", true}};
     });
-    rpc.add("threads.fork", ex, [this, &st](const json& p) -> Result<json> {
+    rpc.add(methods::threads_fork, ex, [this, &st](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         auto f = st.fork(*id, jstr(p, "run_id"), jint(p, "seq"));
@@ -500,19 +500,19 @@ void InboxService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         changed(*f);
         return json{{"thread_id", *f}};
     });
-    rpc.add("threads.delete", ex, [this](const json& p) -> Result<json> {
+    rpc.add(methods::threads_delete, ex, [this](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         if (is_chat_entry(*id)) return make_error("invalid_params", "a Chat is not deleted; leave it instead");
         if (!jbool(p, "confirm")) return make_error("confirmation_required", "confirm must be true");
         const Status s = env_.forget ? env_.forget("thread", *id) : delete_thread(*id);
         if (!s) return s.error();
-        if (env_.emit) env_.emit("inbox.changed", {{"thread_id", *id}, {"deleted", true}, {"counts", to_json(store_.counts())}});
+        if (env_.emit) env_.emit(contract::events::inbox_changed, {{"thread_id", *id}, {"deleted", true}, {"counts", to_json(store_.counts())}});
         return json{{"ok", true}};
     });
     // Everything the Thread feed needs in one call (design D13): the entry, the top-level Runs with their event logs,
     // every Action item of the Thread (open and resolved) and the queued messages. Subagent logs load on demand.
-    rpc.add("threads.feed", ex, [this, &st](const json& p) -> Result<json> {
+    rpc.add(methods::threads_feed, ex, [this, &st](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         const auto entry = st.entry(*id);
@@ -553,7 +553,7 @@ void InboxService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
                               {"created_at", q.created_at}});
         return json{{"entry", to_json(*entry)}, {"runs", runs}, {"subagents", children}, {"actions", actions}, {"queued", queued}};
     });
-    rpc.add("runs.transcript", ex, [this](const json& p) -> Result<json> {
+    rpc.add(methods::runs_transcript, ex, [this](const json& p) -> Result<json> {
         auto id = required(p, "run_id");
         if (!id) return id.error();
         if (!env_.runtime) return make_error("unavailable", "the agent runtime is not running");
@@ -565,7 +565,7 @@ void InboxService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
     });
     // Retry (Error Banners With Remedy): a failed latest Run continues as it is (client/agent-runtime Run Retry);
     // any other latest Run (for example one the user stopped) has its request sent again as a new Run.
-    rpc.add("threads.retry", ex, [this](const json& p) -> Result<json> {
+    rpc.add(methods::threads_retry, ex, [this](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         if (!env_.runtime) return make_error("unavailable", "the agent runtime is not running");
@@ -590,7 +590,7 @@ void InboxService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
     });
     // An image a tool stored in the Thread (add-image-generation: Images In The Thread Feed), for the feed to show and
     // save. Only images, and only from the Thread named.
-    rpc.add("threads.attachment", ex, [this](const json& p) -> Result<json> {
+    rpc.add(methods::threads_attachment, ex, [this](const json& p) -> Result<json> {
         auto thread = required(p, "thread_id");
         if (!thread) return thread.error();
         auto id = required(p, "id");
@@ -605,7 +605,7 @@ void InboxService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         return json{{"id", info->id}, {"name", info->name}, {"mime", mime}, {"size", info->size},
                     {"data", base64_encode(reinterpret_cast<const std::uint8_t*>(bytes->data()), bytes->size())}};
     });
-    rpc.add("threads.context", ex, [this](const json& p) -> Result<json> {
+    rpc.add(methods::threads_context, ex, [this](const json& p) -> Result<json> {
         auto id = required(p, "thread_id");
         if (!id) return id.error();
         if (!env_.runtime) return make_error("unavailable", "the agent runtime is not running");
@@ -621,36 +621,36 @@ void InboxService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
                                {"conversation", u.conversation_tokens}}},
                     {"last_compaction", last}};
     });
-    rpc.add("folders.list", ex, [&st](const json&) -> Result<json> {
+    rpc.add(methods::folders_list, ex, [&st](const json&) -> Result<json> {
         json out = json::array();
         for (const auto& f : st.folders()) out.push_back({{"id", f.id}, {"name", f.name}});
         return json{{"folders", out}};
     });
     // Every folder change is announced, so a window that did not make it shows it too.
-    rpc.add("folders.create", ex, [this, &st](const json& p) -> Result<json> {
+    rpc.add(methods::folders_create, ex, [this, &st](const json& p) -> Result<json> {
         auto f = st.create_folder(jstr(p, "name"));
         if (!f) return f.error();
-        if (env_.emit) env_.emit("inbox.changed", {{"thread_id", ""}, {"counts", to_json(st.counts())}});
+        if (env_.emit) env_.emit(contract::events::inbox_changed, {{"thread_id", ""}, {"counts", to_json(st.counts())}});
         return json{{"id", f->id}, {"name", f->name}};
     });
-    rpc.add("folders.rename", ex, [this, &st](const json& p) -> Result<json> {
+    rpc.add(methods::folders_rename, ex, [this, &st](const json& p) -> Result<json> {
         if (Status s = st.rename_folder(jstr(p, "id"), jstr(p, "name")); !s) return s.error();
-        if (env_.emit) env_.emit("inbox.changed", {{"thread_id", ""}, {"counts", to_json(st.counts())}});
+        if (env_.emit) env_.emit(contract::events::inbox_changed, {{"thread_id", ""}, {"counts", to_json(st.counts())}});
         return json{{"ok", true}};
     });
-    rpc.add("folders.delete", ex, [this, &st](const json& p) -> Result<json> {
+    rpc.add(methods::folders_delete, ex, [this, &st](const json& p) -> Result<json> {
         if (Status s = st.delete_folder(jstr(p, "id")); !s) return s.error();
-        if (env_.emit) env_.emit("inbox.changed", {{"thread_id", ""}, {"counts", to_json(st.counts())}});
+        if (env_.emit) env_.emit(contract::events::inbox_changed, {{"thread_id", ""}, {"counts", to_json(st.counts())}});
         return json{{"ok", true}};
     });
-    rpc.add("search.query", ex, [&st](const json& p) -> Result<json> {
+    rpc.add(methods::search_query, ex, [&st](const json& p) -> Result<json> {
         json out = json::array();
         for (const auto& h : st.search(jstr(p, "q"), static_cast<int>(jint(p, "limit", 50))))
             out.push_back({{"thread_id", h.thread_id}, {"title", h.title}, {"run_id", h.run_id}, {"seq", h.seq},
                            {"snippet", h.snippet}, {"archived", h.archived}});
         return json{{"hits", out}};
     });
-    rpc.add("drafts.get", ex, [&st](const json& p) -> Result<json> {
+    rpc.add(methods::drafts_get, ex, [&st](const json& p) -> Result<json> {
         auto key = required(p, "thread_key");
         if (!key) return key.error();
         const Draft d = st.draft(*key);
@@ -658,13 +658,13 @@ void InboxService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         for (const auto& a : d.attachments) atts.push_back({{"id", a.id}, {"name", a.name}, {"size", a.size}});
         return json{{"thread_key", d.thread_key}, {"text", d.text}, {"attachments", atts}};
     });
-    rpc.add("drafts.save", ex, [&st](const json& p) -> Result<json> {
+    rpc.add(methods::drafts_save, ex, [&st](const json& p) -> Result<json> {
         auto key = required(p, "thread_key");
         if (!key) return key.error();
         if (Status s = st.save_draft_text(*key, jstr(p, "text")); !s) return s.error();
         return json{{"ok", true}};
     });
-    rpc.add("drafts.attach", ex, [&st](const json& p) -> Result<json> {
+    rpc.add(methods::drafts_attach, ex, [&st](const json& p) -> Result<json> {
         auto key = required(p, "thread_key");
         if (!key) return key.error();
         const std::string data = jstr(p, "data");
@@ -676,11 +676,11 @@ void InboxService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         if (!a) return a.error();
         return json{{"id", a->id}, {"name", a->name}, {"size", a->size}};
     });
-    rpc.add("drafts.detach", ex, [&st](const json& p) -> Result<json> {
+    rpc.add(methods::drafts_detach, ex, [&st](const json& p) -> Result<json> {
         if (Status s = st.remove_draft_attachment(jstr(p, "thread_key"), jstr(p, "id")); !s) return s.error();
         return json{{"ok", true}};
     });
-    rpc.add("inbox.send", ex, [this](const json& p) -> Result<json> {
+    rpc.add(methods::inbox_send, ex, [this](const json& p) -> Result<json> {
         const auto mode = jstr(p, "mode") == "steer_now" ? runtime::MessageMode::steer_now : runtime::MessageMode::queue;
         auto r = send(jstr(p, "thread_key", "new"), jstr(p, "text"), mode);
         if (!r) return r.error();
@@ -690,11 +690,11 @@ void InboxService::register_rpc(RpcRegistry& rpc, RpcExposure ex) {
         return out;
     });
     // The `/` skill list (Composer; client/skills Explicit Skill Invocation): the usable Skills, [{name, description}].
-    rpc.add("skills.list", ex, [this](const json&) -> Result<json> {
+    rpc.add(methods::skills_list, ex, [this](const json&) -> Result<json> {
         return json{{"skills", env_.skills ? env_.skills() : json::array()}};
     });
-    rpc.add("settings.get", ex, [this](const json&) -> Result<json> { return settings(); });
-    rpc.add("settings.set", ex, [this](const json& p) -> Result<json> {
+    rpc.add(methods::settings_get, ex, [this](const json&) -> Result<json> { return settings(); });
+    rpc.add(methods::settings_set, ex, [this](const json& p) -> Result<json> {
         if (Status s = set_setting(jstr(p, "key"), p.contains("value") ? p["value"] : json()); !s) return s.error();
         return settings();
     });
@@ -719,12 +719,12 @@ void InboxService::register_dev_rpc(RpcRegistry& rpc) {
         const std::lock_guard lock(cap_mx_);
         dev_answers_.push_back({{"action_id", item.id}, {"thread_id", item.thread_id}, {"answer", answer}});
     });
-    rpc.add("dev.raise_action", RpcExposure::ui_and_pipe, [this](const json& p) -> Result<json> {
+    rpc.add(methods::dev_raise_action, RpcExposure::ui_and_pipe, [this](const json& p) -> Result<json> {
         auto a = raise("dev.test", jstr(p, "prompt", "Connect your mailbox"), {"Connect", "Not now"}, jstr(p, "thread_id"));
         if (!a) return a.error();
         return json{{"action_id", a->id}, {"thread_id", a->thread_id}};
     });
-    rpc.add("dev.action_answers", RpcExposure::ui_and_pipe, [this](const json&) -> Result<json> {
+    rpc.add(methods::dev_action_answers, RpcExposure::ui_and_pipe, [this](const json&) -> Result<json> {
         const std::lock_guard lock(cap_mx_);
         return json{{"answers", dev_answers_}};
     });

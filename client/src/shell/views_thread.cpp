@@ -19,6 +19,8 @@ constexpr char16_t kUnreadGlyph = 0xE8BD, kRailGlyph = 0xE8A0, kMoreGlyph = 0xE7
 ThreadPane::ThreadPane(Shell& shell) : Box("thread-pane", Paint::background), shell_(shell) {
     role = ui::Role::pane;
     height = Sizing::fill;
+    subscriptions_.push_back(shell_.events().on(contract::events::meetings_changed, [this](const json&) { meetings_changed(); }));
+    subscriptions_.push_back(shell_.events().on(contract::events::triage_changed, [this](const json&) { triage_changed(); }));
 }
 
 void ThreadPane::rebuild() {
@@ -392,7 +394,7 @@ void ThreadPane::rebuild_banner() {
 
 void ThreadPane::load_recovery(const std::string& run_id) {
     std::weak_ptr<int> alive = alive_;
-    shell_.call("runs.recovery", {{"run_id", run_id}}, [this, alive, run_id](Result<json> res) {
+    shell_.call(methods::runs_recovery, {{"run_id", run_id}}, [this, alive, run_id](Result<json> res) {
         if (!alive.lock() || run_id != recovery_run_) return;
         json next = res ? *res : json(nullptr);
         if (next == recovery_) return;  // unchanged: no rebuild, no second load
@@ -458,7 +460,7 @@ void ThreadPane::build_recovery(Node& banner) {
             recovery_busy_ = true;
             rebuild_banner();
             std::weak_ptr<int> alive = alive_;
-            shell_.call("runs.continue", {{"run_id", run_id}}, [this, alive](Result<json> res) {
+            shell_.call(methods::runs_continue, {{"run_id", run_id}}, [this, alive](Result<json> res) {
                 if (!alive.lock()) return;
                 recovery_busy_ = false;
                 if (!res) shell_.alert(res.error());
@@ -553,7 +555,7 @@ void RailPane::load(const std::string& run_id) {
     transcripts_[run_id] = Transcript{};
     fill(run_id);
     std::weak_ptr<int> alive = alive_;
-    shell_.call("runs.transcript", {{"run_id", run_id}}, [this, alive, run_id](Result<json> r) {
+    shell_.call(methods::runs_transcript, {{"run_id", run_id}}, [this, alive, run_id](Result<json> r) {
         if (!alive.lock()) return;
         Transcript& t = transcripts_[run_id];
         t.loaded = true;

@@ -11,7 +11,37 @@ configure_file(app.rc.in ${CMAKE_CURRENT_BINARY_DIR}/app.rc @ONLY)
 set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/app.rc PROPERTIES OBJECT_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/app.manifest;${CMAKE_CURRENT_SOURCE_DIR}/skowork.ico")
 
-add_library(wb_app STATIC app.cpp agent_service.cpp skill_authoring.cpp skill_save_tool.cpp automations_rpc.cpp mail_rpc.cpp connectors_rpc.cpp knowledge_rpc.cpp mail_trust.cpp meeting_rpc.cpp apps_rpc.cpp messaging_rpc.cpp agenda_rpc.cpp agenda_intake.cpp triage_rpc.cpp eval_rpc.cpp)
+add_library(wb_app STATIC
+  app.cpp agent_service.cpp skill_authoring.cpp skill_save_tool.cpp automations_rpc.cpp mail_rpc.cpp connectors_rpc.cpp knowledge_rpc.cpp mail_trust.cpp meeting_rpc.cpp apps_rpc.cpp messaging_rpc.cpp agenda_rpc.cpp agenda_intake.cpp triage_rpc.cpp eval_rpc.cpp
+  modules/agenda_module.cpp
+  modules/agent_module.cpp
+  modules/apps_module.cpp
+  modules/common.cpp
+  modules/decision_log_module.cpp
+  modules/desktop_modules.cpp
+  modules/evaluation_module.cpp
+  modules/host_module.cpp
+  modules/identity_module.cpp
+  modules/inbox_module.cpp
+  modules/knowledge_module.cpp
+  modules/mail_module.cpp
+  modules/mcp_module.cpp
+  modules/meetings_module.cpp
+  modules/messaging_module.cpp
+  modules/model_module.cpp
+  modules/modules.cpp
+  modules/policy_module.cpp
+  modules/report_module.cpp
+  modules/scheduler_module.cpp
+  modules/skill_authoring_module.cpp
+  modules/skills_module.cpp
+  modules/storage_module.cpp
+  modules/teams_module.cpp
+  modules/telemetry_module.cpp
+  modules/tools_module.cpp
+  modules/triage_module.cpp
+  modules/window_module.cpp
+  modules/workers_module.cpp)
 target_include_directories(wb_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. ${CMAKE_CURRENT_BINARY_DIR}/gen)
 target_link_libraries(wb_app PUBLIC wb_eval wb_telemetry wb_shell wb_inbox wb_scheduler wb_agenda wb_triage wb_teams wb_report wb_meeting wb_knowledge wb_mail wb_browser wb_computer wb_apps wb_messaging wb_mcp wb_api_connectors wb_tools wb_policy wb_sandbox wb_runtime wb_model wb_host wb_channel wb_identity wb_storage wb_platform wb_base secur32 wtsapi32)
 skowork_warnings(wb_app)

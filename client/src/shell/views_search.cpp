@@ -149,7 +149,7 @@ void SearchView::changed() {
 void SearchView::query(const std::string& q) {
     const uint64_t gen = generation_;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("search.query", {{"q", q}}, [this, alive, gen](Result<json> r) {
+    shell_.call(methods::search_query, {{"q", q}}, [this, alive, gen](Result<json> r) {
         if (!alive.lock() || gen != generation_) return;
         status_->visible = true;
         if (!r) {

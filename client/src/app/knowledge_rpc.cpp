@@ -16,125 +16,125 @@ void register_knowledge_rpc(RpcRegistry& rpc, std::function<knowledge::Knowledge
     using Svc = knowledge::KnowledgeService;
     const ServiceMethods<Svc> methods(rpc, RpcExposure::ui, std::move(service), "knowledge is not running");
     const auto done = &rpc_reply;
-    const auto add = [&methods](const char* method, ServiceMethods<Svc>::Method fn) { methods.add(method, std::move(fn)); };
-    add("knowledge.status", [](Svc& s, const json&) -> Result<json> { return s.status(); });
-    add("knowledge.source.set", [done](Svc& s, const json& p) { return done(s.set_source_enabled(jstr(p, "kind"), jbool(p, "enabled", true))); });
-    add("knowledge.source.pause", [done](Svc& s, const json& p) { return done(s.set_source_paused(jstr(p, "kind"), jbool(p, "paused", true))); });
-    add("knowledge.source.reindex", [done](Svc& s, const json& p) { return done(s.reindex(jstr(p, "kind"))); });
+    const auto add = [&methods](contract::Method method, ServiceMethods<Svc>::Method fn) { methods.add(method, std::move(fn)); };
+    add(methods::knowledge_status, [](Svc& s, const json&) -> Result<json> { return s.status(); });
+    add(methods::knowledge_source_set, [done](Svc& s, const json& p) { return done(s.set_source_enabled(jstr(p, "kind"), jbool(p, "enabled", true))); });
+    add(methods::knowledge_source_pause, [done](Svc& s, const json& p) { return done(s.set_source_paused(jstr(p, "kind"), jbool(p, "paused", true))); });
+    add(methods::knowledge_source_reindex, [done](Svc& s, const json& p) { return done(s.reindex(jstr(p, "kind"))); });
     // Forgetting goes through the forget cascade, so every feature drops what it derived from the Source.
-    add("knowledge.source.forget", [done, forget](Svc& s, const json& p) {
+    add(methods::knowledge_source_forget, [done, forget](Svc& s, const json& p) {
         const std::string kind = jstr(p, "kind");
         if (forget) return done(forget("source", "knowledge:" + kind));
         return done(s.forget_source(kind));
     });
-    add("knowledge.item.forget", [done](Svc& s, const json& p) { return done(s.forget_item(jint(p, "item_id"))); });
-    add("knowledge.entity.forget", [done, forget](Svc& s, const json& p) {
+    add(methods::knowledge_item_forget, [done](Svc& s, const json& p) { return done(s.forget_item(jint(p, "item_id"))); });
+    add(methods::knowledge_entity_forget, [done, forget](Svc& s, const json& p) {
         if (forget) return done(forget("entity", "knowledge:" + std::to_string(jint(p, "id"))));
         return done(s.forget_entity(jint(p, "id")));
     });
-    add("knowledge.entity.merge", [done](Svc& s, const json& p) { return done(s.merge_entities(jint(p, "from"), jint(p, "into"))); });
-    add("knowledge.entity.split", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_entity_merge, [done](Svc& s, const json& p) { return done(s.merge_entities(jint(p, "from"), jint(p, "into"))); });
+    add(methods::knowledge_entity_split, [](Svc& s, const json& p) -> Result<json> {
         auto r = s.split_entity(jint(p, "id"), jstr(p, "alias"));
         if (!r) return r.error();
         return json{{"id", *r}};
     });
     // Entities in pages: {entities, next}; pass next as `after` to continue.
-    add("knowledge.entities", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_entities, [](Svc& s, const json& p) -> Result<json> {
         return s.entities_page(jstr(p, "query"), static_cast<int>(jint(p, "limit", 20)), p.value("after", json(nullptr)));
     });
-    add("knowledge.items", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_items, [](Svc& s, const json& p) -> Result<json> {
         return json{{"items", s.items(jstr(p, "query"), static_cast<int>(jint(p, "limit", 20)))}};
     });
     // The Knowledge view reads with the knowledge tools' state filter: {category, history} as they take them.
-    add("knowledge.entity", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_entity, [](Svc& s, const json& p) -> Result<json> {
         const auto f = s.knowledge_filter(p);
         if (!f) return f.error();
         json e = s.entity_profile(jint(p, "id"), *f);
         if (e.is_null()) return make_error("not_found", "no such entity");
         return e;
     });
-    add("knowledge.categories", [](Svc& s, const json&) -> Result<json> { return json{{"categories", s.categories()}}; });
+    add(methods::knowledge_categories, [](Svc& s, const json&) -> Result<json> { return json{{"categories", s.categories()}}; });
     // Inspectable Category Assignment: the user's category records and locked decisions (UI only, never agent tools).
-    add("knowledge.category.create", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_category_create, [](Svc& s, const json& p) -> Result<json> {
         auto r = s.create_category(jstr(p, "name"));
         if (!r) return r.error();
         return json{{"id", *r}};
     });
-    add("knowledge.category.rename", [done](Svc& s, const json& p) { return done(s.rename_category(jint(p, "id"), jstr(p, "name"))); });
-    add("knowledge.category.delete", [done](Svc& s, const json& p) { return done(s.delete_category(jint(p, "id"))); });
-    add("knowledge.category.merge", [done](Svc& s, const json& p) { return done(s.merge_categories(jint(p, "from"), jint(p, "into"))); });
-    add("knowledge.category.decide", [done](Svc& s, const json& p) {
+    add(methods::knowledge_category_rename, [done](Svc& s, const json& p) { return done(s.rename_category(jint(p, "id"), jstr(p, "name"))); });
+    add(methods::knowledge_category_delete, [done](Svc& s, const json& p) { return done(s.delete_category(jint(p, "id"))); });
+    add(methods::knowledge_category_merge, [done](Svc& s, const json& p) { return done(s.merge_categories(jint(p, "from"), jint(p, "into"))); });
+    add(methods::knowledge_category_decide, [done](Svc& s, const json& p) {
         return done(s.decide_category(jint(p, "fact_id"), jint(p, "category_id"), jstr(p, "decision")));
     });
-    add("knowledge.category.reset", [done](Svc& s, const json& p) { return done(s.reset_category(jint(p, "fact_id"), jint(p, "category_id"))); });
-    add("knowledge.fact.categories", [](Svc& s, const json& p) { return s.fact_categories(jint(p, "fact_id")); });
+    add(methods::knowledge_category_reset, [done](Svc& s, const json& p) { return done(s.reset_category(jint(p, "fact_id"), jint(p, "category_id"))); });
+    add(methods::knowledge_fact_categories, [](Svc& s, const json& p) { return s.fact_categories(jint(p, "fact_id")); });
     // Possible inconsistency review: the user's decisions, tied to the excerpts and knowledge generation shown (UI only).
-    add("knowledge.reviews", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_reviews, [](Svc& s, const json& p) -> Result<json> {
         const json after = p.value("after", json(nullptr));
         return s.reviews_page(static_cast<int>(jint(p, "limit", 50)), after.is_object() ? static_cast<int>(jint(after, "rank", -1)) : -1,
                               after.is_object() ? jint(after, "id") : 0);
     });
-    add("knowledge.review", [](Svc& s, const json& p) { return s.review(jint(p, "id")); });
-    add("knowledge.category.suggestions", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_review, [](Svc& s, const json& p) { return s.review(jint(p, "id")); });
+    add(methods::knowledge_category_suggestions, [](Svc& s, const json& p) -> Result<json> {
         const json after = p.value("after", json(nullptr));
         return s.category_suggestions(after.is_object() ? jint(after, "fact_id") : 0, after.is_object() ? jint(after, "category_id") : 0,
                                       static_cast<int>(jint(p, "limit", 50)));
     });
     // Suggested new category names: listed, accepted (optionally under another name), renamed or dismissed (UI only).
-    add("knowledge.category.names", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_category_names, [](Svc& s, const json& p) -> Result<json> {
         return s.suggested_category_names(jint(p, "before", 0), static_cast<int>(jint(p, "limit", 20)));
     });
-    add("knowledge.category.name.accept", [](Svc& s, const json& p) { return s.accept_category_name(jint(p, "id"), jstr(p, "name")); });
-    add("knowledge.category.name.rename", [done](Svc& s, const json& p) { return done(s.rename_category_name(jint(p, "id"), jstr(p, "name"))); });
-    add("knowledge.category.name.dismiss", [done](Svc& s, const json& p) { return done(s.dismiss_category_name(jint(p, "id"))); });
+    add(methods::knowledge_category_name_accept, [](Svc& s, const json& p) { return s.accept_category_name(jint(p, "id"), jstr(p, "name")); });
+    add(methods::knowledge_category_name_rename, [done](Svc& s, const json& p) { return done(s.rename_category_name(jint(p, "id"), jstr(p, "name"))); });
+    add(methods::knowledge_category_name_dismiss, [done](Svc& s, const json& p) { return done(s.dismiss_category_name(jint(p, "id"))); });
     // Current knowledge in pages: {category: id, or 0 for Uncategorized; absent for all}, before the last id seen.
-    add("knowledge.facts", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_facts, [](Svc& s, const json& p) -> Result<json> {
         std::optional<long long> category;
         if (p.contains("category") && p["category"].is_number_integer()) category = p["category"].get<long long>();
         return s.facts_page(category, jint(p, "before", 0), static_cast<int>(jint(p, "limit", 50)), jstr(p, "importance") == "low");
     });
-    add("knowledge.review.decide", [done](Svc& s, const json& p) {
+    add(methods::knowledge_review_decide, [done](Svc& s, const json& p) {
         return done(s.decide_review(jint(p, "id"), jstr(p, "decision"), jstr(p, "reason"), jint(p, "generation")));
     });
-    add("knowledge.review.reopen", [done](Svc& s, const json& p) { return done(s.reopen_review(jint(p, "id"), jint(p, "generation"))); });
-    add("knowledge.review.history", [](Svc& s, const json& p) { return s.review_history(jint(p, "id")); });
+    add(methods::knowledge_review_reopen, [done](Svc& s, const json& p) { return done(s.reopen_review(jint(p, "id"), jint(p, "generation"))); });
+    add(methods::knowledge_review_history, [](Svc& s, const json& p) { return s.review_history(jint(p, "id")); });
     // Knowledge impact previews: a destructive or large change is confirmed against the revision it was previewed on.
-    add("knowledge.preview.import", [](Svc& s, const json& p) { return s.preview_import(jstr(p, "path")); });
-    add("knowledge.preview.exclusion", [](Svc& s, const json& p) { return s.preview_exclusion(jstr(p, "kind"), jstr(p, "value")); });
-    add("knowledge.preview.forget", [](Svc& s, const json& p) { return s.preview_forget(jint(p, "id")); });
-    add("knowledge.preview.page", [](Svc& s, const json& p) {
+    add(methods::knowledge_preview_import, [](Svc& s, const json& p) { return s.preview_import(jstr(p, "path")); });
+    add(methods::knowledge_preview_exclusion, [](Svc& s, const json& p) { return s.preview_exclusion(jstr(p, "kind"), jstr(p, "value")); });
+    add(methods::knowledge_preview_forget, [](Svc& s, const json& p) { return s.preview_forget(jint(p, "id")); });
+    add(methods::knowledge_preview_page, [](Svc& s, const json& p) {
         return s.preview_page(jstr(p, "token"), jstr(p, "kind"), static_cast<int>(jint(p, "offset", 0)), static_cast<int>(jint(p, "limit", 50)));
     });
-    add("knowledge.preview.analysis", [](Svc& s, const json& p) {
+    add(methods::knowledge_preview_analysis, [](Svc& s, const json& p) {
         return s.preview_analysis(jstr(p, "token"), static_cast<int>(jint(p, "offset", 0)), static_cast<int>(jint(p, "limit", 50)));
     });
-    add("knowledge.preview.confirm", [](Svc& s, const json& p) {
+    add(methods::knowledge_preview_confirm, [](Svc& s, const json& p) {
         return s.confirm_preview(jstr(p, "token"), p.value("accept_incomplete", false));
     });
-    add("knowledge.preview.cancel", [done](Svc& s, const json& p) { return done(s.cancel_preview(jstr(p, "token"))); });
+    add(methods::knowledge_preview_cancel, [done](Svc& s, const json& p) { return done(s.cancel_preview(jstr(p, "token"))); });
     // Source change reports: what each revision of an indexed item changed and which facts lost support.
-    add("knowledge.fact", [](Svc& s, const json& p) { return s.fact_detail(jint(p, "id")); });
-    add("knowledge.changes", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_fact, [](Svc& s, const json& p) { return s.fact_detail(jint(p, "id")); });
+    add(methods::knowledge_changes, [](Svc& s, const json& p) -> Result<json> {
         return s.change_reports(jint(p, "before", 0), static_cast<int>(jint(p, "limit", 50)), jint(p, "item_id", 0));
     });
-    add("knowledge.change", [](Svc& s, const json& p) {
+    add(methods::knowledge_change, [](Svc& s, const json& p) {
         return s.change_report(jint(p, "id"), static_cast<int>(jint(p, "offset", 0)), static_cast<int>(jint(p, "limit", 50)));
     });
     // A citation of a file: opened only when it is an indexed item of the files Source, never an arbitrary path.
-    add("knowledge.open", [done, open_file](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_open, [done, open_file](Svc& s, const json& p) -> Result<json> {
         const std::string ref = jstr(p, "ref");
         const auto it = s.store().item("files", ref);
         if (!it || !open_file) return make_error("not_found", "This source is not an indexed file.");
         return done(open_file(it->ext_id));
     });
-    add("knowledge.folder.add", [done](Svc& s, const json& p) { return done(s.add_folder(jstr(p, "path"))); });
-    add("knowledge.folder.remove", [done](Svc& s, const json& p) { return done(s.remove_folder(jstr(p, "path"))); });
-    add("knowledge.exclusion.add", [done](Svc& s, const json& p) { return done(s.add_exclusion(jstr(p, "kind"), jstr(p, "value"))); });
-    add("knowledge.exclusion.remove", [done](Svc& s, const json& p) { return done(s.remove_exclusion(jstr(p, "kind"), jstr(p, "value"))); });
+    add(methods::knowledge_folder_add, [done](Svc& s, const json& p) { return done(s.add_folder(jstr(p, "path"))); });
+    add(methods::knowledge_folder_remove, [done](Svc& s, const json& p) { return done(s.remove_folder(jstr(p, "path"))); });
+    add(methods::knowledge_exclusion_add, [done](Svc& s, const json& p) { return done(s.add_exclusion(jstr(p, "kind"), jstr(p, "value"))); });
+    add(methods::knowledge_exclusion_remove, [done](Svc& s, const json& p) { return done(s.remove_exclusion(jstr(p, "kind"), jstr(p, "value"))); });
 
     // ---- The Knowledge view (add-knowledge-sharing) ----
     // Imported documents: each path is added on its own; the answer lists the ones that failed with the reason.
-    add("knowledge.document.add", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_document_add, [](Svc& s, const json& p) -> Result<json> {
         json failed = json::array();
         int added = 0;
         for (const auto& path : p.value("paths", json::array())) {
@@ -145,28 +145,28 @@ void register_knowledge_rpc(RpcRegistry& rpc, std::function<knowledge::Knowledge
         if (added == 0 && !failed.empty()) return make_error("import_failed", jstr(failed[0], "reason"));
         return json{{"added", added}, {"failed", failed}};
     });
-    add("knowledge.document.remove", [done](Svc& s, const json& p) { return done(s.remove_document(jstr(p, "path"))); });
-    add("knowledge.notes", [](Svc& s, const json&) -> Result<json> { return json{{"notes", s.notes()}}; });
-    add("knowledge.note.get", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_document_remove, [done](Svc& s, const json& p) { return done(s.remove_document(jstr(p, "path"))); });
+    add(methods::knowledge_notes, [](Svc& s, const json&) -> Result<json> { return json{{"notes", s.notes()}}; });
+    add(methods::knowledge_note_get, [](Svc& s, const json& p) -> Result<json> {
         json n = s.note(jint(p, "id"));
         if (n.is_null()) return make_error("not_found", "no such note");
         return n;
     });
-    add("knowledge.note.save", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_note_save, [](Svc& s, const json& p) -> Result<json> {
         auto r = s.save_note(jint(p, "id"), jstr(p, "title"), jstr(p, "text"), p.value("origin", json(nullptr)));
         if (!r) return r.error();
         return json{{"id", *r}};
     });
     // Save as note (add-save-as-note): a draft for the editor; nothing is stored.
-    add("knowledge.note.draft_from_mail", [](Svc& s, const json& p) { return s.draft_from_mail(jint(p, "item_id")); });
-    add("knowledge.note.draft_from_chat", [](Svc& s, const json& p) { return s.draft_from_chat(jstr(p, "chat"), jstr(p, "period", "week")); });
-    add("knowledge.save_as_note", [](Svc& s, const json&) -> Result<json> { return json{{"enabled", s.config().save_as_note}}; });
-    add("knowledge.note.delete", [done](Svc& s, const json& p) { return done(s.delete_note(jint(p, "id"))); });
-    add("knowledge.browse", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_note_draft_from_mail, [](Svc& s, const json& p) { return s.draft_from_mail(jint(p, "item_id")); });
+    add(methods::knowledge_note_draft_from_chat, [](Svc& s, const json& p) { return s.draft_from_chat(jstr(p, "chat"), jstr(p, "period", "week")); });
+    add(methods::knowledge_save_as_note, [](Svc& s, const json&) -> Result<json> { return json{{"enabled", s.config().save_as_note}}; });
+    add(methods::knowledge_note_delete, [done](Svc& s, const json& p) { return done(s.delete_note(jint(p, "id"))); });
+    add(methods::knowledge_browse, [](Svc& s, const json& p) -> Result<json> {
         return json{{"items", s.browse(jstr(p, "source"), jstr(p, "query"), static_cast<int>(std::clamp<long long>(jint(p, "limit", 100), 1, 500)))},
                     {"counts", s.source_counts()}};
     });
-    add("knowledge.item", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_item, [](Svc& s, const json& p) -> Result<json> {
         const auto f = s.knowledge_filter(p);
         if (!f) return f.error();
         json it = s.item_detail(jint(p, "id"), *f);
@@ -174,7 +174,7 @@ void register_knowledge_rpc(RpcRegistry& rpc, std::function<knowledge::Knowledge
         return it;
     });
     // The same retrieval the agent uses, with team knowledge.
-    add("knowledge.search", [](Svc& s, const json& p) -> Result<json> {
+    add(methods::knowledge_search, [](Svc& s, const json& p) -> Result<json> {
         const auto f = s.knowledge_filter(p);
         if (!f) return f.error();
         knowledge::SearchOptions o;
@@ -198,24 +198,24 @@ void register_knowledge_rpc(RpcRegistry& rpc, std::function<knowledge::Knowledge
         if (!r.team_note.empty()) out["team_note"] = r.team_note;
         return out;
     });
-    add("knowledge.fact.edit", [done](Svc& s, const json& p) { return done(s.edit_fact(jstr(p, "kind"), jint(p, "id"), jstr(p, "text"))); });
-    add("knowledge.fact.delete", [done](Svc& s, const json& p) { return done(s.delete_fact(jstr(p, "kind"), jint(p, "id"))); });
-    add("knowledge.fact.importance", [done](Svc& s, const json& p) { return done(s.set_fact_importance(jint(p, "id"), jstr(p, "level"))); });
-    add("knowledge.entity.rename", [done](Svc& s, const json& p) { return done(s.rename_entity(jint(p, "id"), jstr(p, "name"))); });
+    add(methods::knowledge_fact_edit, [done](Svc& s, const json& p) { return done(s.edit_fact(jstr(p, "kind"), jint(p, "id"), jstr(p, "text"))); });
+    add(methods::knowledge_fact_delete, [done](Svc& s, const json& p) { return done(s.delete_fact(jstr(p, "kind"), jint(p, "id"))); });
+    add(methods::knowledge_fact_importance, [done](Svc& s, const json& p) { return done(s.set_fact_importance(jint(p, "id"), jstr(p, "level"))); });
+    add(methods::knowledge_entity_rename, [done](Svc& s, const json& p) { return done(s.rename_entity(jint(p, "id"), jstr(p, "name"))); });
     const auto groups_of = [](const json& p) { return jstrings(p, "groups"); };
     // Category publications (task 10.2): options, the exact payload preview, its confirmation or cancellation, and the
     // publications made. UI only, never agent tools.
-    add("knowledge.publication.options", [](Svc& s, const json&) { return s.publication_options(); });
-    add("knowledge.publication.preview", [](Svc& s, const json& p) { return s.preview_publication(p); });
-    add("knowledge.publication.confirm", [](Svc& s, const json& p) { return s.confirm_publication(jstr(p, "token")); });
-    add("knowledge.publication.cancel", [done](Svc& s, const json& p) { return done(s.cancel_publication(jstr(p, "token"))); });
-    add("knowledge.publications", [](Svc& s, const json&) -> Result<json> { return s.publications(); });
-    add("knowledge.publication.withdraw", [](Svc& s, const json& p) { return s.withdraw_publication(jstr(p, "publication_id")); });
-    add("knowledge.sharing", [](Svc& s, const json&) -> Result<json> { return s.sharing(); });
-    add("knowledge.share", [done, groups_of](Svc& s, const json& p) { return done(s.share_item(jint(p, "item_id"), groups_of(p))); });
-    add("knowledge.unshare", [done](Svc& s, const json& p) { return done(s.unshare_item(jint(p, "item_id"))); });
-    add("knowledge.share_folder", [done, groups_of](Svc& s, const json& p) { return done(s.share_folder(jstr(p, "path"), groups_of(p))); });
-    add("knowledge.unshare_folder", [done](Svc& s, const json& p) { return done(s.unshare_folder(jstr(p, "path"))); });
+    add(methods::knowledge_publication_options, [](Svc& s, const json&) { return s.publication_options(); });
+    add(methods::knowledge_publication_preview, [](Svc& s, const json& p) { return s.preview_publication(p); });
+    add(methods::knowledge_publication_confirm, [](Svc& s, const json& p) { return s.confirm_publication(jstr(p, "token")); });
+    add(methods::knowledge_publication_cancel, [done](Svc& s, const json& p) { return done(s.cancel_publication(jstr(p, "token"))); });
+    add(methods::knowledge_publications, [](Svc& s, const json&) -> Result<json> { return s.publications(); });
+    add(methods::knowledge_publication_withdraw, [](Svc& s, const json& p) { return s.withdraw_publication(jstr(p, "publication_id")); });
+    add(methods::knowledge_sharing, [](Svc& s, const json&) -> Result<json> { return s.sharing(); });
+    add(methods::knowledge_share, [done, groups_of](Svc& s, const json& p) { return done(s.share_item(jint(p, "item_id"), groups_of(p))); });
+    add(methods::knowledge_unshare, [done](Svc& s, const json& p) { return done(s.unshare_item(jint(p, "item_id"))); });
+    add(methods::knowledge_share_folder, [done, groups_of](Svc& s, const json& p) { return done(s.share_folder(jstr(p, "path"), groups_of(p))); });
+    add(methods::knowledge_unshare_folder, [done](Svc& s, const json& p) { return done(s.unshare_folder(jstr(p, "path"))); });
 }
 
 namespace {

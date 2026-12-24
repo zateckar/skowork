@@ -16,7 +16,7 @@ using ui::Paint;
 using ui::TextStyle;
 
 void PagePane::load_speech() {
-    shell_.call("speech.status", json::object(), guard([this](Result<json> res) {
+    shell_.call(methods::speech_status, json::object(), guard([this](Result<json> res) {
         if (res) {
             speech_ = *res;
             errors_.erase("speech");
@@ -112,7 +112,7 @@ void PagePane::build_speech(Node& c) {
     actions->axis = ui::Axis::row;
     actions->gap = 8;
     if (working) {
-        button(*actions, "settings-speech-cancel", shell_.t("settings.speech.cancel"), [this] { act("speech", "speech.cancel", json::object()); });
+        button(*actions, "settings-speech-cancel", shell_.t("settings.speech.cancel"), [this] { act("speech", methods::speech_cancel, json::object()); });
     } else {
         const bool can_download = jbool(speech_, "download");
         // An installed package that is the published version needs no second download.
@@ -120,26 +120,26 @@ void PagePane::build_speech(Node& c) {
         if (can_download && newer)
             button(*actions, "settings-speech-download",
                    shell_.t(installed ? "settings.speech.update" : "settings.speech.download"),
-                   [this] { act("speech", "speech.install", json::object(), [this](const json&) { load_speech(); }); },
+                   [this] { act("speech", methods::speech_install, json::object(), [this](const json&) { load_speech(); }); },
                    installed ? ui::Button::Kind::standard : ui::Button::Kind::primary)
                 ->enabled = !actions_.busy();
         button(*actions, "settings-speech-import", shell_.t("settings.speech.import"), [this] {
             const auto picked = shell_.pick_files();
             if (picked.empty()) return;
-            act("speech", "speech.import", {{"path", narrow(picked.front())}}, [this](const json&) { load_speech(); });
+            act("speech", methods::speech_import, {{"path", narrow(picked.front())}}, [this](const json&) { load_speech(); });
         })->enabled = !actions_.busy();
         if (installed) {
             button(*actions, "settings-speech-verify", shell_.t("settings.speech.verify"),
-                   [this] { act("speech", "speech.verify", json::object(), [this](const json&) { load_speech(); }); })
+                   [this] { act("speech", methods::speech_verify, json::object(), [this](const json&) { load_speech(); }); })
                 ->enabled = !actions_.busy();
             button(*actions, "settings-speech-repair", shell_.t("settings.speech.repair"),
-                   [this] { act("speech", "speech.repair", json::object(), [this](const json&) { load_speech(); }); })
+                   [this] { act("speech", methods::speech_repair, json::object(), [this](const json&) { load_speech(); }); })
                 ->enabled = !actions_.busy();
         }
         if (installed)
             button(*actions, "settings-speech-remove", shell_.t("settings.speech.remove"),
                    [this, version] {
-                       act("speech", "speech.remove", {{"version", version}}, [this](const json& r) {
+                       act("speech", methods::speech_remove, {{"version", version}}, [this](const json& r) {
                            shell_.announce(shell_.t(jbool(r, "removed") ? "settings.speech.removed" : "settings.speech.remove_later"));
                            load_speech();
                        });

@@ -225,15 +225,15 @@ TEST(Messaging, CatchUpPushesUnreadAndReadPosition) {
 
     // A pushed message counts; the same push twice is stored once.
     const json p3 = r.server.post("chat-bob", "bob", "Third");
-    r.svc->on_push("chat-message", p3);
-    r.svc->on_push("chat-message", p3);
+    r.svc->on_push(contract::push::chat_message, p3);
+    r.svc->on_push(contract::push::chat_message, p3);
     EXPECT_EQ(r.svc->messages("chat-bob").size(), 3u);
     EXPECT_EQ(jint(r.find("chat-bob"), "unread"), 3);
     EXPECT_EQ(r.last_unread(), 3);
 
     // A missed push: the next one shows the gap and the missing message is fetched.
     r.server.post("chat-bob", "bob", "Fourth (push lost)");
-    r.svc->on_push("chat-message", r.server.post("chat-bob", "bob", "Fifth"));
+    r.svc->on_push(contract::push::chat_message, r.server.post("chat-bob", "bob", "Fifth"));
     const json msgs = r.svc->messages("chat-bob");
     ASSERT_EQ(msgs.size(), 5u) << msgs.dump();
     EXPECT_EQ(jstr(msgs[3], "text"), "Fourth (push lost)");
@@ -246,7 +246,7 @@ TEST(Messaging, CatchUpPushesUnreadAndReadPosition) {
     EXPECT_EQ(r.last_unread(), 0);
 
     // Presence of the other user.
-    r.svc->on_push("presence-changed", {{"user_name", "bob"}, {"presence", "away"}});
+    r.svc->on_push(contract::push::presence_changed, {{"user_name", "bob"}, {"presence", "away"}});
     EXPECT_EQ(jstr(r.find("chat-bob")["peer"], "presence"), "away");
 
     // A Chat this installation has not seen: the push brings the list.
@@ -256,7 +256,7 @@ TEST(Messaging, CatchUpPushesUnreadAndReadPosition) {
     team.name = "Brakes";
     team.members = {"alice", "bob", "carol"};
     r.server.chats[team.id] = team;
-    r.svc->on_push("chat-message", r.server.post("chat-team", "carol", "Welcome"));
+    r.svc->on_push(contract::push::chat_message, r.server.post("chat-team", "carol", "Welcome"));
     EXPECT_EQ(jint(r.find("chat-team"), "unread"), 1);
     EXPECT_EQ(r.svc->unread_total(), 1);
 
@@ -366,7 +366,7 @@ TEST(MessagingInbox, ChatsAreInboxEntriesWithTriage) {
     EXPECT_EQ(ids("archive"), (V{"chat:chat-team"}));
     EXPECT_EQ(ids("all"), (V{"chat:chat-bob", "thr_a"}));
     EXPECT_EQ(store.counts().unread, 2);
-    r.svc->on_push("chat-message", r.server.post("chat-team", "carol", "Agenda attached"));
+    r.svc->on_push(contract::push::chat_message, r.server.post("chat-team", "carol", "Agenda attached"));
     EXPECT_TRUE(ids("archive").empty());
     EXPECT_EQ(ids("folder:" + folder->id), (V{"chat:chat-team"}));
     EXPECT_EQ(ids("unread").front(), "chat:chat-team");  // the newest activity
@@ -441,7 +441,7 @@ TEST(Messaging, OfflineMessagesAreQueuedAndSentOnceInOrder) {
     ASSERT_EQ(msgs.size(), 4u);
     for (const auto& m : msgs) EXPECT_FALSE(jbool(m, "pending")) << m.dump();
     // Its own push comes back: still one message.
-    r.svc->on_push("chat-message", {{"chat", "chat-bob"}, {"message", r.server.message(r.server.chats["chat-bob"], sent[3])}});
+    r.svc->on_push(contract::push::chat_message, {{"chat", "chat-bob"}, {"message", r.server.message(r.server.chats["chat-bob"], sent[3])}});
     EXPECT_EQ(r.svc->messages("chat-bob").size(), 4u);
     r.svc->tick(0);
     EXPECT_EQ(r.server.count("POST", "chats/chat-bob/messages"), 2);

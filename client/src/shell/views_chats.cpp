@@ -93,7 +93,7 @@ private:
         if (in_flight_) return;  // the answer asks again when the text changed meanwhile
         in_flight_ = true;
         std::weak_ptr<int> alive = alive_;
-        shell_.call("messaging.directory", {{"q", ui::to_utf8(q)}}, [this, alive, q](Result<json> r) {
+        shell_.call(methods::messaging_directory, {{"q", ui::to_utf8(q)}}, [this, alive, q](Result<json> r) {
             if (!alive.lock()) return;
             in_flight_ = false;
             if (text() != q) {
@@ -208,11 +208,12 @@ private:
 
 ChatsView::ChatsView(Shell& shell, std::string chat) : Node("chats-view"), shell_(shell), open_(std::move(chat)) {
     gap = 12;
+    subscription_ = shell_.events().on(contract::events::messaging_changed, [this](const json& data) { changed(data); });
     rebuild();
     load_list();
     if (!open_.empty()) open(open_);
     std::weak_ptr<int> alive = alive_;
-    shell_.call("knowledge.save_as_note", json::object(), [this, alive](Result<json> r) {
+    shell_.call(methods::knowledge_save_as_note, json::object(), [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         save_as_note_ = r && jbool(*r, "enabled");
         rebuild();
@@ -245,13 +246,13 @@ std::u16string ChatsView::when(const std::string& iso) {
 
 // ---- data ------------------------------------------------------------------------------------------------------------
 
-void ChatsView::act(const std::string& method, const json& params, std::function<void(const json&)> done) {
+void ChatsView::act(contract::Method method, const json& params, std::function<void(const json&)> done) {
     actions_.run({}, method, params, std::move(done));
 }
 
 void ChatsView::load_list() {
     std::weak_ptr<int> alive = alive_;
-    shell_.call("messaging.chats", json::object(), [this, alive](Result<json> r) {
+    shell_.call(methods::messaging_chats, json::object(), [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         if (r) status_ = *r;
         else error_ = u16(r.error().message);
@@ -263,7 +264,7 @@ void ChatsView::open(const std::string& id) {
     if (id != open_) messages_ = nullptr;
     open_ = id;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("messaging.messages", {{"chat", id}}, [this, alive, id](Result<json> r) {
+    shell_.call(methods::messaging_messages, {{"chat", id}}, [this, alive, id](Result<json> r) {
         if (!alive.lock() || open_ != id) return;
         if (!r) {
             error_ = u16(r.error().message);
@@ -293,7 +294,7 @@ void ChatsView::send() {
     const std::u16string text = drafts_[open_];
     if (open_.empty() || ui::blank16(text)) return;
     const std::string id = open_;
-    act("messaging.send", {{"chat", id}, {"text", ui::to_utf8(text)}}, [this, id](const json& r) {
+    act(methods::messaging_send, {{"chat", id}, {"text", ui::to_utf8(text)}}, [this, id](const json& r) {
         drafts_.erase(id);
         if (open_ == id) messages_ = {{"chat", r["chat"]}, {"messages", r["messages"]}};
         const json* sent = jobj(r, "sent");
@@ -331,7 +332,7 @@ void Shell::ask_new_chat() {
             params = {{"kind", "team"}, {"name", n}, {"members", users}};
         }
         dp->close();
-        call("messaging.create", params, [this](Result<json> r) {
+        call(methods::messaging_create, params, [this](Result<json> r) {
             if (!r) {
                 announce(error_text(r.error().message));
                 return;
@@ -349,7 +350,7 @@ void Shell::ask_new_chat() {
 }
 
 void Shell::set_busy(bool busy) {
-    call("messaging.busy", {{"busy", busy}}, [this, busy](Result<json> r) {
+    call(methods::messaging_busy, {{"busy", busy}}, [this, busy](Result<json> r) {
         if (!r) {
             announce(error_text(r.error().message));
             return;
@@ -375,7 +376,7 @@ void ChatsView::ask_add(const std::string& chat, const json& members) {
         const auto users = picker->picked();
         if (users.empty()) return;
         dp->close();
-        act("messaging.add_members", {{"chat", chat}, {"users", users}}, [this, chat](const json&) {
+        act(methods::messaging_add_members, {{"chat", chat}, {"users", users}}, [this, chat](const json&) {
             load_list();
             open(chat);
         });
@@ -408,7 +409,7 @@ void ChatsView::ask_save_note(const std::string& chat) {
         b->width = ui::Sizing::fill;  // a list of full-width choices
         b->on_click = [this, dp, chat, pr] {
             dp->close();
-            act("knowledge.note.draft_from_chat", {{"chat", chat}, {"period", pr}}, [this](const json& r) {
+            act(methods::knowledge_note_draft_from_chat, {{"chat", chat}, {"period", pr}}, [this](const json& r) {
                 shell_.hand_knowledge_draft(r);
                 shell_.navigate(page_hash(RouteName::knowledge));
             });
@@ -427,7 +428,7 @@ void ChatsView::ask_leave(const std::string& chat, const std::u16string& title) 
     d->add_button(id + "-cancel", shell_.t("chats.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
     d->add_button(id + "-confirm", shell_.t("chats.leave"), ui::Button::Kind::primary, [this, dp, chat, title] {
         dp->close();
-        act("messaging.leave", {{"chat", chat}}, [this, chat, title](const json& r) {
+        act(methods::messaging_leave, {{"chat", chat}}, [this, chat, title](const json& r) {
             status_ = r;
             shell_.announce(shell_.t("chats.left", {{"name", title}}));
             // Its entry is gone: back to the list the Chat was opened from.
@@ -519,7 +520,7 @@ void ChatsView::build_conversation(Node& parent) {
             auto menu = std::make_unique<ui::Menu>("chat-menu", shell_.t("chats.more_named", {{"name", title}}));
             menu->add_item(shell_.ui(), "chat-rename", shell_.t("chats.rename"), [this, id, title] {
                 shell_.ask_text_value("chat-rename", shell_.t("chats.rename_title"), shell_.t("chats.team_name"), title, [this, id](const std::string& v) {
-                    act("messaging.rename", {{"chat", id}, {"name", v}}, [this, id](const json&) {
+                    act(methods::messaging_rename, {{"chat", id}, {"name", v}}, [this, id](const json&) {
                         load_list();
                         open(id);
                     });

@@ -14,11 +14,11 @@ void register_eval_rpc(RpcRegistry& rpc, std::function<eval::EvalService*()> svc
             return call(*s, p);
         };
     };
-    rpc.add("eval.export", RpcExposure::pipe, guarded([](eval::EvalService& s, const json& p) { return s.start_export(p); }));
-    rpc.add("eval.run", RpcExposure::pipe, guarded([](eval::EvalService& s, const json& p) { return s.start_run(p); }));
-    rpc.add("eval.status", RpcExposure::pipe,
+    rpc.add(methods::eval_export, RpcExposure::pipe, guarded([](eval::EvalService& s, const json& p) { return s.start_export(p); }));
+    rpc.add(methods::eval_run, RpcExposure::pipe, guarded([](eval::EvalService& s, const json& p) { return s.start_run(p); }));
+    rpc.add(methods::eval_status, RpcExposure::pipe,
             guarded([](eval::EvalService& s, const json& p) -> Result<json> { return s.status(jstr(p, "job")); }));
-    rpc.add("eval.cancel", RpcExposure::pipe, guarded([](eval::EvalService& s, const json& p) -> Result<json> {
+    rpc.add(methods::eval_cancel, RpcExposure::pipe, guarded([](eval::EvalService& s, const json& p) -> Result<json> {
                 if (Status st = s.cancel(jstr(p, "job")); !st) return st.error();
                 return json{{"cancelled", true}};
             }));

@@ -10,10 +10,14 @@
     X(actions_answer, "actions.answer") \
     X(actions_resolve, "actions.resolve") \
     X(agenda_delete_all, "agenda.delete_all") \
+    X(agenda_dismiss, "agenda.dismiss") \
+    X(agenda_done, "agenda.done") \
     X(agenda_draft, "agenda.draft") \
     X(agenda_edit, "agenda.edit") \
     X(agenda_list, "agenda.list") \
     X(agenda_open_draft_in_outlook, "agenda.open_draft_in_outlook") \
+    X(agenda_prepare, "agenda.prepare") \
+    X(agenda_reopen, "agenda.reopen") \
     X(agenda_send_draft, "agenda.send_draft") \
     X(agenda_set, "agenda.set") \
     X(agenda_status, "agenda.status") \
@@ -48,6 +52,7 @@
     X(dev_authorize_url, "dev.authorize_url") \
     X(dev_call, "dev.call") \
     X(dev_crash_dump, "dev.crash_dump") \
+    X(dev_methods, "dev.methods") \
     X(dev_opened_urls, "dev.opened_urls") \
     X(dev_power, "dev.power") \
     X(dev_raise_action, "dev.raise_action") \
@@ -284,3 +289,7 @@ inline constexpr std::array all{SKOWORK_METHODS(SKOWORK_CONTRACT_ENTRY)};
 #undef SKOWORK_CONTRACT_ENTRY
 
 }  // namespace wb::contract::methods
+
+namespace wb {
+namespace methods = contract::methods;  // the client's code writes methods::threads_list
+}  // namespace wb

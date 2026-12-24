@@ -32,7 +32,7 @@ struct Inbox {
         InboxEnv e;
         e.runtime = env.rt.get();
         e.clock = &env.clock;
-        e.emit = [this](const std::string& ev, const json& d) {
+        e.emit = [this](contract::WindowEvent ev, const json& d) {
             {
                 const std::lock_guard lock(mx);
                 emitted.emplace_back(ev, d);
@@ -55,7 +55,7 @@ struct Inbox {
             const json j = {{"kind", ev.kind}, {"run_id", ev.run_id}, {"thread_id", ev.thread_id}, {"seq", ev.seq},
                             {"at", ev.at}, {"data", ev.data}};
             svc->on_event(j);
-            if (on_emit) on_emit("run.event", j);
+            if (on_emit) on_emit(contract::events::run_event, j);
         });
     }
     // A restart of the application: a new runtime and a new service on the same app.db.
@@ -98,11 +98,11 @@ struct Inbox {
     std::function<void(InboxEnv&)> configure_;
     std::unique_ptr<InboxService> svc;
     std::mutex mx;
-    std::vector<std::pair<std::string, json>> emitted;
+    std::vector<std::pair<contract::WindowEvent, json>> emitted;
     std::vector<Toast> toasts;
     std::map<std::string, json> policy;
     // Also receives every emitted event (the window tests forward them to the window), on the emitting thread.
-    std::function<void(const std::string&, const json&)> on_emit;
+    std::function<void(contract::WindowEvent, const json&)> on_emit;
 };
 
 }  // namespace

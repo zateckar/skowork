@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { BUILT_IN_TOOL_DETAILS, BUILT_IN_TOOL_IDS } from '../src/policy/tool-catalog.ts';
 import { KEYS } from '../src/policy/keys.ts';
 import { Registry } from '../src/policy/schema.ts';
@@ -45,7 +46,7 @@ async function sources(root: URL, pattern: RegExp, skip: (file: string) => boole
   for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !pattern.test(entry.name)) continue;
     const file = join(entry.parentPath, entry.name);
-    const relative = file.slice(root.pathname.replace(/^\/([A-Za-z]:)/, '$1').replace(/\//g, '\\').length).replace(/\\/g, '/');
+    const relative = file.slice(fileURLToPath(root).length).replace(/\\/g, '/');
     if (!skip(relative)) out[relative] = withoutComments(await readFile(file, 'utf8'));
   }
   return out;
@@ -139,13 +140,19 @@ test('key-to-consumer inventory rejects declarations, wrong-side references and 
 test('desktop runtime, image, storage and battery limits have policy bindings', async () => {
   const code = async (file: string) => (await readFile(new URL(`../../client/src/${file}`, import.meta.url), 'utf8'))
     .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
-  const app = await code('app/app.cpp');
+  // The host's capability modules wire the policy to the services (restructure-client-composition D3).
+  const wired = async (module: string) => code(`app/modules/${module}_module.cpp`);
+  const [agent, host, knowledge, images, storage] = await Promise.all(['agent', 'host', 'knowledge', 'model', 'storage'].map(wired)) as [string, string, string, string, string];
   const types = await code('runtime/types.h');
   const runtime = await code('runtime/runtime.cpp');
   const model = await code('model/model_client.cpp');
-  for (const key of ['llm.max_images_per_request', 'storage.max_size_gb', 'ui.background_on_battery']) {
+  for (const [key, source, lookup] of [
+    ['llm.max_images_per_request', images, 'policy_number'],
+    ['storage.max_size_gb', storage, 'find'],
+    ['ui.background_on_battery', host, 'find'],
+  ] as const) {
     assert.ok(KEYS.some((entry) => entry.path === key));
-    assert.ok(app.includes(`find("${key}")`), `missing policy binding for ${key}`);
+    assert.ok(source.includes(`${lookup}("${key}")`), `missing policy binding for ${key}`);
   }
   for (const key of ['llm.max_concurrent_runs', 'llm.max_parallel_tools', 'llm.max_tool_result_kb']) {
     assert.ok(KEYS.some((entry) => entry.path === key));
@@ -158,12 +165,12 @@ test('desktop runtime, image, storage and battery limits have policy bindings', 
   assert.match(types, /"llm\.run_limits\.attended\."/);
   for (const limit of ['model_calls', 'tool_calls', 'wall_minutes'])
     assert.ok(types.includes(`policy_limit(prefix + "${limit}"`), `missing dynamic run limit ${limit}`);
-  assert.match(app, /rc\.policy_integer\s*=/);
-  assert.match(app, /mc\.max_images_per_request_now\s*=/);
+  assert.match(agent, /rc\.policy_integer\s*=/);
+  assert.match(images, /mc\.max_images_per_request_now\s*=/);
   assert.match(model, /cfg_\.max_images_per_request_now\(\)/);
-  assert.match(app, /gate\.set_background_on_battery\(/);
-  assert.match(app, /quota\.set_max_bytes\(/);
-  assert.match(app, /ke\.deferred\s*=\s*\[this\]\s*\{\s*return\s+quota\.indexing_paused\(\)/);
+  assert.match(host, /gate\.set_background_on_battery\(/);
+  assert.match(storage, /quota\.set_max_bytes\(/);
+  assert.match(knowledge, /ke\.deferred\s*=\s*\[this\]\s*\{\s*return\s+host_\.quota\.indexing_paused\(\)/);
 });
 
 function unregisteredSpecReferences(source: string, known: readonly string[]): string[] {
@@ -191,9 +198,17 @@ function registeredToolIds(source: string): string[] {
   if (!source.includes('ToolDef')) return [];
   const direct = Array.from(source.matchAll(/\.id\s*=\s*"([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)"/g), (m) => m[1]!);
   // The current service factories construct ToolDef in an add lambda; RPC add() functions are not tool registrations.
-  const toolFactory = /\bauto\s+add\s*=\s*\[[^\]]*\][^;]{0,500}?\bToolDef\s+\w+\s*;/.test(source);
+  const toolFactory = /\bauto\s+add\s*=\s*\[[^\]]*\][^;]{0,500}?\bToolDef\s+\w+\s*[;=]/.test(source);
   const factoryIds = toolFactory ? Array.from(source.matchAll(/\badd\("([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)"/g), (m) => m[1]!) : [];
   return [...direct, ...factoryIds];
+}
+
+// The runtime's own tools, as [constant, id], from the header that is their single source.
+async function runtimeToolIds(): Promise<[string, string][]> {
+  const header = await readFile(new URL('../../client/src/runtime/builtin_tools.h', import.meta.url), 'utf8');
+  const ids = Array.from(header.matchAll(/constexpr const char\* (k\w+) = "([a-z_]+)"/g), (m): [string, string] => [m[1]!, m[2]!]);
+  assert.ok(ids.length > 0, 'no runtime tool ids found in builtin_tools.h');
+  return ids;
 }
 
 test('built-in policy tool IDs agree with the current registration sites', async () => {
@@ -203,8 +218,7 @@ test('built-in policy tool IDs agree with the current registration sites', async
     if (!entry.isFile() || !entry.name.endsWith('.cpp')) continue;
     registered.push(...registeredToolIds(await readFile(join(entry.parentPath, entry.name), 'utf8')));
   }
-  const runtime = await readFile(new URL('../../client/src/runtime/runtime.cpp', import.meta.url), 'utf8');
-  registered.push(...Array.from(runtime.matchAll(/constexpr const char\* k(?:FindTools|AskUser|ReadAttachment|Delegate|UseSkill|UpdatePlan) = "([a-z_]+)"/g), (m) => m[1]!));
+  registered.push(...(await runtimeToolIds()).map(([, id]) => id));
   assert.equal(new Set(BUILT_IN_TOOL_IDS).size, BUILT_IN_TOOL_IDS.length, 'duplicate catalog entry');
   assert.deepEqual([...BUILT_IN_TOOL_IDS].sort(), registered.sort());
 });
@@ -213,6 +227,7 @@ test('registration inventory notices a new source file and ignores RPC add calls
   assert.deepEqual(registeredToolIds('ToolDef t; t.id = "newtool.action";'), ['newtool.action']);
   assert.deepEqual(registeredToolIds('ToolDef t; t.id = "newtool.v2.action3";'), ['newtool.v2.action3']);
   assert.deepEqual(registeredToolIds('auto add = [&](const char* id) { ToolDef t; }; add("newtool.action", x);'), ['newtool.action']);
+  assert.deepEqual(registeredToolIds('const auto add = [&](const char* id) { ToolDef t = make(id); }; add("newtool.action", x);'), ['newtool.action']);
   assert.deepEqual(registeredToolIds('ToolDef mentioned; rpc.add("settings.get", x);'), []);
   assert.equal(BUILT_IN_TOOL_IDS.includes('newtool.action' as typeof BUILT_IN_TOOL_IDS[number]), false);
 });
@@ -243,10 +258,10 @@ test('every built-in has metadata and runtime core risks match registrations', a
     assert.ok(detail.owner && detail.description && detail.prerequisite && detail.caveat && detail.declared_risk, `incomplete metadata for ${id}`);
   }
   const source = await readFile(new URL('../../client/src/runtime/runtime.cpp', import.meta.url), 'utf8');
-  for (const [, constant, id] of source.matchAll(/constexpr const char\* (k(?:FindTools|AskUser|ReadAttachment|Delegate|UseSkill|UpdatePlan)) = "([a-z_]+)"/g)) {
+  for (const [constant, id] of await runtimeToolIds()) {
     const registration = new RegExp(`\\.id = ${constant};[\\s\\S]*?\\.risk = Risk::([a-z_]+);`).exec(source);
     assert.ok(registration, `missing registration for ${id}`);
-    assert.equal(BUILT_IN_TOOL_DETAILS[id!]!.declared_risk, registration[1]);
+    assert.equal(BUILT_IN_TOOL_DETAILS[id]!.declared_risk, registration[1]);
   }
   for (const [file, id] of [['tools/web.cpp', 'web.fetch'], ['tools/image.cpp', 'image.generate']] as const) {
     const tool = await readFile(new URL(`../../client/src/${file}`, import.meta.url), 'utf8');

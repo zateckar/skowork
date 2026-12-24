@@ -257,8 +257,9 @@ context: |
   64 fix-cited-source-links           [Productivity]
   65 improve-client-internals        [Hardening]
   66 restructure-client-composition  [Hardening]
-  67 improve-czech-recognition      [Knowledge]
+  67 add-app-specifications          [Productivity]
   68 add-knowledge-trust             [Knowledge, Productivity]
+  69 improve-czech-recognition       [Knowledge]
 
 rules:
   proposal:

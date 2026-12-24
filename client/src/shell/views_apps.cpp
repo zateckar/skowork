@@ -26,7 +26,7 @@ std::u16string join(const json& list) {
 }  // namespace
 
 void PagePane::load_apps() {
-    shell_.call("apps.list", json::object(), guard([this](Result<json> res) {
+    shell_.call(methods::apps_list, json::object(), guard([this](Result<json> res) {
         if (res) {
             apps_ = *res;
             errors_.erase("apps");
@@ -42,7 +42,7 @@ void PagePane::apps_changed() {
 }
 
 void PagePane::open_app(const std::string& id, const std::u16string& title) {
-    act("apps", "apps.open", {{"id", id}}, [this, id, title](const json& r) {
+    act("apps", methods::apps_open, {{"id", id}}, [this, id, title](const json& r) {
         if (!jbool(r, "needs_confirmation")) {
             shell_.announce(shell_.t("apps.opened", {{"name", title}}));
             load_apps();
@@ -55,7 +55,7 @@ void PagePane::open_app(const std::string& id, const std::u16string& title) {
         d->add_button("apps-confirm-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
         d->add_button("apps-confirm-allow", shell_.t("apps.allow"), ui::Button::Kind::primary, [this, dp, id, title] {
             dp->close();
-            act("apps", "apps.confirm", {{"id", id}}, [this, id, title](const json&) { open_app(id, title); });
+            act("apps", methods::apps_confirm, {{"id", id}}, [this, id, title](const json&) { open_app(id, title); });
         });
         shell_.window().modal().show(std::move(d));
         shell_.window().render();
@@ -69,7 +69,7 @@ void PagePane::ask_delete_app(const std::string& id, const std::u16string& title
     d->add_button("apps-delete-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
     d->add_button("apps-delete-confirm", shell_.t("apps.delete"), ui::Button::Kind::primary, [this, dp, id, title] {
         dp->close();
-        act("apps", "apps.delete", {{"id", id}}, [this, title](const json& r) {
+        act("apps", methods::apps_delete, {{"id", id}}, [this, title](const json& r) {
             apps_ = r;
             shell_.announce(shell_.t("apps.deleted", {{"name", title}}));
         });
@@ -82,7 +82,7 @@ void PagePane::ask_change_app(const std::string& id, const std::u16string& title
     shell_.ask_text_value("apps-change-dialog", shell_.t("apps.change_title", {{"name", title}}), shell_.t("apps.change_label"), u"",
                           [this, id, title](const std::string& request) {
                               const std::string text = ui::to_utf8(shell_.t("apps.change_message", {{"name", title}, {"id", u16(id)}, {"request", u16(request)}}));
-                                                        shell_.call("inbox.send", {{"thread_key", "new"}, {"text", text}, {"mode", "queue"}}, guard([this](Result<json> r) {
+                                                        shell_.call(methods::inbox_send, {{"thread_key", "new"}, {"text", text}, {"mode", "queue"}}, guard([this](Result<json> r) {
                                   if (!r) {
                                       errors_["apps"] = u16(r.error().message);
                                       return rebuild();
@@ -147,12 +147,12 @@ void PagePane::build_apps() {
                 auto menu = std::make_unique<ui::Menu>("app-menu-" + id, shell_.t("apps.more_named", {{"name", title}}));
                 if (running)
                     menu->add_item(shell_.ui(), "app-stop-" + id, shell_.t("apps.stop"), [this, id, title] {
-                        act("apps", "apps.stop", {{"id", id}}, [this, title](const json& r) {
+                        act("apps", methods::apps_stop, {{"id", id}}, [this, title](const json& r) {
                             apps_ = r;
                             shell_.announce(shell_.t("apps.stopped", {{"name", title}}));
                         });
                     });
-                menu->add_item(shell_.ui(), "app-folder-" + id, shell_.t("apps.folder"), [this, id] { act("apps", "apps.reveal", {{"id", id}}); });
+                menu->add_item(shell_.ui(), "app-folder-" + id, shell_.t("apps.folder"), [this, id] { act("apps", methods::apps_reveal, {{"id", id}}); });
                 if (can_change)
                     menu->add_item(shell_.ui(), "app-change-" + id, shell_.t("apps.change"), [this, id, title] { ask_change_app(id, title); });
                 menu->add_item(shell_.ui(), "app-delete-" + id, shell_.t("apps.delete"), [this, id, title] { ask_delete_app(id, title); });

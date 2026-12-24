@@ -11,7 +11,8 @@ constexpr char kLog[] = "rpc";
 
 }  // namespace
 
-void RpcRegistry::add(const std::string& method, RpcExposure exposure, Handler handler) {
+void RpcRegistry::add(contract::Method name, RpcExposure exposure, Handler handler) {
+    const std::string method = name.string();
     // The guard keeps one failing handler from ending the host (improve-client-internals D1).
     auto guarded = std::make_shared<const Handler>([method, h = std::move(handler)](const json& params) -> Result<json> {
         try {
@@ -28,13 +29,21 @@ void RpcRegistry::add(const std::string& method, RpcExposure exposure, Handler h
     methods_[method] = Entry{exposure, std::move(guarded)};
 }
 
-std::shared_ptr<const RpcRegistry::Handler> RpcRegistry::find(const std::string& method, bool from_pipe) const {
+std::shared_ptr<const RpcRegistry::Handler> RpcRegistry::find(std::string_view method, bool from_pipe) const {
     const std::lock_guard lock(mx_);
     const auto it = methods_.find(method);
     if (it == methods_.end()) return nullptr;
     if (from_pipe && it->second.exposure == RpcExposure::ui) return nullptr;
     if (!from_pipe && it->second.exposure == RpcExposure::pipe) return nullptr;
     return it->second.handler;
+}
+
+std::vector<std::string> RpcRegistry::names() const {
+    const std::lock_guard lock(mx_);
+    std::vector<std::string> out;
+    out.reserve(methods_.size());
+    for (const auto& [name, entry] : methods_) out.push_back(name);
+    return out;
 }
 
 std::string RpcRegistry::handle_pipe_request(const std::string& request) const {

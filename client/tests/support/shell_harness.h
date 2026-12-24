@@ -53,7 +53,7 @@ public:
             ::RegisterClassW(&wc);
             runner_ = ::CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
             link_ = std::make_unique<shell::AsyncLink>(
-                [this, &rpc](const std::string& m) -> shell::AsyncLink::Handler {
+                [this, &rpc](contract::Method m) -> shell::AsyncLink::Handler {
                     {
                         std::lock_guard<std::mutex> l(calls_mx_);
                         ++calls_[m];
@@ -227,7 +227,7 @@ public:
     std::string copied;  // the last text copied to the clipboard (window thread)
     std::wstring save_path, suggested_name;  // Save as: the path to answer with, and the name the window suggested
     // How often the window called a host method.
-    int calls(const std::string& method) {
+    int calls(contract::Method method) {
         std::lock_guard<std::mutex> l(calls_mx_);
         const auto it = calls_.find(method);
         return it == calls_.end() ? 0 : it->second;
@@ -235,7 +235,7 @@ public:
 
 private:
     std::mutex calls_mx_;
-    std::map<std::string, int> calls_;
+    std::map<contract::Method, int> calls_;
     std::mutex workers_mx_;
     std::vector<std::thread> workers_;
     std::thread thread_;
@@ -330,19 +330,19 @@ struct Fixture {
         in.env.start();
         in.svc->register_rpc(rpc, RpcExposure::ui);
         // The runtime methods the composer uses, as client/app's agent service registers them.
-        rpc.add("runs.cancel", RpcExposure::ui, [this](const json& p) -> Result<json> {
+        rpc.add(methods::runs_cancel, RpcExposure::ui, [this](const json& p) -> Result<json> {
             if (Status s = in.env.rt->cancel(jstr(p, "run_id")); !s) return s.error();
             return json{{"ok", true}};
         });
-        rpc.add("queue.remove", RpcExposure::ui, [this](const json& p) -> Result<json> {
+        rpc.add(methods::queue_remove, RpcExposure::ui, [this](const json& p) -> Result<json> {
             if (Status s = in.env.rt->remove_queued_message(jint(p, "id")); !s) return s.error();
             return json{{"ok", true}};
         });
-        rpc.add("queue.edit", RpcExposure::ui, [this](const json& p) -> Result<json> {
+        rpc.add(methods::queue_edit, RpcExposure::ui, [this](const json& p) -> Result<json> {
             if (Status s = in.env.rt->edit_queued_message(jint(p, "id"), jstr(p, "text")); !s) return s.error();
             return json{{"ok", true}};
         });
-        rpc.add("actions.resolve", RpcExposure::ui, [this](const json& p) -> Result<json> {
+        rpc.add(methods::actions_resolve, RpcExposure::ui, [this](const json& p) -> Result<json> {
             const std::string d = jstr(p, "decision");
             ApprovalResolution res = d == "approve_edited" ? ApprovalResolution::approve_with(p.contains("args") ? p["args"] : json::object())
                                      : d == "reject"       ? ApprovalResolution::reject()
@@ -351,11 +351,11 @@ struct Fixture {
             if (Status s = in.env.rt->resolve_approval(jstr(p, "action_id"), res); !s) return s.error();
             return json{{"ok", true}};
         });
-        rpc.add("actions.answer", RpcExposure::ui, [this](const json& p) -> Result<json> {
+        rpc.add(methods::actions_answer, RpcExposure::ui, [this](const json& p) -> Result<json> {
             if (Status s = in.env.rt->answer_question(jstr(p, "action_id"), jstr(p, "answer")); !s) return s.error();
             return json{{"ok", true}};
         });
-        rpc.add("app.status", RpcExposure::ui, [](const json&) -> Result<json> {
+        rpc.add(methods::app_status, RpcExposure::ui, [](const json&) -> Result<json> {
             return json{{"version", {{"version", "0.1.0"}}},
                         {"auth", {{"state", "signed_in"}}},
                         {"control_plane", {{"configured", true}, {"connected", true}}},
@@ -369,7 +369,7 @@ struct Fixture {
         return std::chrono::duration_cast<std::chrono::milliseconds>(in.env.clock.now().time_since_epoch()).count();
     }
     void attach(ShellThread& w) {
-        in.on_emit = [&w](const std::string& ev, const json& d) { w.post([&w, ev, d] { w.main().emit(ev, d); }); };
+        in.on_emit = [&w](contract::WindowEvent ev, const json& d) { w.post([&w, ev, d] { w.main().emit(ev, d); }); };
     }
     ~Fixture() { in.on_emit = nullptr; }
 

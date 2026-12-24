@@ -7,6 +7,7 @@
 #include <string>
 
 #include "base/json.h"
+#include "contract/methods.h"
 #include "ui/lifetime.h"
 
 namespace wb::shell {
@@ -27,7 +28,7 @@ public:
 
     // Calls `method` unless an action is running. `done` gets the result; `current`, when given, is asked first and a
     // false drops the result (the view moved on meanwhile). `done` may close the view.
-    void run(const std::string& id, const std::string& method, const json& params,
+    void run(const std::string& id, contract::Method method, const json& params,
              std::function<void(const json&)> done = {}, std::function<bool()> current = {});
 
 private:

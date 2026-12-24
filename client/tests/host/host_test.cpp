@@ -276,20 +276,20 @@ TEST(LaunchArgs, BackgroundAndRoute) {
 
 TEST(Rpc, PipeExposureAndErrors) {
     RpcRegistry rpc;
-    rpc.add("ui.only", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"x", 1}}; });
-    rpc.add("both", RpcExposure::ui_and_pipe, [](const json& p) -> Result<json> { return json{{"echo", p}}; });
-    rpc.add("fails", RpcExposure::ui_and_pipe, [](const json&) -> Result<json> { return make_error("nope", "bad"); });
-    EXPECT_NE(rpc.find("ui.only", false), nullptr);
-    EXPECT_EQ(rpc.find("ui.only", true), nullptr);
-    auto ok = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":5,"method":"both","params":{"a":1}})"));
+    rpc.add(methods::identity_sign_in, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"x", 1}}; });
+    rpc.add(methods::app_version, RpcExposure::ui_and_pipe, [](const json& p) -> Result<json> { return json{{"echo", p}}; });
+    rpc.add(methods::app_quit, RpcExposure::ui_and_pipe, [](const json&) -> Result<json> { return make_error("nope", "bad"); });
+    EXPECT_NE(rpc.find(methods::identity_sign_in, false), nullptr);
+    EXPECT_EQ(rpc.find(methods::identity_sign_in, true), nullptr);
+    auto ok = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":5,"method":"app.version","params":{"a":1}})"));
     ASSERT_TRUE(ok);
     EXPECT_EQ((*ok)["id"], 5);
     EXPECT_EQ((*ok)["result"]["echo"]["a"], 1);
-    auto hidden = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":1,"method":"ui.only"})"));
+    auto hidden = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":1,"method":"identity.sign_in"})"));
     EXPECT_EQ((*hidden)["error"]["code"], -32601);
     auto bad = parse_json(rpc.handle_pipe_request("{not json"));
     EXPECT_EQ((*bad)["error"]["code"], -32700);
-    auto failed = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":2,"method":"fails"})"));
+    auto failed = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":2,"method":"app.quit"})"));
     EXPECT_EQ((*failed)["error"]["code"], -32000);
     EXPECT_EQ((*failed)["error"]["data"]["code"], "nope");
 }
@@ -297,10 +297,10 @@ TEST(Rpc, PipeExposureAndErrors) {
 // add-evaluation-export design D1: a pipe-only method is offered on the local API and never to the window.
 TEST(Rpc, PipeOnlyHiddenFromWindow) {
     RpcRegistry rpc;
-    rpc.add("pipe.only", RpcExposure::pipe, [](const json&) -> Result<json> { return json{{"x", 1}}; });
-    EXPECT_EQ(rpc.find("pipe.only", false), nullptr);
-    EXPECT_NE(rpc.find("pipe.only", true), nullptr);
-    auto ok = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":3,"method":"pipe.only"})"));
+    rpc.add(methods::eval_status, RpcExposure::pipe, [](const json&) -> Result<json> { return json{{"x", 1}}; });
+    EXPECT_EQ(rpc.find(methods::eval_status, false), nullptr);
+    EXPECT_NE(rpc.find(methods::eval_status, true), nullptr);
+    auto ok = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":3,"method":"eval.status"})"));
     ASSERT_TRUE(ok);
     EXPECT_EQ((*ok)["result"]["x"], 1);
 }
@@ -309,30 +309,38 @@ TEST(Rpc, PipeOnlyHiddenFromWindow) {
 // the next request is answered normally.
 TEST(Rpc, AThrowingHandlerFailsOnlyItsRequest) {
     RpcRegistry rpc;
-    rpc.add("throws", RpcExposure::ui_and_pipe, [](const json& p) -> Result<json> {
+    rpc.add(methods::app_activate, RpcExposure::ui_and_pipe, [](const json& p) -> Result<json> {
         return json{{"n", p.at("missing").get<int>()}};  // json::out_of_range
     });
-    rpc.add("ok", RpcExposure::ui_and_pipe, [](const json&) -> Result<json> { return json{{"x", 1}}; });
-    const auto h = rpc.find("throws", false);
+    rpc.add(methods::app_status, RpcExposure::ui_and_pipe, [](const json&) -> Result<json> { return json{{"x", 1}}; });
+    const auto h = rpc.find(methods::app_activate, false);
     ASSERT_NE(h, nullptr);
     const auto r = (*h)(json::object());
     ASSERT_FALSE(r.ok());
     EXPECT_EQ(r.error().code, "internal");
-    auto piped = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":7,"method":"throws"})"));
+    auto piped = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":7,"method":"app.activate"})"));
     ASSERT_TRUE(piped);
     EXPECT_EQ((*piped)["error"]["data"]["code"], "internal");
-    auto next = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":8,"method":"ok"})"));
+    auto next = parse_json(rpc.handle_pipe_request(R"({"jsonrpc":"2.0","id":8,"method":"app.status"})"));
     EXPECT_EQ((*next)["result"]["x"], 1);
 }
 
 // A handler a caller holds stays valid when the method is registered again; the new one serves later lookups.
 TEST(Rpc, ReRegistrationKeepsAHeldHandlerValid) {
     RpcRegistry rpc;
-    rpc.add("m", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"v", 1}}; });
-    const auto held = rpc.find("m", false);
-    rpc.add("m", RpcExposure::ui, [](const json&) -> Result<json> { return json{{"v", 2}}; });
+    rpc.add(methods::app_version, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"v", 1}}; });
+    const auto held = rpc.find(methods::app_version, false);
+    rpc.add(methods::app_version, RpcExposure::ui, [](const json&) -> Result<json> { return json{{"v", 2}}; });
     EXPECT_EQ((*(*held)(json::object()))["v"], 1);
-    EXPECT_EQ((*(*rpc.find("m", false))(json::object()))["v"], 2);
+    EXPECT_EQ((*(*rpc.find(methods::app_version, false))(json::object()))["v"], 2);
+}
+
+TEST(Rpc, NamesListsTheRegisteredMethodsSorted) {
+    RpcRegistry rpc;
+    const auto handler = [](const json&) -> Result<json> { return json::object(); };
+    rpc.add(methods::threads_list, RpcExposure::ui, handler);
+    rpc.add(methods::app_status, RpcExposure::ui, handler);
+    EXPECT_EQ(rpc.names(), (std::vector<std::string>{"app.status", "threads.list"}));
 }
 
 TEST(ServiceMethods, UnavailableServiceAndStatusReplies) {
@@ -343,17 +351,17 @@ TEST(ServiceMethods, UnavailableServiceAndStatusReplies) {
     bool running = false;
     RpcRegistry rpc;
     const ServiceMethods<Svc> m(rpc, RpcExposure::ui, [&]() -> Svc* { return running ? &svc : nullptr; }, "Svc is off.");
-    m.add_status("svc.ok", [](Svc&, const json&) { return Status{}; });
-    m.add_status("svc.fail", [](Svc& s, const json&) { return s.fail(); });
-    auto off = (*rpc.find("svc.ok", false))(json::object());
+    m.add_status(methods::triage_configure, [](Svc&, const json&) { return Status{}; });
+    m.add_status(methods::triage_dismiss, [](Svc& s, const json&) { return s.fail(); });
+    auto off = (*rpc.find(methods::triage_configure, false))(json::object());
     ASSERT_FALSE(off.ok());
     EXPECT_EQ(off.error().code, "unavailable");
     EXPECT_EQ(off.error().message, "Svc is off.");
     running = true;
-    auto ok = (*rpc.find("svc.ok", false))(json::object());
+    auto ok = (*rpc.find(methods::triage_configure, false))(json::object());
     ASSERT_TRUE(ok.ok());
     EXPECT_EQ(*ok, json::object());
-    EXPECT_EQ((*rpc.find("svc.fail", false))(json::object()).error().code, "bad");
+    EXPECT_EQ((*rpc.find(methods::triage_dismiss, false))(json::object()).error().code, "bad");
 }
 
 // A closure that throws on the pool is dropped; the pool keeps running later work.

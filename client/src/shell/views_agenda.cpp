@@ -30,7 +30,7 @@ const char* group_of(long long due, bool has_time, long long now, long long tz) 
 }  // namespace
 
 void PagePane::load_agenda() {
-    shell_.call("agenda.list", json::object(), guard([this](Result<json> res) {
+    shell_.call(methods::agenda_list, json::object(), guard([this](Result<json> res) {
         if (res) {
             agenda_ = *res;
             errors_.erase("agenda");
@@ -68,7 +68,7 @@ void PagePane::focus_agenda_item() {
 }
 
 void PagePane::load_agenda_status() {
-    shell_.call("agenda.status", json::object(), guard([this](Result<json> res) {
+    shell_.call(methods::agenda_status, json::object(), guard([this](Result<json> res) {
         if (res) {
             agenda_status_ = *res;
             errors_.erase("agenda-settings");
@@ -213,7 +213,7 @@ void PagePane::build_agenda() {
                 }
             } else {
                 auto* prep = button(*actions, "agenda-prepare-" + id, shell_.t("agenda.prepare"), [this, id] {
-                    act("agenda", "agenda.prepare", {{"id", id}}, [this](const json& r) {
+                    act("agenda", methods::agenda_prepare, {{"id", id}}, [this](const json& r) {
                         if (const std::string thread = jstr(r, "prep_thread_id"); !thread.empty()) shell_.navigate(thread_hash(thread));
                     });
                 }, ui::Button::Kind::primary);
@@ -227,7 +227,7 @@ void PagePane::build_agenda() {
                 src->name = shell_.t("agenda.open_source_named", {{"title", title}});
             }
             auto* done = button(*actions, "agenda-done-" + id, shell_.t("agenda.done"), [this, id, title] {
-                act("agenda", "agenda.done", {{"id", id}}, [this, title](const json&) {
+                act("agenda", methods::agenda_done, {{"id", id}}, [this, title](const json&) {
                     shell_.announce(shell_.t("agenda.done_announce", {{"title", title}}));
                     load_agenda();
                 });
@@ -242,7 +242,7 @@ void PagePane::build_agenda() {
             more->on_click = [this, id, title, initial, mp] {
                 auto menu = std::make_unique<ui::Menu>("agenda-menu-" + id, shell_.t("agenda.more_named", {{"title", title}}));
                 menu->add_item(shell_.ui(), "agenda-dismiss-" + id, shell_.t("agenda.dismiss"), [this, id, title] {
-                    act("agenda", "agenda.dismiss", {{"id", id}}, [this, title](const json&) {
+                    act("agenda", methods::agenda_dismiss, {{"id", id}}, [this, title](const json&) {
                         shell_.announce(shell_.t("agenda.dismissed", {{"title", title}}));
                         load_agenda();
                     });
@@ -250,13 +250,13 @@ void PagePane::build_agenda() {
                 menu->add_item(shell_.ui(), "agenda-date-" + id, shell_.t("agenda.edit_date"), [this, id, title, initial] {
                     shell_.ask_text_value("agenda-date-dialog", shell_.t("agenda.edit_date_title", {{"title", title}}), shell_.t("agenda.edit_date_label"),
                                           initial, [this, id](const std::string& v) {
-                                              act("agenda", "agenda.edit", {{"id", id}, {"patch", {{"due", v}}}}, [this](const json&) { load_agenda(); });
+                                              act("agenda", methods::agenda_edit, {{"id", id}, {"patch", {{"due", v}}}}, [this](const json&) { load_agenda(); });
                                           });
                 });
                 menu->add_item(shell_.ui(), "agenda-rename-" + id, shell_.t("agenda.rename"), [this, id, title] {
                     shell_.ask_text_value("agenda-rename-dialog", shell_.t("agenda.rename_title"), shell_.t("agenda.rename_label"), title,
                                           [this, id](const std::string& v) {
-                                              act("agenda", "agenda.edit", {{"id", id}, {"patch", {{"title", v}}}}, [this](const json&) { load_agenda(); });
+                                              act("agenda", methods::agenda_edit, {{"id", id}, {"patch", {{"title", v}}}}, [this](const json&) { load_agenda(); });
                                           });
                 });
                 shell_.window().overlay().show(std::move(menu), mp->frame(), true);
@@ -282,7 +282,7 @@ void PagePane::build_agenda_settings(Node& c) {
     }
     const auto set = [this](const char* key) {
         return [this, key](bool on) {
-            act("agenda-settings", "agenda.set", {{key, on}}, [this](const json& r) {
+            act("agenda-settings", methods::agenda_set, {{key, on}}, [this](const json& r) {
                 agenda_status_ = r;
                 shell_.announce(shell_.t("settings.agenda.saved"));
                 shell_.refresh_app_status();
@@ -318,7 +318,7 @@ void PagePane::build_agenda_settings(Node& c) {
         d->add_button("agenda-delete-cancel", shell_.t("settings.cancel"), ui::Button::Kind::standard, [dp] { dp->close(); });
         d->add_button("agenda-delete-confirm", shell_.t("settings.agenda.delete_all"), ui::Button::Kind::primary, [this, dp] {
             dp->close();
-            act("agenda-settings", "agenda.delete_all", json::object(), [this](const json& r) {
+            act("agenda-settings", methods::agenda_delete_all, json::object(), [this](const json& r) {
                 agenda_status_ = r;
                 shell_.announce(shell_.t("settings.agenda.deleted"));
             });

@@ -185,7 +185,7 @@ void SkillEditor::load() {
     std::weak_ptr<int> alive = alive_;
     if (!original_.empty()) {
         show_status(shell_.t("common.loading"));
-        shell_.call("skills.source", {{"name", original_}}, [this, alive](Result<json> r) {
+        shell_.call(methods::skills_source, {{"name", original_}}, [this, alive](Result<json> r) {
             if (!alive.lock()) return;
             if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
             loaded_ = true;
@@ -201,7 +201,7 @@ void SkillEditor::load() {
         show_status(shell_.t("skill_editor.drafting"));
         busy_ = true;
         update_buttons();
-        shell_.call("skills.draft", {{"thread_id", draft_thread_}}, [this, alive](Result<json> r) {
+        shell_.call(methods::skills_draft, {{"thread_id", draft_thread_}}, [this, alive](Result<json> r) {
             if (!alive.lock()) return;
             busy_ = false;
             if (!r) {
@@ -225,7 +225,7 @@ void SkillEditor::load() {
 void SkillEditor::validate() {
     const uint64_t gen = ++generation_;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("skills.validate", source(), [this, alive, gen](Result<json> r) {
+    shell_.call(methods::skills_validate, source(), [this, alive, gen](Result<json> r) {
         if (!alive.lock() || gen != generation_) return;
         valid_ = r && jbool(*r, "valid");
         if (!r) {
@@ -263,7 +263,7 @@ void SkillEditor::save() {
     json p = source();
     p["original"] = original_;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("skills.save", p, [this, alive](Result<json> r) {
+    shell_.call(methods::skills_save, p, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         busy_ = false;
         update_buttons();
@@ -286,7 +286,7 @@ void SkillEditor::ask_delete() {
                     .title = shell_.t("skill_editor.delete_title", {{"name", u16(original_)}}), .body = shell_.t("skill_editor.delete_body"),
                     .confirm = shell_.t("skill_editor.delete"), .cancel = shell_.t("settings.cancel")},
                    [this, alive] {
-                       shell_.call("skills.delete", {{"name", original_}}, [this, alive](Result<json> r) {
+                       shell_.call(methods::skills_delete, {{"name", original_}}, [this, alive](Result<json> r) {
                            if (!alive.lock()) return;
                            if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
                            shell_.announce(shell_.t("skill_editor.deleted", {{"name", u16(original_)}}));
@@ -300,7 +300,7 @@ void SkillEditor::restore() {
     busy_ = true;
     update_buttons();
     std::weak_ptr<int> alive = alive_;
-    shell_.call("skills.restore", {{"name", original_}}, [this, alive](Result<json> r) {
+    shell_.call(methods::skills_restore, {{"name", original_}}, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         busy_ = false;
         if (!r) {
@@ -319,7 +319,7 @@ void SkillEditor::test() {
     json p = source();
     p["input"] = ui::to_utf8(test_input_->text());
     std::weak_ptr<int> alive = alive_;
-    shell_.call("skills.test", p, [this, alive](Result<json> r) {
+    shell_.call(methods::skills_test, p, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         busy_ = false;
         update_buttons();
@@ -358,7 +358,7 @@ void SkillEditor::keep(size_t index) {
     json p = source();
     p["replacement"] = replaced_list_[index];
     std::weak_ptr<int> alive = alive_;
-    shell_.call("skills.keep", p, [this, alive, index](Result<json> r) {
+    shell_.call(methods::skills_keep, p, [this, alive, index](Result<json> r) {
         if (!alive.lock() || !r || index >= replaced_list_.size()) return;
         shell_.announce(shell_.t("skill_editor.kept", {{"value", u16(jstr(replaced_list_[index], "original"))}}));
         replaced_list_.erase(replaced_list_.begin() + static_cast<std::ptrdiff_t>(index));
@@ -397,7 +397,7 @@ void SkillEditor::add_files() {
     json paths = json::array();
     for (const auto& p : picked) paths.push_back(narrow(p));
     std::weak_ptr<int> alive = alive_;
-    shell_.call("skills.files.add", {{"name", original_}, {"folder", folder_choice_}, {"paths", paths}}, [this, alive](Result<json> r) {
+    shell_.call(methods::skills_files_add, {{"name", original_}, {"folder", folder_choice_}, {"paths", paths}}, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
         files_list_ = (*r)["files"];
@@ -407,7 +407,7 @@ void SkillEditor::add_files() {
 
 void SkillEditor::remove_file(const std::string& path) {
     std::weak_ptr<int> alive = alive_;
-    shell_.call("skills.files.remove", {{"name", original_}, {"path", path}}, [this, alive](Result<json> r) {
+    shell_.call(methods::skills_files_remove, {{"name", original_}, {"path", path}}, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
         files_list_ = (*r)["files"];
@@ -417,7 +417,7 @@ void SkillEditor::remove_file(const std::string& path) {
 
 void SkillEditor::load_publishing() {
     std::weak_ptr<int> alive = alive_;
-    shell_.call("skills.publish_options", json::object(), [this, alive](Result<json> r) {
+    shell_.call(methods::skills_publish_options, json::object(), [this, alive](Result<json> r) {
         if (!alive.lock() || !r) return;
         scopes_.clear();
         groups_.clear();
@@ -428,7 +428,7 @@ void SkillEditor::load_publishing() {
         if (std::find(scopes_.begin(), scopes_.end(), scope_choice_) == scopes_.end() && !scopes_.empty()) scope_choice_ = scopes_.front();
         rebuild_publishing();
     });
-    shell_.call("skills.published", json::object(), [this, alive](Result<json> r) {
+    shell_.call(methods::skills_published, json::object(), [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         published_list_ = json::array();
         if (r && r->is_array())
@@ -484,7 +484,7 @@ void SkillEditor::publish() {
     busy_ = true;
     update_buttons();
     std::weak_ptr<int> alive = alive_;
-    shell_.call("skills.publish", p, [this, alive](Result<json> r) {
+    shell_.call(methods::skills_publish, p, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         busy_ = false;
         update_buttons();
@@ -514,7 +514,7 @@ void SkillEditor::ask_withdraw(const std::string& version) {
                     .cancel = shell_.t("thread.cancel")},
                    [this, alive, version] {
         if (!alive.lock()) return;
-        shell_.call("skills.withdraw", {{"name", original_}, {"version", version}}, [this, alive, version](Result<json> r) {
+        shell_.call(methods::skills_withdraw, {{"name", original_}, {"version", version}}, [this, alive, version](Result<json> r) {
             if (!alive.lock()) return;
             publish_result_->visible = true;
             if (!r) {

@@ -4,6 +4,8 @@
 #pragma once
 
 #include <array>
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace wb::contract {
@@ -17,6 +19,7 @@ template <class Kind>
 class Name {
 public:
     [[nodiscard]] constexpr std::string_view str() const { return name_; }
+    [[nodiscard]] std::string string() const { return std::string(name_); }
     friend constexpr bool operator==(Name a, Name b) { return a.name_ == b.name_; }
     friend constexpr bool operator<(Name a, Name b) { return a.name_ < b.name_; }
 
@@ -39,5 +42,13 @@ struct Factory {
     static constexpr Name<Kind> make(std::string_view name) { return Name<Kind>(name); }
 };
 }  // namespace detail
+
+// The constant of a list whose wire name is `name`, for a name read from the outside (a push envelope).
+template <class Kind, std::size_t N>
+constexpr std::optional<Name<Kind>> find(const std::array<Name<Kind>, N>& all, std::string_view name) {
+    for (const Name<Kind>& n : all)
+        if (n.str() == name) return n;
+    return std::nullopt;
+}
 
 }  // namespace wb::contract

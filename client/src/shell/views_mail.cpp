@@ -31,7 +31,7 @@ std::string joined(const json* list) {
 }  // namespace
 
 void PagePane::load_mail() {
-    shell_.call("mail.status", json::object(), guard([this](Result<json> res) {
+    shell_.call(methods::mail_status, json::object(), guard([this](Result<json> res) {
         if (res) {
             mail_ = *res;
             errors_.erase("mail");
@@ -72,7 +72,7 @@ void PagePane::build_mail(Node& c) {
         if (os != "running") text(c, shell_.t("settings.mail.outlook_" + os), Paint::warning, "settings-mail-outlook-state");
         setting_switch(c, "settings-mail-outlook-start", shell_.t("settings.mail.outlook_may_start"), jbool(mail_, "outlook_may_start"), false,
                        [this](bool on) {
-                           act("mail", "mail.outlook_may_start", {{"on", on}}, [this](const json&) {
+                           act("mail", methods::mail_outlook_may_start, {{"on", on}}, [this](const json&) {
                                shell_.announce(shell_.t("settings.mail.saved_outlook"));
                                load_mail();
                            });
@@ -93,19 +93,19 @@ void PagePane::build_mail(Node& c) {
     actions->gap = 8;
     if (state == "disconnected" || state == "interaction_required") {
         button(*actions, "settings-mail-connect", shell_.t("settings.mail.connect"), [this] {
-            act("mail", "mail.connect", json::object(), [this](const json&) { shell_.announce(shell_.t("settings.mail.connect_started")); });
+            act("mail", methods::mail_connect, json::object(), [this](const json&) { shell_.announce(shell_.t("settings.mail.connect_started")); });
         })->enabled = !actions_.busy();
     } else if (state == "connecting") {
         text(*actions, shell_.t("settings.mail.connecting"), Paint::text_secondary, "settings-mail-connecting");
     }
     if (state == "connected") {
         button(*actions, "settings-mail-sync", shell_.t("settings.mail.sync_now"), [this] {
-            act("mail", "mail.sync_now", json::object(), [this](const json&) { shell_.announce(shell_.t("settings.mail.sync_started")); });
+            act("mail", methods::mail_sync_now, json::object(), [this](const json&) { shell_.announce(shell_.t("settings.mail.sync_started")); });
         })->enabled = !actions_.busy();
     }
     if (state == "connected" || state == "interaction_required") {
         button(*actions, "settings-mail-disconnect", shell_.t("settings.mail.disconnect"), [this] {
-            act("mail", "mail.disconnect", json::object(), [this](const json&) {
+            act("mail", methods::mail_disconnect, json::object(), [this](const json&) {
                 shell_.announce(shell_.t("settings.mail.disconnected"));
                 load_mail();
             });
@@ -161,7 +161,7 @@ void PagePane::build_mail(Node& c) {
                 l->padding.top = 6;  // fills the row, so the action sits at its end (Settings Row Layout); in line with the button's text
             }
             auto* rm = button(*item, "mail-exclusion-remove-" + key, shell_.t("settings.mail.remove"), [this, kind = std::string(kind), value] {
-                act("mail", "mail.exclusions.remove", {{"kind", kind}, {"value", value}}, [this](const json&) { load_mail(); });
+                act("mail", methods::mail_exclusions_remove, {{"kind", kind}, {"value", value}}, [this](const json&) { load_mail(); });
             }, ui::Button::Kind::subtle);
             rm->name = shell_.t("settings.mail.remove_named", {{"name", what}});
             rm->enabled = !actions_.busy();
@@ -180,7 +180,7 @@ void PagePane::build_mail(Node& c) {
         button(*adds, std::string("settings-mail-exclude-") + kind, shell_.t(std::string("settings.mail.exclude_") + kind), [this, kind = std::string(kind)] {
             const std::string value = ui::to_utf8(mail_exclusion_);
             if (value.find_first_not_of(" \t") == std::string::npos) return;
-            act("mail", "mail.exclusions.add", {{"kind", kind}, {"value", value}}, [this](const json&) {
+            act("mail", methods::mail_exclusions_add, {{"kind", kind}, {"value", value}}, [this](const json&) {
                 mail_exclusion_.clear();
                 load_mail();
             });

@@ -64,7 +64,7 @@ std::u16string fire_time(Shell& s, const json& o, const char* at_key, const char
 
 void PagePane::load_automations() {
     std::weak_ptr<int> alive = alive_;
-    shell_.call("automations.list", json::object(), [this, alive](Result<json> res) {
+    shell_.call(methods::automations_list, json::object(), [this, alive](Result<json> res) {
         if (!alive.lock()) return;
         if (res) {
             automations_ = *res;
@@ -147,7 +147,7 @@ void PagePane::build_automations(Node& c) {
             actions->gap = 8;
             setting_switch(*actions, "automation-enabled-" + id, shell_.t("settings.automations.enabled"), jbool(t, "enabled"), false,
                            [this, id](bool on) {
-                               act("automations", "automations.save", {{"id", id}, {"definition", {{"enabled", on}}}},
+                               act("automations", methods::automations_save, {{"id", id}, {"definition", {{"enabled", on}}}},
                                    [this](const json&) { load_automations(); });
                            });
             auto* more = actions->emplace<ui::IconButton>(shell_.ui(), "automation-more-" + id, ui::icon::more,
@@ -159,7 +159,7 @@ void PagePane::build_automations(Node& c) {
                 auto menu = std::make_unique<ui::Menu>("automation-menu-" + id, shell_.t("settings.automations.more_named", {{"name", u16(tname)}}));
                 if (can_run)
                     menu->add_item(shell_.ui(), "automation-run-" + id, shell_.t("settings.automations.run_now"), [this, id, tname] {
-                        act("automations", "automations.run_now", {{"id", id}}, [this, tname](const json&) {
+                        act("automations", methods::automations_run_now, {{"id", id}}, [this, tname](const json&) {
                             shell_.announce(shell_.t("settings.automations.started", {{"name", u16(tname)}}));
                             load_automations();
                         });
@@ -235,7 +235,7 @@ void PagePane::build_automation() {
     actions->axis = ui::Axis::row;
     actions->gap = 8;
     auto* run = button(*actions, "automation-run", shell_.t("settings.automations.run_now"), [this, id] {
-        act("automation", "automations.run_now", {{"id", id}}, [this](const json&) { load(); });
+        act("automation", methods::automations_run_now, {{"id", id}}, [this](const json&) { load(); });
     });
     run->enabled = jstr(t, "disabled_reason").empty() && !actions_.busy();
     button(*actions, "automation-edit", shell_.t("settings.automations.edit"), [this, id] { shell_.navigate(automation_edit_hash(id)); },
@@ -429,7 +429,7 @@ void AutomationEditor::show_kind() {
 
 void AutomationEditor::load() {
     std::weak_ptr<int> alive = alive_;
-    shell_.call("automations.list", json::object(), [this, alive](Result<json> r) {
+    shell_.call(methods::automations_list, json::object(), [this, alive](Result<json> r) {
         if (!alive.lock() || !r) return;
         if (const json* k = jarr(*r, "kinds")) {
             kinds_.clear();
@@ -440,7 +440,7 @@ void AutomationEditor::load() {
         if (const std::string zone = jstr(*r, "local_zone"); !zone.empty() && zone_->empty()) zone_->set_text(u16(zone));
     });
     if (id_.empty()) return;
-    shell_.call("automations.get", {{"id", id_}}, [this, alive](Result<json> r) {
+    shell_.call(methods::automations_get, {{"id", id_}}, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
         fill(*r);
@@ -498,7 +498,7 @@ void AutomationEditor::save() {
     json p = {{"definition", definition()}};
     if (!id_.empty()) p["id"] = id_;
     std::weak_ptr<int> alive = alive_;
-    shell_.call("automations.save", p, [this, alive](Result<json> r) {
+    shell_.call(methods::automations_save, p, [this, alive](Result<json> r) {
         if (!alive.lock()) return;
         busy_ = false;
         show_kind();
@@ -516,7 +516,7 @@ void AutomationEditor::ask_delete() {
                     .body = shell_.t("automation_editor.delete_body"), .confirm = shell_.t("automation_editor.delete"),
                     .cancel = shell_.t("settings.cancel")},
                    [this, alive, title] {
-                       shell_.call("automations.delete", {{"id", id_}}, [this, alive, title](Result<json> r) {
+                       shell_.call(methods::automations_delete, {{"id", id_}}, [this, alive, title](Result<json> r) {
                            if (!alive.lock()) return;
                            if (!r) return show_status(shell_.error_text(r.error().message), Paint::error);
                            shell_.announce(shell_.t("automation_editor.deleted", {{"name", title}}));

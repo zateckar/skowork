@@ -6,6 +6,7 @@
 #include "base/json.h"
 #include "base/time.h"
 #include "channel/control_plane.h"
+#include "contract/push_types.h"
 #include "identity/token_manager.h"
 #include "platform/websocket.h"
 #include "storage/app_store.h"
@@ -21,9 +22,6 @@
 #include <thread>
 
 namespace wb {
-
-// Push message types the fleet registry may send (control-plane/fleet-registry Push Message Types).
-const std::set<std::string>& registered_push_types();
 
 struct PushEnvelope {
     long long id = 0;
@@ -62,9 +60,9 @@ public:
     void start();
     void stop();
 
-    // Handler for a registered push type. Runs on the channel thread; keep it short. The message is acknowledged
+    // Handler for a push type (contract/push_types.h names the ones the fleet registry may send). Runs on the channel thread; keep it short. The message is acknowledged
     // after the handler returns.
-    void on_push(const std::string& type, std::function<void(const PushEnvelope&)> handler);
+    void on_push(contract::PushType type, std::function<void(const PushEnvelope&)> handler);
 
     // Handler for the server's answers to client messages: kind "reply" (payload {message, ...}) or "error" (payload
     // {code, reason, message?}), with the ref the client message carried. Runs on the channel thread; keep it short.
@@ -113,7 +111,7 @@ private:
 
     mutable std::mutex mx_;
     std::condition_variable cv_;
-    std::map<std::string, std::function<void(const PushEnvelope&)>> handlers_;
+    std::map<contract::PushType, std::function<void(const PushEnvelope&)>> handlers_;
     std::function<void(const std::string&, long long, const json&)> reply_handler_;
     std::shared_ptr<WebSocket> ws_;
     Services services_;
