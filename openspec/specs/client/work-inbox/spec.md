@@ -128,7 +128,7 @@ The inbox SHALL show each Thread as a list entry with:
 - the relative time of the last activity;
 - an unread indicator;
 - an Action indicator when the Thread has an Action item;
-- a running indicator when a Run is active;
+- a running indicator when a Run is active, or a queued indicator while it waits for a slot;
 - an origin badge: user, trigger, remote, meeting, fork or system (System Threads).
 
 #### Scenario: New Thread gets a title
@@ -138,6 +138,10 @@ The inbox SHALL show each Thread as a list entry with:
 #### Scenario: Origin badge
 - **WHEN** a Thread was created by a Trigger
 - **THEN** its list entry shows the trigger origin badge
+
+#### Scenario: Answered Run waits for a slot
+- **WHEN** the user answers the last open Action item of a Thread's Run and no slot is free
+- **THEN** the entry shows the queued indicator and no Action indicator until the Run continues
 
 ### Requirement: System Threads
 The client SHALL give the system origin to the Threads it creates itself: a Thread that holds a standalone Action item, such as Connect mailbox, and a Thread that runs a Skill test (client/skills Skill Test Run). The badge of a Skill test Thread SHALL read Skill test, and its origin link SHALL open the Skill in the editor.
@@ -153,8 +157,8 @@ The client SHALL give the system origin to the Threads it creates itself: a Thre
 ### Requirement: Smart Views
 The inbox SHALL provide the views Unread, Action, Running, All and Archive.
 - **Unread:** Threads with unseen results, and Chats with unread messages.
-- **Action:** Threads with at least one Action item, including Threads whose Run is interrupted.
-- **Running:** Threads with a Run in state queued or running.
+- **Action:** Threads with at least one open Action item.
+- **Running:** Threads with a Run that is running or waits for a slot.
 - **All:** every Inbox entry not archived, in the Inbox or a folder.
 - **Archive:** archived Inbox entries.
 Unread and Action show a count badge when the count is greater than zero.
@@ -639,3 +643,10 @@ The citations of a generated component SHALL be one wrapping row of compact link
 #### Scenario: Three messages of one conversation
 - **WHEN** a component cites three mails titled "Aktivace majetku" from 28.11., 30.11. and 1.12.
 - **THEN** one row shows three links, each with its number, the title and its date
+
+### Requirement: Runs Waiting For A Slot
+A Thread's Run waits for a slot when none of the Thread's Runs is running and one is queued, or is interrupted with every Action item resolved. While it waits, the feed SHALL say that the Run is queued and waits for other work to finish, instead of showing it as working.
+
+#### Scenario: Message sent while all slots are in use
+- **WHEN** the user sends a message and no slot is free
+- **THEN** the feed shows below the message that the Run is queued, and shows the working status once the Run starts
