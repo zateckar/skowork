@@ -9,11 +9,18 @@
 
 #include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace wb::mail::outlook {
 
 // Whether classic Outlook is registered for the user (ProgID Outlook.Application). New Outlook registers none.
 bool outlook_installed();
+
+// The conditions of a search as Outlook filters, applied one after the other (client/mail-calendar Mail Search On Local
+// Outlook, fix-mail-search-and-run-order design D1). With a search index, one filter that matches words through it.
+// Without one, the cheap conditions first and then the words, which make Outlook read the message bodies.
+std::vector<std::string> search_filters(const MessageQuery& q, bool indexed);
 
 class ComOutlookSession final : public OutlookSession {
 public:

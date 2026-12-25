@@ -15,12 +15,17 @@ constexpr const char* kOrigins[] = {"user", "trigger", "remote", "meeting", "age
 
 // The columns of a ThreadEntry; derived flags come from Runs and Action items. The names are those the merged list
 // orders and pages by.
+// A Thread's Run waits for a slot (Runs Waiting For A Slot) when it is queued, or interrupted with nothing left to answer.
+#define SKOWORK_RUN_IN(states) \
+    "EXISTS(SELECT 1 FROM runs r WHERE r.thread_id=t.id AND r.parent_run_id IS NULL AND r.state IN (" states "))"
+#define SKOWORK_OPEN_ACTION "EXISTS(SELECT 1 FROM action_items a WHERE a.thread_id=t.id AND a.resolved_at='')"
+#define SKOWORK_ANSWERED "(" SKOWORK_RUN_IN("'interrupted'") " AND NOT " SKOWORK_OPEN_ACTION ")"
 constexpr const char* kEntrySelect =
     "SELECT t.id AS id, t.title, t.preview, t.last_activity AS last_activity, t.created_at, t.origin_kind, t.origin_ref, "
     "t.unread, t.archived, t.pinned AS pinned, COALESCE(t.folder_id,''), "
     "(SELECT COUNT(*) FROM action_items a WHERE a.thread_id=t.id AND a.resolved_at=''), "
-    "EXISTS(SELECT 1 FROM runs r WHERE r.thread_id=t.id AND r.parent_run_id IS NULL AND r.state IN ('queued','running')), "
-    "EXISTS(SELECT 1 FROM runs r WHERE r.thread_id=t.id AND r.parent_run_id IS NULL AND r.state='interrupted'), "
+    "(" SKOWORK_RUN_IN("'queued','running'") " OR " SKOWORK_ANSWERED "), "
+    "(NOT " SKOWORK_RUN_IN("'running'") " AND (" SKOWORK_RUN_IN("'queued'") " OR " SKOWORK_ANSWERED ")), "
     "COALESCE((SELECT r.state FROM runs r WHERE r.thread_id=t.id AND r.parent_run_id IS NULL ORDER BY r.queue_seq DESC LIMIT 1),''), "
     "'thread', 0, '', '', "
     "COALESCE((SELECT e.payload FROM run_events e WHERE e.kind='progress' AND e.run_id=("
@@ -50,7 +55,8 @@ ThreadEntry read_entry(Statement& st) {
     e.folder_id = st.col_text(10);
     e.open_actions = static_cast<int>(st.col_int(11));
     e.running = st.col_int(12) != 0;
-    e.has_action = e.open_actions > 0 || st.col_int(13) != 0;  // Action: an open Action item or an interrupted Run
+    e.has_action = e.open_actions > 0;
+    e.queued = st.col_int(13) != 0;
     e.last_run_state = st.col_text(14);
     e.kind = st.col_text(15);
     e.unread_count = st.col_int(16);
@@ -67,11 +73,8 @@ ThreadEntry read_entry(Statement& st) {
 
 // The WHERE condition of a view; `folder` receives the folder id of "folder:<id>".
 std::string view_condition(const std::string& view, std::string& folder) {
-    const std::string action =
-        "(EXISTS(SELECT 1 FROM action_items a WHERE a.thread_id=t.id AND a.resolved_at='') OR "
-        "EXISTS(SELECT 1 FROM runs r WHERE r.thread_id=t.id AND r.parent_run_id IS NULL AND r.state='interrupted'))";
-    const std::string running =
-        "EXISTS(SELECT 1 FROM runs r WHERE r.thread_id=t.id AND r.parent_run_id IS NULL AND r.state IN ('queued','running'))";
+    const std::string action = SKOWORK_OPEN_ACTION;
+    const std::string running = "(" SKOWORK_RUN_IN("'queued','running'") " OR " SKOWORK_ANSWERED ")";
     if (view == "unread") return "t.unread=1 AND t.archived=0";
     if (view == "action") return action;
     if (view == "running") return running;

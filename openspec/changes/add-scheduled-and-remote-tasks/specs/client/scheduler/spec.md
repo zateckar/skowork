@@ -101,7 +101,7 @@ Every Run started by an Occurrence SHALL be marked as an Unattended run. Its too
 - **THEN** the Run is interrupted with an Approval, the Occurrence stays running, and the Thread is listed in the Action view
 
 ### Requirement: Concurrency Of Unattended Runs
-The scheduler SHALL run at most policy.scheduler.max_concurrent_runs (default 2) Unattended runs at once. They count toward policy.llm.max_concurrent_runs of client/agent-runtime. An interrupted Run releases its slot. Further Occurrences stay pending. Run duration is limited by the unattended run limits of client/agent-runtime.
+The scheduler SHALL run at most policy.scheduler.max_concurrent_runs (default 2) Unattended runs at once. They count toward policy.llm.max_concurrent_runs of client/agent-runtime. An interrupted Run releases its slot, and continues after the user's answer as defined by Order Of Waiting Runs of client/agent-runtime, also when the limit is reached. Further Occurrences stay pending. Run duration is limited by the unattended run limits of client/agent-runtime.
 
 #### Scenario: Queue when busy
 - **WHEN** three Triggers fire at the same time and the limit is 2

@@ -36,6 +36,7 @@ ThreadEntry entry_from(const json& j) {
     e.folder_id = s(j, "folder_id");
     e.has_action = jbool(j, "has_action");
     e.running = jbool(j, "running");
+    e.queued = jbool(j, "queued");
     e.open_actions = jint(j, "open_actions");
     e.last_run_state = s(j, "last_run_state");
     const auto phase = s(j, "activity_phase");

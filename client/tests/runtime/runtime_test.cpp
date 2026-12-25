@@ -510,6 +510,58 @@ TEST(RuntimeRecovery, QueuedRunsStartInOrderAfterRestart) {
     EXPECT_EQ(reqs[1].messages.back().content, "second");
 }
 
+// fix-mail-search-and-run-order D2: a free slot goes to the user's Run before an Unattended run that queued earlier.
+TEST(RuntimeSlots, TheUsersRunStartsBeforeEarlierBackgroundWork) {
+    RuntimeConfig cfg;
+    cfg.max_concurrent_runs = 1;
+    Env env(cfg);
+    env.start();
+    Gate gate;
+    env.model.push_blocking(gate, text_response("first"));
+    env.model.push_text("second");
+    env.model.push_text("third");
+    const auto first = env.run(env.thread(), "first");
+    ASSERT_TRUE(env.wait_for([&] { return env.model.request_count() == 1u; }));
+    const auto background = env.run(env.thread(), "background", true);
+    const auto mine = env.run(env.thread(), "mine");
+    gate.release();
+    ASSERT_TRUE(env.wait(first, RunState::succeeded));
+    ASSERT_TRUE(env.wait(mine, RunState::succeeded));
+    ASSERT_TRUE(env.wait(background, RunState::succeeded));
+    const auto reqs = env.model.requests();
+    ASSERT_EQ(reqs.size(), 3u);
+    EXPECT_EQ(reqs[1].messages.back().content, "mine");
+    EXPECT_EQ(reqs[2].messages.back().content, "background");
+}
+
+// An answered Unattended run is the user's work: it does not wait for an Unattended slot that background work holds.
+TEST(RuntimeSlots, AnAnsweredRunDoesNotWaitForAnUnattendedSlot) {
+    RuntimeConfig cfg;
+    cfg.max_concurrent_runs = 2;
+    cfg.unattended_slots = [] { return 1; };
+    Env env(cfg);
+    env.start();
+    env.model.push_calls({{"q1", "ask_user", {{"question", "Which?"}}}});
+    const auto asked = env.run(env.thread(), "prepare", true);
+    ASSERT_TRUE(env.wait(asked, RunState::interrupted));
+    Gate gate;
+    env.model.push_blocking(gate, text_response("background"));
+    env.model.push_text("done");
+    const auto background = env.run(env.thread(), "background", true);
+    ASSERT_TRUE(env.wait_for([&] { return env.model.request_count() == 2u; }));
+    const auto next = env.run(env.thread(), "more background", true);
+    const auto actions = env.rt->pending_actions();
+    ASSERT_EQ(actions.size(), 1u);
+    ASSERT_TRUE(env.rt->answer_question(actions[0].id, "the first"));
+    EXPECT_TRUE(env.wait(asked, RunState::succeeded, 3s));
+    EXPECT_EQ(env.rec(next).state, RunState::queued);  // the Unattended limit still holds for background work
+    env.model.push_text("more");
+    gate.release();
+    EXPECT_TRUE(env.wait(background, RunState::succeeded));
+    EXPECT_TRUE(env.wait(next, RunState::succeeded));
+    EXPECT_TRUE(env.wait(asked, RunState::succeeded));
+}
+
 TEST(RuntimeRecovery, IncreasedPolicyConcurrencyStartsQueuedRuns) {
     std::atomic<int> slots{1};
     RuntimeConfig cfg;

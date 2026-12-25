@@ -114,6 +114,7 @@ json to_json(const ThreadEntry& e) {
             {"folder_id", e.folder_id},
             {"has_action", e.has_action},
             {"running", e.running},
+            {"queued", e.queued},
             {"open_actions", e.open_actions},
             {"last_run_state", e.last_run_state},
             {"activity_phase", e.activity_phase},

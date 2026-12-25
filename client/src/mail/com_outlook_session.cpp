@@ -43,6 +43,7 @@ enum : int {
 
 constexpr const wchar_t* kLabelSchema = L"http://schemas.microsoft.com/mapi/string/{00020386-0000-0000-C000-000000000046}/msip_labels";
 constexpr const wchar_t* kSmtpSchema = L"http://schemas.microsoft.com/mapi/proptag/0x39FE001F";
+constexpr const char* kConversationColumn = "http://schemas.microsoft.com/mapi/proptag/0x30130102";  // PR_CONVERSATION_ID
 constexpr const wchar_t* kTeamsUrlSchema = L"http://schemas.microsoft.com/mapi/string/{00020329-0000-0000-C000-000000000046}/SkypeTeamsMeetingUrl";
 
 // MAPI_E_NOT_FOUND, as Outlook reports an unknown EntryID.
@@ -325,6 +326,52 @@ std::optional<double> parse_stamp(const std::string& s) {
     double d = 0;
     if (!SystemTimeToVariantTime(&t, &d)) return std::nullopt;
     return d;
+}
+
+// The rows of a folder's table with the given columns, read in batches with GetArray (fix: a row at a time took five calls
+// into Outlook per message, about 100,000 calls and 37 s for 21,000 rows in a quiet cycle, and Outlook, which answers on
+// its window thread, froze). No item is opened.
+using RowCell = std::function<Var(LONG)>;
+void each_row(const Disp& folder, const std::string& filter, const std::vector<const char*>& columns, const std::function<void(const RowCell&)>& row) {
+    Disp table = filter.empty() ? folder.obj(L"GetTable") : folder.obj(L"GetTable", {vstr(filter)});
+    Disp cols = table.obj(L"Columns");
+    cols.call(L"RemoveAll");
+    for (const char* c : columns) cols.call(L"Add", {vstr(c)});
+    while (!table.flag(L"EndOfTable")) {
+        Var batch = table.call(L"GetArray", {vint(kRowBatch)});
+        SAFEARRAY* sa = (batch.v.vt & VT_ARRAY) ? ((batch.v.vt & VT_BYREF) ? *batch.v.pparray : batch.v.parray) : nullptr;
+        if (!sa || SafeArrayGetDim(sa) != 2) break;
+        LONG r0 = 0, r1 = -1, c0 = 0, c1 = -1;
+        SafeArrayGetLBound(sa, 1, &r0);
+        SafeArrayGetUBound(sa, 1, &r1);
+        SafeArrayGetLBound(sa, 2, &c0);
+        SafeArrayGetUBound(sa, 2, &c1);
+        if (r1 < r0 || c1 - c0 + 1 < static_cast<LONG>(columns.size())) break;
+        for (LONG i = r0; i <= r1; ++i)
+            row([&](LONG col) {
+                Var v;
+                LONG at[2] = {i, c0 + col};  // (row, column), measured on Outlook 16
+                SafeArrayGetElement(sa, at, &v.v);
+                return v;
+            });
+    }
+}
+
+// A binary column as Outlook writes such ids: upper-case hex. Empty when the value is not binary.
+std::string hex_id(const Var& v) {
+    if (v.v.vt != (VT_ARRAY | VT_UI1) || !v.v.parray || SafeArrayGetDim(v.v.parray) != 1) return {};
+    LONG lo = 0, hi = -1;
+    unsigned char* data = nullptr;
+    SafeArrayGetLBound(v.v.parray, 1, &lo);
+    SafeArrayGetUBound(v.v.parray, 1, &hi);
+    if (hi < lo || FAILED(SafeArrayAccessData(v.v.parray, reinterpret_cast<void**>(&data)))) return {};
+    std::string out;
+    for (LONG i = 0; i <= hi - lo; ++i) {
+        out += "0123456789ABCDEF"[data[i] >> 4];
+        out += "0123456789ABCDEF"[data[i] & 15];
+    }
+    SafeArrayUnaccessData(v.v.parray);
+    return out;
 }
 
 std::string quote_dasl(const std::string& s) {
@@ -925,41 +972,16 @@ Result<std::vector<OlRow>> ComOutlookSession::rows(const std::string& folder_id,
         Disp folder = I.ns.obj(L"GetFolderFromID", {vstr(folder_id)});
         // The table reads a whole folder without opening items (design D2).
         const std::string filter = received_since > 0 ? "[ReceivedTime] >= '" + jet_date(utc_ms_to_local(received_since)) + "'" : std::string{};
-        Disp table = filter.empty() ? folder.obj(L"GetTable") : folder.obj(L"GetTable", {vstr(filter)});
-        Disp cols = table.obj(L"Columns");
-        cols.call(L"RemoveAll");
-        cols.call(L"Add", {vstr("EntryID")});
-        cols.call(L"Add", {vstr("LastModificationTime")});
-        cols.call(L"Add", {vstr("ReceivedTime")});
-        // Rows in batches with GetArray (fix: a row at a time took five calls into Outlook per message, about 100,000
-        // calls and 37 s for 21,000 rows in a quiet cycle, and Outlook, which answers on its window thread, froze).
         std::vector<OlRow> out;
-        while (!table.flag(L"EndOfTable")) {
-            Var batch = table.call(L"GetArray", {vint(kRowBatch)});
-            SAFEARRAY* sa = (batch.v.vt & VT_ARRAY) ? ((batch.v.vt & VT_BYREF) ? *batch.v.pparray : batch.v.parray) : nullptr;
-            if (!sa || SafeArrayGetDim(sa) != 2) break;
-            LONG r0 = 0, r1 = -1, c0 = 0, c1 = -1;
-            SafeArrayGetLBound(sa, 1, &r0);
-            SafeArrayGetUBound(sa, 1, &r1);
-            SafeArrayGetLBound(sa, 2, &c0);
-            SafeArrayGetUBound(sa, 2, &c1);
-            if (r1 < r0 || c1 - c0 < 2) break;
-            const auto cell = [&](LONG row, LONG col) {
-                Var v;
-                LONG at[2] = {row, c0 + col};  // (row, column), measured on Outlook 16
-                SafeArrayGetElement(sa, at, &v.v);
-                return v;
-            };
-            for (LONG i = r0; i <= r1; ++i) {
-                OlRow r;
-                r.id = Disp::as_str(cell(i, 0));
-                r.modified = local_to_utc_ms(Disp::as_date(cell(i, 1)));
-                r.received = local_to_utc_ms(Disp::as_date(cell(i, 2)));
-                if (r.id.empty()) continue;
-                if (received_since > 0 && r.received > 0 && r.received < received_since) continue;  // the locale filter, checked in UTC
-                out.push_back(std::move(r));
-            }
-        }
+        each_row(folder, filter, {"EntryID", "LastModificationTime", "ReceivedTime"}, [&](const RowCell& cell) {
+            OlRow r;
+            r.id = Disp::as_str(cell(0));
+            r.modified = local_to_utc_ms(Disp::as_date(cell(1)));
+            r.received = local_to_utc_ms(Disp::as_date(cell(2)));
+            if (r.id.empty()) return;
+            if (received_since > 0 && r.received > 0 && r.received < received_since) return;  // the locale filter, checked in UTC
+            out.push_back(std::move(r));
+        });
         return out;
     });
 }
@@ -981,6 +1003,33 @@ Result<OlMessage> ComOutlookSession::message(const std::string& id) {
     return impl_->run<OlMessage>([s = impl_.get(), id] { return s->to_message(s->item(id)); });
 }
 
+std::vector<std::string> search_filters(const MessageQuery& q, bool indexed) {
+    std::string cheap, words;
+    const auto add = [&cheap](const std::string& c) { cheap += (cheap.empty() ? "" : " AND ") + c; };
+    if (q.since) add("\"urn:schemas:httpmail:datereceived\" >= '" + jet_date(utc_ms_to_local(q.since)) + "'");
+    if (q.until) add("\"urn:schemas:httpmail:datereceived\" < '" + jet_date(utc_ms_to_local(q.until), true) + "'");
+    if (q.attachments_only) add("\"urn:schemas:httpmail:hasattachment\" = 1");
+    // The index holds words: a text of punctuation only is looked for in the messages.
+    indexed = indexed && std::any_of(q.text.begin(), q.text.end(), [](unsigned char c) { return c >= 0x80 || std::isalnum(c); });
+    if (!q.text.empty()) {
+        std::string value;
+        if (indexed) {
+            for (const char c : q.text) value += c == '\'' ? std::string("''") : std::string(1, c);
+            value = " ci_startswith '" + value + "'";
+        } else {
+            value = " LIKE '%" + quote_dasl(q.text) + "%'";
+        }
+        for (const char* field : {"subject", "textdescription", "fromname"})
+            words += (words.empty() ? "(" : " OR ") + ("\"urn:schemas:httpmail:" + std::string(field) + "\"") + value;
+        words += ")";
+    }
+    if (indexed && !cheap.empty()) return {"@SQL=" + cheap + " AND " + words};
+    std::vector<std::string> out;
+    if (!cheap.empty()) out.push_back("@SQL=" + cheap);
+    if (!words.empty()) out.push_back("@SQL=" + words);
+    return out;
+}
+
 Result<std::vector<OlMessage>> ComOutlookSession::find(const MessageQuery& q) {
     return impl_->run<std::vector<OlMessage>>([s = impl_.get(), q] {
         auto& I = *s;
@@ -995,46 +1044,57 @@ Result<std::vector<OlMessage>> ComOutlookSession::find(const MessageQuery& q) {
                 if (f.well_known != "deleteditems" && f.well_known != "junkemail" && f.well_known != "outbox")
                     folders.push_back(I.ns.obj(L"GetFolderFromID", {vstr(f.id)}));
         }
-        std::vector<std::string> clauses;
-        if (q.since) clauses.push_back("\"urn:schemas:httpmail:datereceived\" >= '" + jet_date(utc_ms_to_local(q.since)) + "'");
-        if (q.until) clauses.push_back("\"urn:schemas:httpmail:datereceived\" < '" + jet_date(utc_ms_to_local(q.until), true) + "'");
-        if (q.attachments_only) clauses.push_back("\"urn:schemas:httpmail:hasattachment\" = 1");
+        // Mail Search On Local Outlook (fix-mail-search-and-run-order D1). A store that does not say is searched the slow way.
+        bool indexed = false;
         if (!q.text.empty()) {
-            const std::string t = quote_dasl(q.text);
-            clauses.push_back("(\"urn:schemas:httpmail:subject\" LIKE '%" + t + "%' OR \"urn:schemas:httpmail:textdescription\" LIKE '%" + t +
-                              "%' OR \"urn:schemas:httpmail:fromname\" LIKE '%" + t + "%')");
+            try {
+                indexed = I.ns.obj(L"DefaultStore").flag(L"IsInstantSearchEnabled");
+            } catch (const ComError& e) {
+                if (gone(e.hr) || busy(e.hr)) throw;
+            }
         }
-        std::string filter;
-        for (const auto& c : clauses) filter += (filter.empty() ? "@SQL=" : " AND ") + c;
+        const auto matches = [&q](const Disp& folder, bool by_index) {
+            Disp found = folder.obj(L"Items");
+            for (const auto& f : search_filters(q, by_index)) found = found.obj(L"Restrict", {vstr(f)});
+            found.call(L"Sort", {vstr("[ReceivedTime]"), vbool(true)});  // the matches only, not the whole folder
+            return found;
+        };
         // Up to `limit` newest matches from each folder, read as (time, id) only; then only the newest `limit` overall
         // are opened as messages (opening an item reads its recipients and body: far slower).
         std::vector<std::pair<double, std::string>> hits;
         for (const auto& f : folders) {
-            Disp items = f.obj(L"Items");
-            items.call(L"Sort", {vstr("[ReceivedTime]"), vbool(true)});
-            Disp found = filter.empty() ? items : items.obj(L"Restrict", {vstr(filter)});
+            if (!q.conversation_id.empty()) {  // Conversation Lookup On Local Outlook: Outlook has no filter for the id
+                each_row(f, {}, {"EntryID", "ReceivedTime", kConversationColumn}, [&](const RowCell& cell) {
+                    if (iequals(hex_id(cell(2)), q.conversation_id)) hits.emplace_back(Disp::as_date(cell(1)), Disp::as_str(cell(0)));
+                });
+                continue;
+            }
+            Disp found;
+            try {
+                found = matches(f, indexed);
+            } catch (const ComError& e) {
+                if (!indexed || gone(e.hr) || busy(e.hr)) throw;
+                log::warn("outlook", "the search index refused a search; reading the messages instead");
+                indexed = false;
+                found = matches(f, false);
+            }
             Disp it = found.obj(L"GetFirst");
-            size_t scanned = 0, taken = 0;
-            while (it && taken < q.limit && scanned < 5000) {
-                ++scanned;
-                if (q.conversation_id.empty() || it.try_str(L"ConversationID") == q.conversation_id) {
-                    double received = 0;
+            for (size_t taken = 0; it && taken < q.limit; ++taken) {
+                double received = 0;
+                try {
+                    received = it.date(L"ReceivedTime");
+                } catch (const ComError& e) {
+                    if (gone(e.hr) || busy(e.hr)) throw;
+                }
+                // As to_message dates it: a draft's "no date" (4501) is its creation time.
+                if (received <= 0 || received >= 949998) {
                     try {
-                        received = it.date(L"ReceivedTime");
+                        received = it.date(L"CreationTime");
                     } catch (const ComError& e) {
                         if (gone(e.hr) || busy(e.hr)) throw;
                     }
-                    // As to_message dates it: a draft's "no date" (4501) is its creation time.
-                    if (received <= 0 || received >= 949998) {
-                        try {
-                            received = it.date(L"CreationTime");
-                        } catch (const ComError& e) {
-                            if (gone(e.hr) || busy(e.hr)) throw;
-                        }
-                    }
-                    hits.emplace_back(received, it.str(L"EntryID"));
-                    ++taken;
                 }
+                hits.emplace_back(received, it.str(L"EntryID"));
                 it = found.obj(L"GetNext");
             }
         }

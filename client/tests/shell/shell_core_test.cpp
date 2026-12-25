@@ -318,9 +318,9 @@ TEST(ShellFeed, ChildRunApprovalIsACardUnderTheCallThatStartedTheSubagent) {
     EXPECT_EQ(items[2].run_id, "run_c");
     EXPECT_EQ(items[2].action.id, "act_c");
 
-    // Answered: the card leaves the feed, as the Run resumes.
+    // Answered: the card leaves the feed, and the Run waits for a slot to continue (Runs Waiting For A Slot).
     snap.actions[0].resolved_at = "2026-10-23T10:01:00Z";
-    EXPECT_EQ(summary(build_feed(snap)), (V{"user:Send it", "tool:delegate:pending", "tool:find_tools:pending"}));
+    EXPECT_EQ(summary(build_feed(snap)), (V{"user:Send it", "tool:delegate:pending", "tool:find_tools:pending", "working"}));
 
     // A subagent whose call is not in the feed: the card is still drawn, at the end.
     snap.actions[0].resolved_at.clear();
@@ -455,6 +455,27 @@ TEST(ShellFeed, WorkingIndicatorUsesTheLatestBoundedToolProgress) {
     ASSERT_FALSE(items.empty());
     ASSERT_EQ(items.back().type, ItemType::working);
     EXPECT_TRUE(items.back().text.empty());
+}
+
+// fix-mail-search-and-run-order D3: a Run without a slot is queued in the feed, also once its question is answered.
+TEST(ShellFeed, ARunWithoutASlotIsShownAsQueued) {
+    auto items = build_feed(snapshot({run("r", "queued")}));
+    ASSERT_FALSE(items.empty());
+    EXPECT_EQ(items.back().type, ItemType::working);
+    EXPECT_EQ(items.back().text, "feed.queued");
+
+    FeedSnapshot snap = snapshot({run("r", "interrupted")});
+    ActionItem a;
+    a.id = "act_1";
+    a.run_id = "r";
+    a.kind = "question";
+    snap.actions = {a};
+    for (const auto& i : build_feed(snap)) EXPECT_NE(i.type, ItemType::working);
+    snap.actions[0].resolved_at = T;
+    items = build_feed(snap);
+    ASSERT_FALSE(items.empty());
+    EXPECT_EQ(items.back().type, ItemType::working);
+    EXPECT_EQ(items.back().text, "feed.queued");
 }
 
 TEST(ShellFeed, WorkingIndicatorShowsOnlyRecognizedModelProgress) {

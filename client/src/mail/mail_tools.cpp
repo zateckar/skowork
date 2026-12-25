@@ -161,7 +161,9 @@ public:
             std::string s = text;
             std::erase(s, '"');
             q.push_back("$search=" + url_encode("\"" + s + "\""));
-        } else {
+        }
+        // Outlook applies words and conditions together (Mail Search On Local Outlook); Graph takes no $filter with $search.
+        if (text.empty() || (*c)->local()) {
             std::vector<std::string> f;
             if (since) f.push_back("receivedDateTime ge " + iso(*since));
             if (until) f.push_back("receivedDateTime lt " + iso(*until));
@@ -171,7 +173,7 @@ public:
                 for (const auto& x : f) joined += (joined.empty() ? "" : " and ") + x;
                 q.push_back("$filter=" + url_encode(joined));
             }
-            q.push_back("$orderby=" + url_encode("receivedDateTime desc"));
+            if (text.empty()) q.push_back("$orderby=" + url_encode("receivedDateTime desc"));
         }
         q.push_back("$top=" + std::to_string(std::min(limit * 2, 100)));
         q.push_back("$expand=" + url_encode(label_expand()));
@@ -607,7 +609,7 @@ std::vector<ToolDef> MailService::tools() {
         "Search the user's mail by words, folder, sender, date range or attachments. Returns message ids, subjects, senders and "
         "previews, newest first. Messages withheld because of their sensitivity label are listed without content.",
         Risk::read,
-        schema({{"query", {{"type", "string"}, {"description", "Words to search for in subject, body, people and attachment names"}}},
+        schema({{"query", {{"type", "string"}, {"description", "Words to search for in subject, body and people; a word is found by its beginning"}}},
                 {"folder", {{"type", "string"}, {"description", "Folder name or well-known name (inbox, sentitems, drafts, archive)"}}},
                 {"from", {{"type", "string"}, {"description", "Part of the sender's name or address"}}},
                 {"since", kTime},

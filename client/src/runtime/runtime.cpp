@@ -2971,7 +2971,8 @@ void AgentRuntime::pump_locked() {
             resume_ready_.pop_front();
             const auto r = store_.run(id);
             if (!r || r->state != RunState::interrupted) continue;
-            if (active_.count(id) || (r->unattended && unattended_full())) {
+            // Continued by the user's answer: the user's work, so no wait for an Unattended slot (Order Of Waiting Runs).
+            if (active_.count(id)) {
                 later.push_back(id);
             } else {
                 next = id;
@@ -2981,10 +2982,10 @@ void AgentRuntime::pump_locked() {
         if (next.empty()) {
             for (const auto& r : store_.runs_in_state(RunState::queued)) {
                 if (active_.count(r.id) || !r.parent_run_id.empty()) continue;  // subagents run inside their parent
-                if (r.unattended && unattended_full()) continue;
-                next = r.id;
+                if (r.unattended && (!next.empty() || unattended_full())) continue;
+                next = r.id;  // the first Unattended run stands in until an attended one is found
                 next_unattended = r.unattended;
-                break;
+                if (!r.unattended) break;
             }
         }
         if (next.empty()) break;

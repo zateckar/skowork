@@ -37,6 +37,7 @@ struct ThreadEntry {
     bool unread = false, archived = false, pinned = false;
     std::string folder_id;             // empty: the Inbox
     bool has_action = false, running = false;
+    bool queued = false;  // running, but only waiting for a slot (Runs Waiting For A Slot)
     int open_actions = 0;
     std::string last_run_state;        // of the latest top-level Run; empty without one
     std::string activity_phase;        // fixed sanitized phase of the active top-level Run

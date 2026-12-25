@@ -3,6 +3,7 @@
 // development machine has no Outlook (the COM session is validated by spike 1.1).
 #include "support/graph_mock.h"
 
+#include "mail/com_outlook_session.h"
 #include "mail/mail_service.h"
 #include "mail/outlook_graph.h"
 #include "base/time.h"
@@ -88,6 +89,7 @@ public:
             if (!q.conversation_id.empty() && m.conversation_id != q.conversation_id) continue;
             if (!q.text.empty() && m.subject.find(q.text) == std::string::npos && m.body.find(q.text) == std::string::npos) continue;
             if (q.since && m.received < q.since) continue;
+            if (q.until && m.received >= q.until) continue;
             out.push_back(m);
         }
         return out;
@@ -669,6 +671,49 @@ TEST(OutlookBackend, OutlookClosedServesTheLocalCopy) {
     const json out = fx.run("mail.search", {{"query", "Quarterly"}});
     EXPECT_TRUE(jbool(out, "offline", false)) << out.dump();
     ASSERT_EQ(out["results"].size(), 1u);
+}
+
+// fix-mail-search-and-run-order D1: Outlook gets the date range and the attachment condition together with the words.
+TEST(OutlookBackend, SearchSendsTheWordsWithTheOtherConditions) {
+    OutlookFixture fx;
+    fx.fake->add("OLD", fx.now - 48 * kHour, "Kafka retention");
+    for (int i = 0; i < 6; ++i) fx.fake->add("NEW" + std::to_string(i), fx.now - kHour, "Kafka retention");
+    const json out = fx.run("mail.search", {{"query", "Kafka"}, {"since", iso8601_utc_ms(fx.now - 72 * kHour)},
+                                            {"until", iso8601_utc_ms(fx.now - 24 * kHour)}, {"limit", 2}});
+    ASSERT_TRUE(fx.fake->last_query);
+    EXPECT_EQ(fx.fake->last_query->text, "Kafka");
+    EXPECT_GT(fx.fake->last_query->since, 0);
+    EXPECT_GT(fx.fake->last_query->until, 0);
+    ASSERT_EQ(out["results"].size(), 1u) << out.dump();
+    EXPECT_EQ(jstr(out["results"][0], "id"), "OLD");
+    (void)fx.run("mail.search", {{"query", "Kafka"}, {"has_attachments", true}});
+    EXPECT_TRUE(fx.fake->last_query->attachments_only);
+}
+
+TEST(OutlookSearchFilters, AnIndexedMailboxMatchesWordStartsInOneFilter) {
+    MessageQuery q;
+    q.text = "it's 100%";
+    q.attachments_only = true;
+    const auto f = search_filters(q, true);
+    ASSERT_EQ(f.size(), 1u);
+    EXPECT_EQ(f[0].rfind("@SQL=", 0), 0u);
+    EXPECT_NE(f[0].find("hasattachment\" = 1 AND ("), std::string::npos) << f[0];
+    EXPECT_NE(f[0].find("textdescription\" ci_startswith 'it''s 100%'"), std::string::npos) << f[0];
+    EXPECT_EQ(f[0].find("LIKE"), std::string::npos);
+}
+
+TEST(OutlookSearchFilters, WithoutAnIndexTheCheapConditionsNarrowTheBodyScan) {
+    MessageQuery q;
+    q.text = "Kafka";
+    q.since = 1'764'720'000'000;
+    const auto f = search_filters(q, false);
+    ASSERT_EQ(f.size(), 2u);
+    EXPECT_NE(f[0].find("datereceived"), std::string::npos);
+    EXPECT_EQ(f[0].find("textdescription"), std::string::npos);
+    EXPECT_NE(f[1].find("textdescription\" LIKE '%Kafka%'"), std::string::npos) << f[1];
+    EXPECT_EQ(search_filters(MessageQuery{}, true).size(), 0u);
+    q.text = "???";  // no word for the index to find
+    EXPECT_EQ(search_filters(q, true), search_filters(q, false));
 }
 
 TEST(OutlookBackend, LabelledMessageIsWithheld) {

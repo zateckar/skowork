@@ -488,6 +488,9 @@ std::vector<FeedItem> FeedFold::build(const FeedSnapshot& snap, const LiveText& 
     std::set<std::string> seen;
     std::vector<FeedItem> items;
     std::map<std::string, std::map<long long, Citation>> citations_by_run;
+    // Interrupted with nothing left to answer, in it or its subagents: it waits for a slot to continue.
+    const bool open_action = std::any_of(snap.actions.begin(), snap.actions.end(), [](const ActionItem& a) { return a.open(); });
+    const auto answered = [&](const RunInfo& run) { return run.state == "interrupted" && !open_action; };
     for (const RunInfo& run : snap.runs) {
         seen.insert(run.id);
         FoldedRun& folded = runs_[run.id];
@@ -522,12 +525,13 @@ std::vector<FeedItem> FeedFold::build(const FeedSnapshot& snap, const LiveText& 
             it.text = t->second;
             it.streaming = true;
             items.push_back(std::move(it));
-        } else if (is_active_state(run.state)) {
+        } else if (is_active_state(run.state) || answered(run)) {
             FeedItem it;
             it.type = ItemType::working;
             it.key = run.id + ":working";
             it.run_id = run.id;
-            if (const int count = active_tool_count(run); count > 0) it.text = "feed.working_tools|" + std::to_string(count);
+            if (run.state != "running") it.text = "feed.queued";  // Runs Waiting For A Slot
+            else if (const int count = active_tool_count(run); count > 0) it.text = "feed.working_tools|" + std::to_string(count);
             else if (model_active(run)) it.text = "feed.working_model";
             items.push_back(std::move(it));
         }

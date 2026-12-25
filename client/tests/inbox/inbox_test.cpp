@@ -132,6 +132,40 @@ TEST(InboxViews, KeysetPagingReturnsEveryThreadOnceNewestFirst) {
     EXPECT_FALSE(in.svc->store().list("all", "garbage"));
 }
 
+// fix-mail-search-and-run-order D3: an answered Run that waits for a slot is queued, not something the user must act on.
+TEST(InboxViews, RunsWaitingForASlotAreQueued) {
+    Inbox in;
+    in.env.start();
+    const auto asked = in.env.thread(), busy = in.env.thread(), fresh = in.env.thread();
+    in.env.model.push_calls({{"q1", "ask_user", {{"question", "Which?"}}}});
+    const auto r = in.env.run(asked, "prepare");
+    ASSERT_TRUE(in.env.wait(r, RunState::interrupted));
+    EXPECT_TRUE(in.entry(asked).has_action);
+    EXPECT_FALSE(in.entry(asked).queued);
+    Gate gate;
+    for (int i = 0; i < 3; ++i) in.env.model.push_blocking(gate, text_response("long"));  // the default three slots
+    in.env.model.push_text("one");
+    in.env.model.push_text("two");
+    ASSERT_TRUE(in.env.wait(in.env.run(busy, "long work"), RunState::running));
+    for (int i = 0; i < 2; ++i) ASSERT_TRUE(in.env.wait(in.env.run(in.env.thread(), "long work"), RunState::running));
+    ASSERT_TRUE(in.env.wait_for([&] { return in.env.model.request_count() == 4u; }));
+    const auto f = in.env.run(fresh, "new work");
+    ASSERT_TRUE(in.env.rt->answer_question(in.env.rt->pending_actions()[0].id, "the first"));
+    for (const auto& t : {asked, fresh}) {
+        EXPECT_TRUE(in.entry(t).queued);
+        EXPECT_TRUE(in.entry(t).running);
+        EXPECT_FALSE(in.entry(t).has_action);
+        EXPECT_TRUE(in.in_view("running", t));
+        EXPECT_FALSE(in.in_view("action", t));
+    }
+    EXPECT_FALSE(in.entry(busy).queued);
+    EXPECT_TRUE(jbool(to_json(in.entry(asked)), "queued"));
+    gate.release();
+    ASSERT_TRUE(in.env.wait(r, RunState::succeeded));
+    ASSERT_TRUE(in.env.wait(f, RunState::succeeded));
+    EXPECT_FALSE(in.entry(asked).queued);
+}
+
 TEST(InboxViews, ActionAndRunningViewsWithCountsIgnoreFolders) {
     Inbox in;
     in.env.add_tool(mail_tool(in.env));

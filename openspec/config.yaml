@@ -260,6 +260,7 @@ context: |
   67 add-app-specifications          [Productivity]
   68 add-knowledge-trust             [Knowledge, Productivity]
   69 improve-czech-recognition       [Knowledge]
+  70 fix-mail-search-and-run-order   [Hardening]
 
 rules:
   proposal:

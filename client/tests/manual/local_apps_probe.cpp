@@ -2,6 +2,7 @@
 // Not a unit test and not registered with CTest. It never drafts, sends, moves, deletes or answers anything.
 //   local_apps_probe.exe [outlook] [teams] [--days N] [--read N]
 //   local_apps_probe.exe cycle [--days N] | calendar [--days HOURS]
+//   local_apps_probe.exe search WORDS [--days N]
 #include "mail/com_outlook_session.h"
 #include "mail/outlook_graph.h"
 #include "base/time.h"
@@ -261,20 +262,51 @@ int probe_teams() {
     return x.decode_errors ? 1 : 0;
 }
 
+// Mail Search and Conversation Lookup On Local Outlook (fix-mail-search-and-run-order): counts and times only.
+int probe_search(const std::string& text, int days) {
+    mail::outlook::ComOutlookSession ol([] { return false; });
+    if (auto me = ol.me(); !me) { std::printf("%s\n", me.error().message.c_str()); return 1; }  // connected before timing
+    mail::outlook::MessageQuery q;
+    q.text = text;
+    for (const long long since_ms : {now_ms() - days * 86'400'000LL, 0LL}) {
+        q.since = since_ms;
+        const auto t = Steady::now();
+        auto found = ol.find(q);
+        if (!found) { std::printf("search: %s\n", found.error().message.c_str()); return 1; }
+        std::printf("search, %s: %zu messages (%.2fs)\n", since_ms ? "date range" : "any date", found->size(), since(t));
+        for (const auto& m : *found)
+            if (m.received < since_ms) { std::printf("a result lies outside the date range\n"); return 1; }
+        if (since_ms || found->empty()) continue;
+        for (size_t i = 0; i < found->size() && i < 3; ++i) {
+            mail::outlook::MessageQuery c;
+            c.conversation_id = (*found)[i].conversation_id;
+            const auto tc = Steady::now();
+            auto conv = ol.find(c);
+            if (!conv) { std::printf("conversation: %s\n", conv.error().message.c_str()); return 1; }
+            const bool all = std::all_of(conv->begin(), conv->end(), [&](const auto& m) { return m.conversation_id == c.conversation_id; });
+            std::printf("conversation: %zu messages, %s (%.2fs)\n", conv->size(), all ? "all of it" : "SOME OF ANOTHER", since(tc));
+        }
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     bool outlook = false, teams_on = false, cycle = false, calendar = false;
     int days = 14, read_n = 50;
+    std::string search;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "outlook") outlook = true;
         else if (a == "teams") teams_on = true;
         else if (a == "cycle") cycle = true;
         else if (a == "calendar") calendar = true;
+        else if (a == "search" && i + 1 < argc) search = argv[++i];
         else if (a == "--days" && i + 1 < argc) days = std::atoi(argv[++i]);
         else if (a == "--read" && i + 1 < argc) read_n = std::atoi(argv[++i]);
     }
+    if (!search.empty()) return probe_search(search, days);
     if (cycle) return probe_cycle(days);
     if (calendar) return probe_calendar(days);
     if (!outlook && !teams_on) outlook = teams_on = true;

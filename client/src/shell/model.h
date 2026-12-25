@@ -23,6 +23,7 @@ struct ThreadEntry {
     bool unread = false, archived = false, pinned = false;
     std::string folder_id;  // empty: the Inbox
     bool has_action = false, running = false;
+    bool queued = false;  // the active Run waits for a slot (client/work-inbox Runs Waiting For A Slot)
     long long open_actions = 0;
     std::string last_run_state;
     std::string activity_phase;

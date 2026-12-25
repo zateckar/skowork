@@ -26,6 +26,7 @@ std::u16string view_name(Shell& s, const ViewId& view) {
 }
 
 std::u16string running_label(Shell& s, const ThreadEntry& e) {
+    if (e.queued) return s.t("list.queued");
     auto label = s.t("list.running");
     if (e.activity_phase == "model") label += u" · " + s.t("feed.working_model");
     else if (e.activity_phase == "tools" && e.active_tools > 0)
